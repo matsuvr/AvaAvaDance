@@ -1,0 +1,251 @@
+<!DOCTYPE html><html lang="ja" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar class="astro-bguv2lll"> <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>編集・選択 | AvaAvaDance 操作マニュアル</title><link rel="canonical" href="https://matsuvr.github.io/AvaAvaDance/editing/"/><link rel="sitemap" href="/AvaAvaDance/sitemap-index.xml"/><link rel="shortcut icon" href="/AvaAvaDance/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v5.18.2"/><meta name="generator" content="Starlight v0.37.7"/><meta property="og:title" content="編集・選択"/><meta property="og:type" content="article"/><meta property="og:url" content="https://matsuvr.github.io/AvaAvaDance/editing/"/><meta property="og:locale" content="ja"/><meta property="og:description" content="キーのコピー、列の挿入、時間伸縮、ブックマーク、選択範囲の使い分け。"/><meta property="og:site_name" content="AvaAvaDance 操作マニュアル"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="キーのコピー、列の挿入、時間伸縮、ブックマーク、選択範囲の使い分け。"/><script>
+	window.StarlightThemeProvider = (() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+		return {
+			updatePickers(theme = storedTheme || 'auto') {
+				document.querySelectorAll('starlight-theme-select').forEach((picker) => {
+					const select = picker.querySelector('select');
+					if (select) select.value = theme;
+					/** @type {HTMLTemplateElement | null} */
+					const tmpl = document.querySelector(`#theme-icons`);
+					const newIcon = tmpl && tmpl.content.querySelector('.' + theme);
+					if (newIcon) {
+						const oldIcon = picker.querySelector('svg.label-icon');
+						if (oldIcon) {
+							oldIcon.replaceChildren(...newIcon.cloneNode(true).childNodes);
+						}
+					}
+				});
+			},
+		};
+	})();
+</script><template id="theme-icons"><svg aria-hidden="true" class="light astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;"><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg aria-hidden="true" class="dark astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;"><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg aria-hidden="true" class="auto astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;"><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></template><link rel="stylesheet" href="/AvaAvaDance/_astro/print.DNXP8c50.css" media="print"><link rel="stylesheet" href="/AvaAvaDance/_astro/index.D-Ku3wUz.css"><script type="module" src="/AvaAvaDance/_astro/page.B1D-nYk3.js"></script></head> <body class="astro-bguv2lll"> <a href="#_top" class="astro-7q3lir66">コンテンツにスキップ</a>  <div class="page sl-flex astro-vrdttmbt"> <header class="header astro-vrdttmbt"><div class="header astro-kmkmnagf"> <div class="title-wrapper sl-flex astro-kmkmnagf"> <a href="/AvaAvaDance/" class="site-title sl-flex astro-m46x6ez3">  <span class="astro-m46x6ez3" translate="no"> AvaAvaDance 操作マニュアル </span> </a>  </div> <div class="sl-flex print:hidden astro-kmkmnagf"> <site-search class="astro-kmkmnagf astro-v37mnknz" data-translations="{&#34;placeholder&#34;:&#34;検索&#34;}"> <button data-open-modal disabled aria-label="検索" aria-keyshortcuts="Control+K" class="astro-v37mnknz"> <svg aria-hidden="true" class="astro-v37mnknz astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;"><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg> <span class="sl-hidden md:sl-block astro-v37mnknz" aria-hidden="true">検索</span> <kbd class="sl-hidden md:sl-flex astro-v37mnknz" style="display: none;"> <kbd class="astro-v37mnknz">Ctrl</kbd><kbd class="astro-v37mnknz">K</kbd> </kbd> </button> <dialog style="padding:0" aria-label="検索" class="astro-v37mnknz"> <div class="dialog-frame sl-flex astro-v37mnknz">  <button data-close-modal class="sl-flex md:sl-hidden astro-v37mnknz"> キャンセル </button> <div class="search-container astro-v37mnknz"> <div id="starlight__search" class="astro-v37mnknz"></div> </div> </div> </dialog> </site-search>  <script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script> <script type="module" src="/AvaAvaDance/_astro/Search.astro_astro_type_script_index_0_lang.Bad4cw3C.js"></script>   </div> <div class="sl-hidden md:sl-flex print:hidden right-group astro-kmkmnagf"> <div class="sl-flex social-icons astro-kmkmnagf">  </div> <starlight-theme-select>  <label style="--sl-select-width: 6.25em" class="astro-4yphtoen"> <span class="sr-only astro-4yphtoen">テーマの選択</span> <svg aria-hidden="true" class="icon label-icon astro-4yphtoen astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;"><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg> <select autocomplete="off" class="astro-4yphtoen"> <option value="dark" class="astro-4yphtoen">ダーク</option><option value="light" class="astro-4yphtoen">ライト</option><option value="auto" selected class="astro-4yphtoen">自動</option> </select> <svg aria-hidden="true" class="icon caret astro-4yphtoen astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;"><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg> </label>  </starlight-theme-select>  <script>
+	StarlightThemeProvider.updatePickers();
+</script> <script type="module">const r="starlight-theme",o=e=>e==="auto"||e==="dark"||e==="light"?e:"auto",c=()=>o(typeof localStorage<"u"&&localStorage.getItem(r));function n(e){typeof localStorage<"u"&&localStorage.setItem(r,e==="light"||e==="dark"?e:"")}const l=()=>matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";function t(e){StarlightThemeProvider.updatePickers(e),document.documentElement.dataset.theme=e==="auto"?l():e,n(e)}matchMedia("(prefers-color-scheme: light)").addEventListener("change",()=>{c()==="auto"&&t("auto")});class s extends HTMLElement{constructor(){super(),t(c()),this.querySelector("select")?.addEventListener("change",a=>{a.currentTarget instanceof HTMLSelectElement&&t(o(a.currentTarget.value))})}}customElements.define("starlight-theme-select",s);</script> <script type="module">class s extends HTMLElement{constructor(){super();const e=this.querySelector("select");e&&(e.addEventListener("change",t=>{t.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=t.currentTarget.value)}),window.addEventListener("pageshow",t=>{if(!t.persisted)return;const n=e.querySelector("option[selected]")?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}}customElements.define("starlight-lang-select",s);</script> </div> </div> </header> <nav class="sidebar print:hidden astro-vrdttmbt" aria-label="メイン"> <starlight-menu-button class="print:hidden astro-jif73yzw"> <button aria-expanded="false" aria-label="メニュー" aria-controls="starlight__sidebar" class="sl-flex md:sl-hidden astro-jif73yzw"> <svg aria-hidden="true" class="open-menu astro-jif73yzw astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;"><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg> <svg aria-hidden="true" class="close-menu astro-jif73yzw astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;"><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg> </button> </starlight-menu-button> <script type="module">class s extends HTMLElement{constructor(){super(),this.btn=this.querySelector("button"),this.btn.addEventListener("click",()=>this.toggleExpanded());const t=this.closest("nav");t&&t.addEventListener("keyup",e=>this.closeOnEscape(e))}setExpanded(t){this.setAttribute("aria-expanded",String(t)),document.body.toggleAttribute("data-mobile-menu-expanded",t)}toggleExpanded(){this.setExpanded(this.getAttribute("aria-expanded")!=="true")}closeOnEscape(t){t.code==="Escape"&&(this.setExpanded(!1),this.btn.focus())}}customElements.define("starlight-menu-button",s);</script>   <div id="starlight__sidebar" class="sidebar-pane astro-vrdttmbt"> <div class="sidebar-content sl-flex astro-vrdttmbt"> <sl-sidebar-state-persist data-hash="0b2lytr" class="astro-kku4brbg"> <script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script>  <ul class="top-level astro-3ii7xxms"> <li class="astro-3ii7xxms"> <details open class="astro-3ii7xxms"> <summary class="astro-3ii7xxms"> <span class="group-label astro-3ii7xxms"> <span class="large astro-3ii7xxms">はじめに</span>  </span> <svg aria-hidden="true" class="caret astro-3ii7xxms astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;"><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg> </summary> <sl-sidebar-restore data-index="0"></sl-sidebar-restore> <ul class="astro-3ii7xxms"> <li class="astro-3ii7xxms"> <a href="/AvaAvaDance/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">使い方・全機能の目次</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/workspace/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">編集画面とシェルフ</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/animation/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">ポーズを付けて再生する</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/output/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">作品を保存・出力する</span>  </a> </li> </ul>  </details> </li><li class="astro-3ii7xxms"> <details open class="astro-3ii7xxms"> <summary class="astro-3ii7xxms"> <span class="group-label astro-3ii7xxms"> <span class="large astro-3ii7xxms">メニューから探す</span>  </span> <svg aria-hidden="true" class="caret astro-3ii7xxms astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;"><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg> </summary> <sl-sidebar-restore data-index="1"></sl-sidebar-restore> <ul class="astro-3ii7xxms"> <li class="astro-3ii7xxms"> <a href="/AvaAvaDance/files/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">ファイル・作成</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/editing/" aria-current="page" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">編集・選択</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/rigging/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">修正・モデル設定</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/display/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">表示・背景・シーン</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/performance/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">アニメーション・表情・音声</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/physics/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">物理演算・IK</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/plugins/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">プラグイン・Effekseer</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/windows/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">ウィンドウ・ヘルプ</span>  </a> </li> </ul>  </details> </li><li class="astro-3ii7xxms"> <details open class="astro-3ii7xxms"> <summary class="astro-3ii7xxms"> <span class="group-label astro-3ii7xxms"> <span class="large astro-3ii7xxms">操作を調べる</span>  </span> <svg aria-hidden="true" class="caret astro-3ii7xxms astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;"><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg> </summary> <sl-sidebar-restore data-index="2"></sl-sidebar-restore> <ul class="astro-3ii7xxms"> <li class="astro-3ii7xxms"> <a href="/AvaAvaDance/layers/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">レイヤーとクリップ</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/keys/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">ショートカット早見表</span>  </a> </li><li class="astro-3ii7xxms"> <a href="/AvaAvaDance/integration/" class="astro-3ii7xxms"> <span class="astro-3ii7xxms">外部ツールとの連携</span>  </a> </li> </ul>  </details> </li> </ul>   <script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script> </sl-sidebar-state-persist>  <div class="md:sl-hidden"> <div class="mobile-preferences sl-flex astro-wu23bvmt"> <div class="social-icons astro-wu23bvmt">  </div> <starlight-theme-select>  <label style="--sl-select-width: 6.25em" class="astro-4yphtoen"> <span class="sr-only astro-4yphtoen">テーマの選択</span> <svg aria-hidden="true" class="icon label-icon astro-4yphtoen astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;"><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg> <select autocomplete="off" class="astro-4yphtoen"> <option value="dark" class="astro-4yphtoen">ダーク</option><option value="light" class="astro-4yphtoen">ライト</option><option value="auto" selected class="astro-4yphtoen">自動</option> </select> <svg aria-hidden="true" class="icon caret astro-4yphtoen astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;"><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg> </label>  </starlight-theme-select>  <script>
+	StarlightThemeProvider.updatePickers();
+</script>   </div>  </div> </div> </div> </nav> <div class="main-frame astro-vrdttmbt">  <script type="module">const a=document.getElementById("starlight__sidebar"),n=a?.querySelector("sl-sidebar-state-persist"),o="sl-sidebar-state",i=()=>{let t=[];const e=n?.dataset.hash||"";try{const s=sessionStorage.getItem(o),r=JSON.parse(s||"{}");Array.isArray(r.open)&&r.hash===e&&(t=r.open)}catch{}return{hash:e,open:t,scroll:a?.scrollTop||0}},c=t=>{try{sessionStorage.setItem(o,JSON.stringify(t))}catch{}},d=()=>c(i()),l=(t,e)=>{const s=i();s.open[e]=t,c(s)};n?.addEventListener("click",t=>{if(!(t.target instanceof Element))return;const e=t.target.closest("summary")?.closest("details");if(!e)return;const s=e.querySelector("sl-sidebar-restore"),r=parseInt(s?.dataset.index||"");isNaN(r)||l(!e.open,r)});addEventListener("visibilitychange",()=>{document.visibilityState==="hidden"&&d()});addEventListener("pageHide",d);</script> <div class="lg:sl-flex astro-67yu43on"> <aside class="right-sidebar-container print:hidden astro-67yu43on"> <div class="right-sidebar astro-67yu43on"> <script type="module" src="/AvaAvaDance/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.hwBsy0Mo.js"></script><script type="module" src="/AvaAvaDance/_astro/TableOfContents.astro_astro_type_script_index_0_lang.FuRcXuRY.js"></script><div class="lg:sl-hidden astro-pb3aqygn"><mobile-starlight-toc data-min-h="2" data-max-h="3" class="astro-doynk5tl"><nav aria-labelledby="starlight__on-this-page--mobile" class="astro-doynk5tl"><details id="starlight__mobile-toc" class="astro-doynk5tl"><summary id="starlight__on-this-page--mobile" class="sl-flex astro-doynk5tl"><span class="toggle sl-flex astro-doynk5tl">目次<svg aria-hidden="true" class="caret astro-doynk5tl astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;"><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current astro-doynk5tl"></span></summary><div class="dropdown astro-doynk5tl"><ul class="isMobile astro-g2bywc46" style="--depth: 0;"> <li class="astro-g2bywc46" style="--depth: 0;"> <a href="#_top" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">概要</span> </a>  </li><li class="astro-g2bywc46" style="--depth: 0;"> <a href="#編集" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">編集</span> </a>  </li><li class="astro-g2bywc46" style="--depth: 0;"> <a href="#選択" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">選択</span> </a>  </li><li class="astro-g2bywc46" style="--depth: 0;"> <a href="#dope-sheet-でキーを動かす" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">Dope Sheet でキーを動かす</span> </a>  </li><li class="astro-g2bywc46" style="--depth: 0;"> <a href="#振り付けの一部分を長くする" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">振り付けの一部分を長くする</span> </a>  </li><li class="astro-g2bywc46" style="--depth: 0;"> <a href="#印を付けて区間を見直す" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">印を付けて区間を見直す</span> </a>  </li> </ul> </div></details></nav></mobile-starlight-toc></div><div class="right-sidebar-panel sl-hidden lg:sl-block astro-pb3aqygn"><div class="sl-container astro-pb3aqygn"><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">目次</h2><ul class="astro-g2bywc46" style="--depth: 0;"> <li class="astro-g2bywc46" style="--depth: 0;"> <a href="#_top" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">概要</span> </a>  </li><li class="astro-g2bywc46" style="--depth: 0;"> <a href="#編集" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">編集</span> </a>  </li><li class="astro-g2bywc46" style="--depth: 0;"> <a href="#選択" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">選択</span> </a>  </li><li class="astro-g2bywc46" style="--depth: 0;"> <a href="#dope-sheet-でキーを動かす" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">Dope Sheet でキーを動かす</span> </a>  </li><li class="astro-g2bywc46" style="--depth: 0;"> <a href="#振り付けの一部分を長くする" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">振り付けの一部分を長くする</span> </a>  </li><li class="astro-g2bywc46" style="--depth: 0;"> <a href="#印を付けて区間を見直す" class="astro-g2bywc46" style="--depth: 0;"> <span class="astro-g2bywc46" style="--depth: 0;">印を付けて区間を見直す</span> </a>  </li> </ul> </nav></starlight-toc></div></div> </div> </aside> <div class="main-pane astro-67yu43on">  <main data-pagefind-body class="astro-bguv2lll" lang="ja" dir="ltr">    <div class="content-panel astro-7nkwcw3z"> <div class="sl-container astro-7nkwcw3z"> <h1 id="_top" class="astro-j6tvhyss">編集・選択</h1>  </div> </div>  <div class="content-panel astro-7nkwcw3z"> <div class="sl-container astro-7nkwcw3z"> <div class="sl-markdown-content"> <div class="sl-heading-wrapper level-h2"><h2 id="編集">編集</h2><a class="sl-anchor-link" href="#編集"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentcolor" d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 0 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 1 0-1.42-1.42Zm8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 0 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 1 0 1.42 1.42l3.88-3.89a4.49 4.49 0 0 0 0-6.33ZM8.83 15.17a1 1 0 0 0 1.1.22 1 1 0 0 0 .32-.22l4.92-4.92a1 1 0 0 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42Z"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “編集”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>メニュー項目</th>
+<th>使い方</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>元に戻す</td>
+<td>直前の編集を取り消します。一括補正やベイクでまとめて登録したキーも1回で戻せます。</td>
+</tr>
+<tr>
+<td>やり直し</td>
+<td>「元に戻す」で取り消した編集をもう一度適用します。</td>
+</tr>
+<tr>
+<td>切り取り</td>
+<td>タイムラインで移したいキーを選んで切り取り、移動先で「貼り付け」を選びます。ベースの0フレームは保持されます。</td>
+</tr>
+<tr>
+<td>コピー</td>
+<td>タイムラインでキーを選びます。複数選ぶとキー同士の時間差もコピーします。</td>
+</tr>
+<tr>
+<td>貼り付け</td>
+<td>コピー後、配置したい先頭フレームに移動して実行します。対応する元のトラックへキーを貼ります。</td>
+</tr>
+<tr>
+<td>反転貼り付け</td>
+<td>モデルのキーをコピーし、貼り始めるフレームで選びます。対応する左右のボーンを入れ替え、向きも反転して貼ります。</td>
+</tr>
+<tr>
+<td>選択キーを削除</td>
+<td>消したい菱形を選んで実行します。ベースの0フレームのキーは残ります。</td>
+</tr>
+<tr>
+<td>位置と回転を数値で入力</td>
+<td>ボーンまたはカメラを選び、位置と角度を軸ごとに入力します。カメラでは距離も指定できます。「OK」で姿勢を確認して登録します。</td>
+</tr>
+<tr>
+<td>回転をリセット</td>
+<td>選択ボーンの回転を基準姿勢に、カメラの角度をゼロに戻します。その姿勢を使うフレームで登録します。</td>
+</tr>
+<tr>
+<td>現在フレームに貼り付け</td>
+<td>一つのボーントラックからキーをコピーし、貼り付け先のボーンとフレームを選んで実行します。別のボーンへ動きを移せます。</td>
+</tr>
+<tr>
+<td>重複するキーを整理</td>
+<td>表示対象のトラックで同じ値が続く箇所を整理します。削除した件数をステータス欄で確認できます。</td>
+</tr>
+<tr>
+<td>ボーン・カメラに1フレーム挿入</td>
+<td>挿入位置に移動して実行します。モデル編ではボーン側、シーン編ではカメラ側の後続キーを1フレーム後ろへ送ります。</td>
+</tr>
+<tr>
+<td>ボーン・カメラの1フレームを削除</td>
+<td>詰めたい位置で実行します。ボーンまたはカメラ側のその列を取り除き、後続キーを1フレーム前へ送ります。</td>
+</tr>
+<tr>
+<td>表情・照明に1フレーム挿入</td>
+<td>挿入位置を選びます。モデル編では表情側、シーン編では照明側に1フレーム分の空きを作ります。</td>
+</tr>
+<tr>
+<td>表情・照明の1フレームを削除</td>
+<td>現在列を表情側または照明側から取り除きます。後ろのキーも1フレーム前へ移ります。</td>
+</tr>
+<tr>
+<td>ブックマークをすべて削除…</td>
+<td>確認画面で削除を確定すると、作品のブックマークとメモをまとめて消します。「元に戻す」で復元できます。</td>
+</tr>
+<tr>
+<td>フレーム位置の拡大・縮小…</td>
+<td>対象、基準フレーム、時間倍率を入力します。確定前に、重なるキーの数と選択外への上書き数を確認して「適用」を押します。</td>
+</tr>
+<tr>
+<td>選択行に列を挿入</td>
+<td>対象の行とフレームを選び、1列分の空きを作ります。行を選んでいない場合は表示対象のトラックに適用します。</td>
+</tr>
+<tr>
+<td>選択行の列を削除</td>
+<td>対象行の現在列を除いて後ろを詰めます。行を選んでいない場合は表示対象のトラックに適用します。</td>
+</tr>
+<tr>
+<td>ブックマークを追加・削除</td>
+<td>目印を付けたい位置で実行します。同じ位置でもう一度実行すると、その印を外します。</td>
+</tr>
+<tr>
+<td>前のブックマーク</td>
+<td>現在位置より前にある最も近いブックマークへ移動します。</td>
+</tr>
+<tr>
+<td>次のブックマーク</td>
+<td>現在位置より後にある最も近いブックマークへ移動します。</td>
+</tr>
+<tr>
+<td>ポーズ反転</td>
+<td>モデルのボーンを選び、現在の姿勢を反対側へ写します。必要なボーンを登録すると、この時刻のポーズとして残ります。</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="選択">選択</h2><a class="sl-anchor-link" href="#選択"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentcolor" d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 0 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 1 0-1.42-1.42Zm8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 0 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 1 0 1.42 1.42l3.88-3.89a4.49 4.49 0 0 0 0-6.33ZM8.83 15.17a1 1 0 0 0 1.1.22 1 1 0 0 0 .32-.22l4.92-4.92a1 1 0 0 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42Z"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “選択”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>メニュー項目</th>
+<th>使い方</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ボーンのキーを全選択</td>
+<td>モデルを選んで実行すると、そのモデルのボーンキーを全時刻から選べます。一括補正やコピーの前に使います。</td>
+</tr>
+<tr>
+<td>表情のキーを全選択</td>
+<td>モデルを選んで表情キーをまとめて選びます。表情の強さの一括補正にも使えます。</td>
+</tr>
+<tr>
+<td>表示・IKのキーを全選択</td>
+<td>モデル編で実行し、表示状態と IK の切り替えを記録したキーをまとめて選びます。</td>
+</tr>
+<tr>
+<td>カメラのキーを全選択</td>
+<td>「カメラ編集へ」に切り替えて実行します。カメラのトラックとその登録キーを選びます。</td>
+</tr>
+<tr>
+<td>照明のキーを全選択</td>
+<td>シーンの「照明操作」で対象の灯りを指定して実行します。その照明の全キーを選びます。</td>
+</tr>
+<tr>
+<td>セルフ影のキーを全選択</td>
+<td>シーン編でセルフ影のモードや距離を記録したキーをまとめて選びます。</td>
+</tr>
+<tr>
+<td>重力のキーを全選択</td>
+<td>シーン編で重力の方向や強さを記録したキーをまとめて選びます。</td>
+</tr>
+<tr>
+<td>アクセサリのキーを全選択</td>
+<td>シーン編で対象アクセサリを選んで実行します。その小物の登録キーをまとめて選びます。</td>
+</tr>
+<tr>
+<td>未登録ボーンを選択</td>
+<td>モデル編で、現在の姿勢がそのフレームの評価値から変わったボーンを選びます。登録前に変更箇所を確認できます。</td>
+</tr>
+<tr>
+<td>現在フレームを縦選択</td>
+<td>再生位置を合わせて実行します。その時刻にあるキーをトラックをまたいで選びます。</td>
+</tr>
+<tr>
+<td>表示範囲のキーを選択</td>
+<td>タイムラインの表示範囲を調整してから実行します。画面に収まる時刻のキーをまとめて選びます。</td>
+</tr>
+<tr>
+<td>物理対象ボーンのキーを選択</td>
+<td>物理設定のあるモデルを選びます。シミュレーション対象ボーンに属するキーをまとめて選びます。</td>
+</tr>
+<tr>
+<td>物理が有効なキーを選択</td>
+<td>物理設定のあるモデルを選び、物理が有効なボーンキーだけを選びます。後で「選択キーの物理を切り替え」を実行できます。</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="dope-sheet-でキーを動かす">Dope Sheet でキーを動かす</h2><a class="sl-anchor-link" href="#dope-sheet-でキーを動かす"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentcolor" d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 0 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 1 0-1.42-1.42Zm8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 0 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 1 0 1.42 1.42l3.88-3.89a4.49 4.49 0 0 0 0-6.33ZM8.83 15.17a1 1 0 0 0 1.1.22 1 1 0 0 0 .32-.22l4.92-4.92a1 1 0 0 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42Z"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Dope Sheet でキーを動かす”</span></a></div>
+<ol>
+<li>画面下の「Dope Sheet」で、左の行名をクリックします。グループ名の＋／−で内側の行を開閉できます。行名を Ctrl + クリックすると個別に追加・解除し、Shift + クリックすると行の範囲を選べます。</li>
+<li>菱形が登録済みのキーです。空いている場所からドラッグすると、複数行・複数フレームを矩形で選べます。Ctrl + クリックでキーを追加・解除し、Shift + クリックで範囲を広げます。セルをダブルクリックすると、その行の姿勢をその時刻に登録します。</li>
+<li>選んだ菱形を横にドラッグして時刻を移します。表情は縦ドラッグで強さも変わります。時刻だけを変えるには Alt を押してドラッグします。貼り付け先や移動先に既存のキーがあると値が替わるので、意図と違う場合は Ctrl + Z で戻します。</li>
+<li>キーの上で右クリックすると、登録・切り取り・コピー・貼り付け・反転貼り付け・削除・時間伸縮・列操作・ブックマークを選べます。レイヤー対応の行名を右クリックすると、レイヤーの追加や設定も開けます。</li>
+</ol>
+<p>タイムラインの上で中ボタンを押してドラッグすると表示範囲が移動します。ホイールで縦、Shift + ホイールで時間方向にスクロールし、Alt + ホイールで時間軸を拡大・縮小します。選んだキーを画面に収めるには <strong>F</strong>、全キーを収めるには <strong>A</strong> を押します。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="振り付けの一部分を長くする">振り付けの一部分を長くする</h2><a class="sl-anchor-link" href="#振り付けの一部分を長くする"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentcolor" d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 0 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 1 0-1.42-1.42Zm8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 0 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 1 0 1.42 1.42l3.88-3.89a4.49 4.49 0 0 0 0-6.33ZM8.83 15.17a1 1 0 0 0 1.1.22 1 1 0 0 0 .32-.22l4.92-4.92a1 1 0 0 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42Z"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “振り付けの一部分を長くする”</span></a></div>
+<p>例えば30～45フレームの動きを30～60フレームに広げるには、対象のキーを選び、「編集」→「フレーム位置の拡大・縮小…」を開きます。「対象」を「選択キー」、「基準フレーム」を30、「時間倍率」を2にして「適用」を押します。0.5にすると、基準からの時間は半分になります。</p>
+<p>「選択トラックの編集対象」は今の行、「現在モデルの全トラックの編集対象」またはシーンの同項目は複数の行を対象にします。それぞれの行で選んだベース・レイヤー・クリップソースが対象です。クリップ編集中の基準はソース内の時刻です。圧縮して同じ時刻に重なると、元の時刻が後のキーを使います。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="印を付けて区間を見直す">印を付けて区間を見直す</h2><a class="sl-anchor-link" href="#印を付けて区間を見直す"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentcolor" d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 0 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 1 0-1.42-1.42Zm8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 0 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 1 0 1.42 1.42l3.88-3.89a4.49 4.49 0 0 0 0-6.33ZM8.83 15.17a1 1 0 0 0 1.1.22 1 1 0 0 0 .32-.22l4.92-4.92a1 1 0 0 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42Z"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “印を付けて区間を見直す”</span></a></div>
+<p>タイムライン上端の目盛りで現在位置を決め、Ctrl + M でブックマークを付けます。印を横にドラッグすると場所を変えられます。印をダブルクリックすると、フレームとメモを入力したり、その印だけを削除したりできます。独立操作パネルの「メモ」からも登録できます。サビの始まりと終わりに印を付けたら、<a href="/AvaAvaDance/performance/">アニメーションの区間再生</a> で確認できます。</p> </div> <footer class="sl-flex astro-3yyafb3n"> <div class="meta sl-flex astro-3yyafb3n">   </div> <div class="pagination-links print:hidden astro-u2l5gyhi" dir="ltr"> <a href="/AvaAvaDance/files/" rel="prev" class="astro-u2l5gyhi"> <svg aria-hidden="true" class="astro-u2l5gyhi astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;"><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg> <span class="astro-u2l5gyhi"> 前へ <br class="astro-u2l5gyhi"> <span class="link-title astro-u2l5gyhi">ファイル・作成</span> </span> </a> <a href="/AvaAvaDance/rigging/" rel="next" class="astro-u2l5gyhi"> <svg aria-hidden="true" class="astro-u2l5gyhi astro-c6vsoqas" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;"><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg> <span class="astro-u2l5gyhi"> 次へ <br class="astro-u2l5gyhi"> <span class="link-title astro-u2l5gyhi">修正・モデル設定</span> </span> </a> </div>   </footer>  </div> </div>   </main> </div> </div>  </div> </div>  </body></html>
