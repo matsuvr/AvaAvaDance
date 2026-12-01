@@ -139,7 +139,10 @@ namespace AvaAvaDance
                 if (!Enum.TryParse((string)args["key"], true, out KeyCode key) || !Enum.IsDefined(typeof(KeyCode), key))
                     throw new ArgumentException("Expected a Unity KeyCode name.");
                 var evt = new Event { modifiers = mods, keyCode = key, type = kind == "keyDown" ? EventType.KeyDown : EventType.KeyUp };
-                if (kind == "keyDown") McpSend(element, KeyDownEvent.GetPooled(evt));
+                var popup = kind == "keyDown" && key == KeyCode.Escape
+                    ? element.panel.visualTree.Q(className: GenericDropdownMenu.ussClassName) : null;
+                if (popup != null) McpSend(popup.Q<ScrollView>()?.contentContainer ?? popup, NavigationCancelEvent.GetPooled());
+                else if (kind == "keyDown") McpSend(element, KeyDownEvent.GetPooled(evt));
                 else McpSend(element, KeyUpEvent.GetPooled(evt));
                 return;
             }
@@ -147,7 +150,12 @@ namespace AvaAvaDance
             var target = element.panel.GetCapturingElement(PointerId.mousePointerId) as VisualElement ?? element.panel.Pick(point);
             var root = activeRoot ?? McpRoots().First(w => w.root == element || w.root.Contains(element)).root;
             if (target == null || !(target == root || root.Contains(target)) || !target.enabledInHierarchy)
+            {
+                // A native pointer event may arrive after its popup closed or the
+                // layout shifted. Keep explicit automation requests diagnostic.
+                if (activeRoot != null) return;
                 throw new InvalidOperationException("Point is outside the active UI.");
+            }
             var ev = new Event { mousePosition = point, modifiers = mods, button = (int)args["button"],
                 clickCount = (int)args["clicks"], delta = new Vector2((float)args["dx"], (float)args["dy"]) };
             switch (kind)

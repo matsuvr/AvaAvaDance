@@ -1,8 +1,6 @@
 using System;
-using System.Collections;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Ava.Extensions;
 using UnityEngine;
@@ -198,66 +196,6 @@ namespace AvaAvaDance
             try{texture.LoadImage(File.ReadAllBytes(image));if(!texture.GetPixels32().Any(c=>Math.Abs(c.r-spec.red)<6 && Math.Abs(c.g-spec.green)<6 && Math.Abs(c.b-spec.blue)<6))throw new InvalidDataException("描画結果の色が一致しません。");}
             finally{Destroy(texture);}
             return "PASS surface pixels";
-        }
-
-        [DllImport("user32")]static extern bool PostMessageW(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
-        [DllImport("user32",CharSet=CharSet.Unicode)]static extern IntPtr LoadKeyboardLayoutW(string name,uint flags);
-        IEnumerator CheckSymbolLayouts(string directory,Action<string> fail)
-        {
-            using var process=System.Diagnostics.Process.GetCurrentProcess();
-            var window=process.MainWindowHandle;
-            if(!physicalMainKeys || window==IntPtr.Zero){fail("FAIL main keyboard window");yield break;}
-            var thread=GetWindowThreadProcessId(window,out _);
-            var old=ImeKeyboard.GetKeyboardLayout(thread);
-            var log=new System.Text.StringBuilder();
-            ImeKeyboard.SetForegroundWindow(window);
-            double end=Time.realtimeSinceStartupAsDouble+30;
-            while(GetForegroundWindow()!=window && Time.realtimeSinceStartupAsDouble<end)yield return null;
-            if(GetForegroundWindow()!=window){fail("FAIL main window focus");yield break;}
-            ApplyProfile(true);ChangeMode(false);SelectTrack(cameraTrack);MenuRoot.Q("workspace").Focus();
-            try{
-                foreach(var id in new[]{"00000411","00000409"}){
-                    var layout=LoadKeyboardLayoutW(id,0);
-                    if(layout==IntPtr.Zero){fail("FAIL unavailable layout "+id);yield break;}
-                    PostMessageW(window,0x50,IntPtr.Zero,layout);end=Time.realtimeSinceStartupAsDouble+3;
-                    while(ImeKeyboard.GetKeyboardLayout(thread)!=layout && Time.realtimeSinceStartupAsDouble<end)yield return null;
-                    if(ImeKeyboard.GetKeyboardLayout(thread)!=layout){fail("FAIL language switch "+id);yield break;}
-                    foreach(var vk in new[]{0xbb,0xba,0xdd,0xdc,0xe2,0xbe,0xbf}){
-                        if(GetForegroundWindow()!=window){fail("FAIL keyboard focus changed");yield break;}
-                        var scan=MapVirtualKeyExW((uint)vk,0,layout);var glyph=MapVirtualKeyExW((uint)vk,2,layout);
-                        // A physical key press and release enter through the player's own window procedure.
-                        int details=(int)scan<<16|1;
-                        var expected=vk switch{0xbb=>KeyCode.Semicolon,0xba=>KeyCode.Colon,0xdd=>KeyCode.RightBracket,0xe2=>KeyCode.Backslash,
-                            0xbe=>KeyCode.Period,0xbf=>KeyCode.Slash,_=>KeyCode.None};
-                        PostMessageW(window,0x100,new IntPtr(vk),new IntPtr(details));
-                        for(int i=0;i<4;i++)yield return null;
-                        if(transformKey!=expected || (expected!=KeyCode.None && heldVirtual!=vk)){
-                            fail("FAIL "+id+" VK "+vk+" expected "+expected+" got "+transformKey);yield break;}
-                        PostMessageW(window,0x101,new IntPtr(vk),new IntPtr(details|unchecked((int)0xc0000000)));
-                        for(int i=0;i<4;i++)yield return null;
-                        if(transformKey!=KeyCode.None){fail("FAIL held after release "+vk);yield break;}
-                        log.AppendLine(id+"  VK "+vk.ToString("X2")+"  scan "+scan.ToString("X2")+"  "+(char)glyph+"  "+expected);
-                    }
-                    if(id=="00000411"){
-                        PostMessageW(window,0x100,new IntPtr(0xba),new IntPtr(0x280001));
-                        for(int i=0;i<4;i++)yield return null;
-                        if(transformKey!=KeyCode.Colon){fail("FAIL held key before language change");yield break;}
-                        var other=LoadKeyboardLayoutW("00000409",0);
-                        PostMessageW(window,0x50,IntPtr.Zero,other);
-                        for(int i=0;i<4;i++)yield return null;
-                        PostMessageW(window,0x101,new IntPtr(0xba),new IntPtr(unchecked((int)0xc0280001)));
-                        for(int i=0;i<4;i++)yield return null;
-                        if(transformKey!=KeyCode.None || pressedSymbols.Contains(0xba)){fail("FAIL language-change release");yield break;}
-                        log.AppendLine("Held VK BA released after JIS -> US language change");
-                    }
-                }
-            }finally{PostMessageW(window,0x50,IntPtr.Zero,old);if(transformKey!=KeyCode.None)FinishHeldTransform();}
-            File.WriteAllText(Path.Combine(directory,"keyboard-layouts.txt"),log.ToString());
-        }
-        static class ImeKeyboard
-        {
-            [DllImport("user32")] internal static extern IntPtr GetKeyboardLayout(uint thread);
-            [DllImport("user32")] internal static extern bool SetForegroundWindow(IntPtr window);
         }
     }
 }

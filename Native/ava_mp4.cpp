@@ -29,6 +29,8 @@ static HRESULT videoType(IMFMediaType* type, GUID subtype, const Movie& m) {
     CHECK(MFSetAttributeRatio(type, MF_MT_FRAME_RATE, m.fps, 1));
     CHECK(MFSetAttributeRatio(type, MF_MT_PIXEL_ASPECT_RATIO, 1, 1));
     CHECK(type->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT601));
+    CHECK(type->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709));
+    CHECK(type->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_sRGB));
     return type->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
 }
 

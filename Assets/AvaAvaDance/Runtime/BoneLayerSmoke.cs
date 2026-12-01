@@ -25,7 +25,7 @@ namespace AvaAvaDance
             Check(FindCommand(plugin + ".organize", out var command), "package command loaded");
             ApplyProfile(false);
             ChangeMode(true);
-            Check(!Available(command), "disabled in the classic layout");
+            Check(!Available(command), "disabled in MMD");
             ApplyProfile(true);
             ChangeMode(false);
             Check(!Available(command), "disabled in scene editing");

@@ -422,7 +422,7 @@ SliderInt .unity-base-slider__dragger-border {
 }
 
 /* =========================================================
- * Top Profile Bar & Primary Mode Tabs
+ * M3 Top Profile Bar & Primary Mode Tabs (MMD風 / MMM風)
  * ========================================================= */
 
 /* Keep warning indicator color contract (r==255, g==213) with M3 pill shape */
@@ -467,7 +467,7 @@ SliderInt .unity-base-slider__dragger-border {
 }
 
 /* =========================================================
- * Classic Menu Bar & Dropdown Menus
+ * Classic (MMD風) Menu Bar & M3 Dropdown Menus
  * ========================================================= */
 
 .menu {
@@ -505,7 +505,7 @@ SliderInt .unity-base-slider__dragger-border {
     color: var(--md-sys-color-on-secondary-container);
 }
 
-.menu-overlay {
+.mmd-menu-overlay {
     position: absolute;
     top: 0;
     bottom: 0;
@@ -513,7 +513,7 @@ SliderInt .unity-base-slider__dragger-border {
     right: 0;
 }
 
-.workspace-dropdown {
+.mmd-dropdown {
     position: absolute;
     background-color: var(--md-sys-color-surface-container);
     border-width: 1px;
@@ -522,7 +522,7 @@ SliderInt .unity-base-slider__dragger-border {
     padding: 4px;
 }
 
-.workspace-dropdown .workspace-menu-row {
+.mmd-dropdown .mmd-menu-row {
     flex-direction: row;
     flex-shrink: 0;
     flex-grow: 0;
@@ -537,34 +537,34 @@ SliderInt .unity-base-slider__dragger-border {
     align-items: center;
 }
 
-.workspace-dropdown .workspace-menu-row:hover,
-.workspace-dropdown .menu-selection {
+.mmd-dropdown .mmd-menu-row:hover,
+.mmd-dropdown .menu-selection {
     background-color: var(--md-sys-color-secondary-container);
 }
 
-.workspace-menu-row Label {
+.mmd-menu-row Label {
     color: var(--md-sys-color-on-surface);
     margin: 0;
     padding: 0;
     -unity-text-align: middle-left;
 }
 
-.workspace-menu-row:disabled Label {
+.mmd-menu-row:disabled Label {
     color: var(--md-sys-state-disabled-fg);
 }
 
-.workspace-menu-row .menu-check {
+.mmd-menu-row .menu-check {
     width: 20px;
     color: var(--md-sys-color-primary);
     -unity-font-style: bold;
     -unity-text-align: middle-center;
 }
 
-.workspace-menu-row .menu-caption {
+.mmd-menu-row .menu-caption {
     flex-grow: 1;
 }
 
-.workspace-menu-divider {
+.mmd-menu-divider {
     height: 6px;
     flex-shrink: 0;
     border-top-width: 1px;
@@ -580,7 +580,7 @@ SliderInt .unity-base-slider__dragger-border {
 }
 
 /* =========================================================
- * Ribbon Tabs, Tool Groups & Transport Bar
+ * Ribbon (MMM風) Tabs, Tool Groups & Transport Bar
  * ========================================================= */
 
 .ribbon-icon {
@@ -762,7 +762,7 @@ SliderInt .unity-base-slider__dragger-border {
 }
 
 /* =========================================================
- * Bottom Operation Panels
+ * Bottom Operation Panels (M3 Cards — unified across MMD風 & MMM風)
  * ========================================================= */
 
 .bottom {
@@ -1344,7 +1344,7 @@ SliderInt .unity-base-slider__dragger-border {
 }
 
 /* =========================================================
- * Floating Tool Windows
+ * Floating Tool Windows (MMM風 detached windows)
  * ========================================================= */
 
 .floating-editor {
@@ -1507,6 +1507,16 @@ SliderInt .unity-base-slider__dragger-border {
     background-color: transparent;
 }
 .shelf-tools Button .ribbon-icon { margin: 0; }
+.general-shelf Button {
+    width: auto;
+    flex-direction: row;
+    padding: 0 4px;
+}
+.general-shelf Button > Label {
+    display: flex;
+    margin-left: 3px;
+    white-space: nowrap;
+}
 .shelf-tools Button:hover { background-color: #516578; }
 .shelf-tools Button:disabled .ribbon-icon { opacity: 0.42; }
 .workspace-body, .workspace-stage {
@@ -1741,7 +1751,7 @@ SliderInt .unity-base-slider__dragger-border {
 .dock-content { flex-grow: 1; min-width: 0; }
 .inspector-scroll { flex-grow: 1; min-height: 0; }
 .dock-tabs-rail {
-    width: 23px;
+    width: 47px;
     flex-shrink: 0;
     padding-top: 2px;
     border-left-width: 1px;
@@ -1749,7 +1759,7 @@ SliderInt .unity-base-slider__dragger-border {
     background-color: #24282e;
 }
 .dock-tabs-rail Button {
-    width: 20px;
+    width: 44px;
     height: 32px;
     flex-grow: 0;
     padding: 0;
@@ -1810,7 +1820,7 @@ SliderInt .unity-base-slider__dragger-border {
     flex-direction: row;
     padding-left: 4px;
 }
-.stacked-workspace .dock-tabs-rail Button { width: 36px; height: 24px; }
+.stacked-workspace .dock-tabs-rail Button { width: 44px; height: 24px; }
 .stacked-workspace .dock-content { height: 230px; }
 .compact-workspace .inline-curve-pane { width: 134px; }
 .compact-workspace .graph-tracks { width: 96px; }
@@ -1861,8 +1871,8 @@ SliderInt .unity-base-slider__dragger-border {
 }
 .inspector-foldout > Toggle > .unity-base-field__input { flex-grow: 1; }
 .inspector-foldout > Toggle .unity-toggle__text { flex-grow: 1; }
-#rig-toggles > Toggle { width: 76px; margin: 0 3px; }
-#rig-toggles > Toggle > .unity-base-field__label { min-width: 43px; width: 43px; font-size: 10px; }
+#rig-toggles > Toggle { width: 128px; margin: 0 3px; }
+#rig-toggles > Toggle > .unity-base-field__label { min-width: 96px; width: 96px; font-size: 11px; }
 #mode-controls DropdownField { width: 124px; }
 #layer-target > Label { display: none; }
 #layer-target DropdownField { width: 64px; min-width: 64px; }
@@ -1900,6 +1910,11 @@ SliderInt .unity-base-slider__dragger-border {
     padding-right: 5px;
 }
 .fullscreen-preview .help-line { display: none; }
+.invalid-output-field {
+    background-color: #703b35;
+    border-bottom-width: 2px;
+    border-bottom-color: #ffab95;
+}
 
 .right-dock .transform-bar .channel-key { border-left-width: 2px; border-left-color: #d97673; }
 .right-dock .transform-bar .channel-draft { border-left-width: 2px; border-left-color: #e7b867; }
@@ -1955,8 +1970,8 @@ SliderInt .unity-base-slider__dragger-border {
 #model-scale { margin: 4px 8px; }
 #layer-destination, #clip-weight { margin-left: 6px; color: #c3d6e5; }
 #layer-destination { white-space: normal; }
-#current-frame { min-width: 98px; }
-#current-frame > Label { min-width: 34px; color: #ffe0a4; }
+#current-frame { min-width: 126px; }
+#current-frame > Label { min-width: 68px; color: #ffe0a4; }
 #auto-key, #transport-loop { flex-grow: 0; flex-shrink: 0; padding-left: 6px; padding-right: 6px; }
 #auto-key > Label, #transport-loop > Label { min-width: 0; margin-right: 4px; }
 #auto-key > .unity-base-field__input, #transport-loop > .unity-base-field__input { flex-grow: 0; flex-shrink: 0; min-width: 18px; }

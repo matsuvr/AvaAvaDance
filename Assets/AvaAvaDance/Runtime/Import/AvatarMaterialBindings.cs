@@ -21,6 +21,24 @@ namespace AvaAvaDance.Import
         internal readonly Dictionary<string, Slots> Renderers = new Dictionary<string, Slots>(StringComparer.Ordinal);
         internal readonly Dictionary<string, string> Remaps = new Dictionary<string, string>(StringComparer.Ordinal);
         static readonly Regex GuidField = new Regex(@"\bguid: ([a-fA-F0-9]{32})\b");
+        // Keep these readers independent of the small process-wide Regex cache.
+        // Material and bone importers use other expressions between prefab reads.
+        // Models without a prefab need only the GUID reader above.
+        static class PrefabPatterns
+        {
+            internal static readonly Regex Documents = new Regex(@"(?m)^--- !u!");
+            internal static readonly Regex ObjectId = new Regex(@"^1 &(-?\d+)");
+            internal static readonly Regex ObjectName = new Regex(@"(?m)^  m_Name: ([^\r\n]+)");
+            internal static readonly Regex Inactive = new Regex(@"(?m)^  m_IsActive: 0\r?$");
+            internal static readonly Regex TransformId = new Regex(@"^4 &(-?\d+)");
+            internal static readonly Regex Owner = new Regex(@"(?m)^  m_GameObject: \{fileID: (-?\d+)\}");
+            internal static readonly Regex Parent = new Regex(@"(?m)^  m_Father: \{fileID: (-?\d+)\}");
+            internal static readonly Regex MeshGuid = new Regex(@"(?m)^  m_Mesh: [^\r\n]*\bguid: ([a-fA-F0-9]{32})");
+            internal static readonly Regex Materials = new Regex(@"(?m)^  m_Materials:(?: \[\]\r?$|\r?\n((?:  - [^\r\n]+\r?\n){1,256})(?!  - ))");
+            internal static readonly Regex CastShadows = new Regex(@"(?m)^  m_CastShadows: ([0-3])\r?$");
+            internal static readonly Regex ReceiveShadowsOff = new Regex(@"(?m)^  m_ReceiveShadows: 0\r?$");
+            internal static readonly Regex Disabled = new Regex(@"(?m)^  m_Enabled: 0\r?$");
+        }
 
         internal static AvatarMaterialBindings Read(UnityPackageReader.PackageAsset model,
             UnityPackageReader.PackageAsset prefab)
@@ -64,20 +82,20 @@ namespace AvaAvaDance.Import
             var renderers = new List<(string owner, Slots slots)>();
             var meshFilters = new HashSet<string>();
             var staticRenderers = new List<(string owner, Slots slots)>();
-            var docs = Regex.Split(Encoding.UTF8.GetString(bytes), @"(?m)^--- !u!");
+            var docs = PrefabPatterns.Documents.Split(Encoding.UTF8.GetString(bytes));
             foreach (string doc in docs)
             {
                 if (doc.StartsWith("1 &", StringComparison.Ordinal))
                 {
-                    var id = Regex.Match(doc, @"^1 &(-?\d+)");
-                    var name = Regex.Match(doc, @"(?m)^  m_Name: ([^\r\n]+)");
-                    if (id.Success && name.Success) objects[id.Groups[1].Value] = (name.Groups[1].Value, !Regex.IsMatch(doc, @"(?m)^  m_IsActive: 0\r?$"));
+                    var id = PrefabPatterns.ObjectId.Match(doc);
+                    var name = PrefabPatterns.ObjectName.Match(doc);
+                    if (id.Success && name.Success) objects[id.Groups[1].Value] = (name.Groups[1].Value, !PrefabPatterns.Inactive.IsMatch(doc));
                 }
                 else if (doc.StartsWith("4 &", StringComparison.Ordinal))
                 {
-                    var id = Regex.Match(doc, @"^4 &(-?\d+)");
-                    var owner = Regex.Match(doc, @"(?m)^  m_GameObject: \{fileID: (-?\d+)\}");
-                    var parent = Regex.Match(doc, @"(?m)^  m_Father: \{fileID: (-?\d+)\}");
+                    var id = PrefabPatterns.TransformId.Match(doc);
+                    var owner = PrefabPatterns.Owner.Match(doc);
+                    var parent = PrefabPatterns.Parent.Match(doc);
                     if (id.Success && owner.Success && parent.Success)
                     {
                         transforms[id.Groups[1].Value] = (owner.Groups[1].Value, parent.Groups[1].Value);
@@ -87,25 +105,25 @@ namespace AvaAvaDance.Import
                 else if (doc.StartsWith("137 &", StringComparison.Ordinal) || doc.StartsWith("33 &", StringComparison.Ordinal) ||
                          doc.StartsWith("23 &", StringComparison.Ordinal))
                 {
-                    var owner = Regex.Match(doc, @"(?m)^  m_GameObject: \{fileID: (-?\d+)\}");
+                    var owner = PrefabPatterns.Owner.Match(doc);
                     if (!owner.Success) continue;
                     bool meshRenderer = doc.StartsWith("23 &", StringComparison.Ordinal);
                     if (!meshRenderer)
                     {
-                        var mesh = Regex.Match(doc, @"(?m)^  m_Mesh: [^\r\n]*\bguid: ([a-fA-F0-9]{32})");
+                        var mesh = PrefabPatterns.MeshGuid.Match(doc);
                         if (!string.Equals(mesh.Groups[1].Value, modelGuid, StringComparison.OrdinalIgnoreCase)) continue;
                         if (doc.StartsWith("33 &", StringComparison.Ordinal)) { meshFilters.Add(owner.Groups[1].Value); continue; }
                     }
-                    var list = Regex.Match(doc, @"(?m)^  m_Materials:(?: \[\]\r?$|\r?\n((?:  - [^\r\n]+\r?\n){1,256})(?!  - ))");
+                    var list = PrefabPatterns.Materials.Match(doc);
                     if (!list.Success) continue;
                     var slots = list.Groups[1].Success ? list.Groups[1].Value.TrimEnd().Split('\n')
                         .Select(s => s.TrimEnd().EndsWith("{fileID: 0}", StringComparison.Ordinal) ? null : GuidField.Match(s).Groups[1].Value).ToArray()
                         : Array.Empty<string>();
-                    var cast = Regex.Match(doc, @"(?m)^  m_CastShadows: ([0-3])\r?$");
+                    var cast = PrefabPatterns.CastShadows.Match(doc);
                     (meshRenderer ? staticRenderers : renderers).Add((owner.Groups[1].Value, new Slots {
                         CastShadows = cast.Success ? cast.Groups[1].Value[0] - '0' : 1,
-                        ReceiveShadows = !Regex.IsMatch(doc, @"(?m)^  m_ReceiveShadows: 0\r?$"),
-                        Visible = !Regex.IsMatch(doc, @"(?m)^  m_Enabled: 0\r?$"), Materials = slots }));
+                        ReceiveShadows = !PrefabPatterns.ReceiveShadowsOff.IsMatch(doc),
+                        Visible = !PrefabPatterns.Disabled.IsMatch(doc), Materials = slots }));
                 }
             }
             foreach (var item in renderers.Concat(staticRenderers.Where(r => meshFilters.Contains(r.owner))))

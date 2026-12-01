@@ -39,6 +39,7 @@ namespace AvaAvaDance.Import
                 "3f0e7349f22914232c0621ce1a0f48b549c2553bc5d3308896cd4612730c445a"),
             new OfficialShaderDownload("VRM-0.131.4_efd2.unitypackage", "https://github.com/vrm-c/UniVRM/releases/download/v0.131.4/VRM-0.131.4_efd2.unitypackage",
                 "8f91761bfe9cb498f29f7d66b5750e64909078569ffbb397ecbcfa1edd881f27"));
+        public static readonly OfficialShaderRelease[] All = { LilToon, Vrm };
         const int MaxDownload = 32 * 1024 * 1024;
         static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(3);
 

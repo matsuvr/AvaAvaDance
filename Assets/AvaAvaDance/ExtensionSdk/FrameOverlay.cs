@@ -19,7 +19,7 @@ namespace Ava.Extensions
     {
         int CurrentFrame { get; }
         int FrameLimit { get; }
-        bool RibbonLayout { get; }
+        bool MmmMode { get; }
         bool CanEdit { get; }
         void Seek(int frame);
         IDisposable AddOverlay(IFrameOverlay overlay);

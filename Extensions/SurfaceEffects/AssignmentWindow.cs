@@ -67,7 +67,7 @@ namespace Ava.SurfaceEffects
         }
         void Refresh()
         {
-            targets.Clear();targets.Add(("Main","Main","Main Render Target"));
+            targets.Clear();targets.Add(("Main","最終画面 (Main)","最終画面に描画するエフェクトを割り当てます。"));
             foreach(var a in working.rows.Concat(working.defaults??new List<Assignment>()).Where(r=>(r.target??"Main")=="Main" && r.mode=="effect" && r.targets!=null))
                 foreach(var owner in slots.Where(s=>a.slot=="(default)" || a.slot==s.Id || a.slot==s.ActorId).Select(s=>s.ActorId).Distinct())
                     foreach(var t in a.targets){
@@ -76,7 +76,7 @@ namespace Ava.SurfaceEffects
                     }
             int active=targets.FindIndex(t=>t.id==target);if(active<0){target="Main";active=0;}
             rows.Clear();
-            rows.Add(("(default)","(default)"));
+            rows.Add(("(default)","個別指定のない材質 (default)"));
             foreach(var actor in slots.GroupBy(s=>s.ActorId)){
                 rows.Add((actor.Key,actor.First().ActorName));
                 if(expanded.Contains(actor.Key))
@@ -116,7 +116,7 @@ namespace Ava.SurfaceEffects
                 var entry=working.rows.Find(r=>r.slot==row.key && (r.target??"Main")==target);
                 var supplied=working.defaults.Find(r=>r.slot==row.key && (r.target??"Main")==target);
                 int y=90+(i%PageSize)*27;
-                string path=entry?.mode=="effect"?entry.path:entry?.mode=="none"?"(none)":supplied?.path??"(default)";
+                string path=entry?.mode=="effect"?entry.path:entry?.mode=="none"?"効果なし":supplied?.path??"既定の割当を使用";
                 Add(FirstRow+i*2,"toggle",row.name,8,y,2*width-2,true,selectedKeys.Contains(row.key));
                 Add(FirstRow+i*2+1,"toggle",path,8+2*width,y,2*width,true,entry?.visible!=false);
             }
@@ -265,7 +265,7 @@ namespace Ava.SurfaceEffects
             finally{foreach(var p in passes)p.Dispose();}
         }
         public void ShowLog(string text){
-            message=string.IsNullOrEmpty(text)?"Main Render Target":text;
+            message=string.IsNullOrEmpty(text)?targets.FirstOrDefault(t=>t.id==target).description:text;
             Layout(form.Width,form.Height);
         }
         void Closing(){

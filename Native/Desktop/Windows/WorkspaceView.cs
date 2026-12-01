@@ -1,14 +1,15 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.WindowsRuntime;
+using System.IO;
 using System.Text.Json;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Foundation;
-using Windows.UI;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace AvaAvaDance.Desktop;
 
@@ -19,12 +20,65 @@ internal sealed partial class WorkspaceView
         internal readonly int Id = id;
         internal readonly string Kind = kind;
         internal readonly FrameworkElement Element = element;
+        internal FrameworkElement Layout = element;
+        internal TextBlock? Placeholder;
         internal long Document;
         internal string Previous = "";
         internal bool Delayed, Integer, Dirty, Composing;
         internal string ModelValue = "";
         internal string LastText = "";
         internal string[] Choices = [];
+    }
+
+    private sealed class WorkspaceSlider : Slider
+    {
+        internal WorkspaceSlider() => SetResourceReference(StyleProperty, typeof(Slider));
+
+        public override void OnApplyTemplate()
+        {
+            base.OnApplyTemplate();
+            // In the Fluent template the fill shares the thumb's system accent brush.
+            // The workspace assigns the track and fill independently in each snapshot.
+            BindTrackBrush("TrackBackground", nameof(Background));
+            BindTrackBrush("PART_SelectedRange", nameof(Foreground));
+            BindTrackBrush("PART_SelectionRange", nameof(Foreground));
+        }
+
+        private void BindTrackBrush(string part, string property)
+        {
+            if (GetTemplateChild(part) is Border border)
+                border.SetBinding(Border.BackgroundProperty, new Binding(property) { Source = this, Mode = BindingMode.OneWay });
+        }
+    }
+
+    private sealed class WorkspaceBorder : Border
+    {
+        internal WorkspaceBorder(bool isLabel = false)
+        {
+            if (isLabel) Child = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        }
+
+        protected override AutomationPeer? OnCreateAutomationPeer() => Child is TextBlock
+            ? new WorkspaceNodePeer(this, AutomationControlType.Text, nameof(TextBlock))
+            : NamedGroupPeer(this, nameof(Border));
+    }
+
+    private sealed class WorkspaceCanvas : Canvas
+    {
+        protected override AutomationPeer? OnCreateAutomationPeer() => NamedGroupPeer(this, nameof(Canvas));
+    }
+
+    // Expose named layout regions through UI Automation and skip decorative shapes.
+    private static AutomationPeer? NamedGroupPeer(FrameworkElement element, string className) =>
+        string.IsNullOrEmpty(AutomationProperties.GetName(element)) ? null
+            : new WorkspaceNodePeer(element, AutomationControlType.Group, className);
+
+    private sealed class WorkspaceNodePeer(FrameworkElement owner, AutomationControlType type, string className)
+        : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => type;
+        protected override string GetClassNameCore() => className;
+        protected override List<AutomationPeer>? GetChildrenCore() => null;
     }
 
     private readonly Canvas stage;
@@ -61,11 +115,11 @@ internal sealed partial class WorkspaceView
             if (document != nextDocument)
             {
                 capture = null;
-                sliderGesture = null;
-                stage.ReleasePointerCaptures();
+                ResetSlider();
+                stage.ReleaseMouseCapture();
                 // Retire the active TextBox and its native editor before removing
                 // the visual tree. LostFocus is suppressed for the old document.
-                stage.Focus(FocusState.Programmatic);
+                stage.Focus();
                 stage.Children.Clear();
                 items.Clear();
                 document = nextDocument;
@@ -80,13 +134,13 @@ internal sealed partial class WorkspaceView
                 visible.Add(id);
                 if (!items.TryGetValue(id, out var item) || item.Kind != kind)
                 {
-                    if (item != null) stage.Children.Remove(item.Element);
+                    if (item != null) Remove(item);
                     item = Create(id, kind);
                     item.Document = nextDocument;
                     items[id] = item;
-                    stage.Children.Add(item.Element);
+                    stage.Children.Add(item.Layout);
                 }
-                Canvas.SetZIndex(item.Element, index++);
+                Panel.SetZIndex(item.Layout, index++);
                 string raw = row.GetRawText();
                 if (raw == item.Previous) continue;
                 Update(item, row);
@@ -94,11 +148,22 @@ internal sealed partial class WorkspaceView
             }
             foreach (int id in items.Keys.Where(id => !visible.Contains(id)).ToArray())
             {
-                stage.Children.Remove(items[id].Element);
+                Remove(items[id]);
                 items.Remove(id);
             }
         }
         finally { applying = false; }
+    }
+
+    private void Remove(Item item)
+    {
+        if (sliderGesture == item || capture == item)
+        {
+            ResetSlider();
+            capture = null;
+            stage.ReleaseMouseCapture();
+        }
+        stage.Children.Remove(item.Layout);
     }
 
     private Item Create(int id, string kind)
@@ -109,13 +174,15 @@ internal sealed partial class WorkspaceView
             "toggle" => new CheckBox(),
             "choice" => new ComboBox(),
             "text" or "integer" or "number" or "multiline" => new TextBox
-                { IsSpellCheckEnabled = false, AcceptsReturn = kind == "multiline",
+                { AcceptsReturn = kind == "multiline",
                   TextWrapping = kind == "multiline" ? TextWrapping.Wrap : TextWrapping.NoWrap },
-            "slider" => new Slider(),
-            "viewport" => new Image { Stretch = Stretch.Fill, Source = bitmap },
-            "canvas" => new Canvas(),
-            "label" => new Border { Child = new TextBlock { VerticalAlignment = VerticalAlignment.Center } },
-            _ => new Border()
+            "slider" => new WorkspaceSlider
+                { IsMoveToPointEnabled = true, IsSnapToTickEnabled = true, SmallChange = 1, LargeChange = 10,
+                  AutoToolTipPlacement = AutoToolTipPlacement.TopLeft },
+            "viewport" => new Image { Stretch = window == "preview" ? Stretch.Uniform : Stretch.Fill, Source = bitmap },
+            "canvas" => new WorkspaceCanvas(),
+            "label" => new WorkspaceBorder(isLabel: true),
+            _ => new WorkspaceBorder()
         };
         var item = new Item(id, kind, element);
         element.Tag = item;
@@ -123,9 +190,8 @@ internal sealed partial class WorkspaceView
         {
             control.MinHeight = control.MinWidth = 0;
             control.Padding = new Thickness(2, 0, 2, 0);
-            control.CornerRadius = new CornerRadius(2);
+            control.SetValue(Border.CornerRadiusProperty, new CornerRadius(2));
             control.VerticalContentAlignment = VerticalAlignment.Center;
-            if (control is TextBox) control.GotFocus += (_, _) => Action(item, "focus");
         }
         switch (element)
         {
@@ -133,11 +199,24 @@ internal sealed partial class WorkspaceView
                 button.Click += (_, _) => Action(item, "activate");
                 break;
             case CheckBox toggle:
-                toggle.Click += (_, _) => Action(item, "set", toggle.IsChecked == true);
+                toggle.Checked += (_, _) => Action(item, "set", true);
+                toggle.Unchecked += (_, _) => Action(item, "set", false);
                 break;
             case ComboBox choice:
+                // Keep a placeholder separate from the choice items and their UI Automation indices.
+                choice.HorizontalAlignment = HorizontalAlignment.Stretch;
+                choice.VerticalAlignment = VerticalAlignment.Stretch;
+                var placeholder = new TextBlock
+                {
+                    IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(2, 0, 38, 0), TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                item.Placeholder = placeholder;
+                item.Layout = new Grid { Tag = item, Children = { choice, placeholder } };
                 choice.SelectionChanged += (_, _) =>
                 {
+                    placeholder.Visibility = choice.SelectedIndex < 0 && placeholder.Text.Length > 0
+                        ? Visibility.Visible : Visibility.Collapsed;
                     int index = choice.SelectedIndex;
                     if (index >= 0 && index < item.Choices.Length) Action(item, "set", item.Choices[index]);
                 };
@@ -145,34 +224,33 @@ internal sealed partial class WorkspaceView
             case Slider slider:
                 slider.ValueChanged += (_, e) =>
                 {
-                    if (!applying && GetKeyState(1) < 0) BeginSlider(item);
+                    if (!applying && Held(LeftMouseButton)) BeginSlider(item);
                     if (item.Integer) Action(item, "set", (int)Math.Round(e.NewValue));
                     else Action(item, "set", e.NewValue);
                 };
                 break;
             case TextBox field:
-                field.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) =>
+                field.GotKeyboardFocus += (_, _) => Action(item, "focus");
+                field.TextChanged += (_, _) =>
                 {
-                    if (field.IsReadOnly || field.Text == item.LastText) return;
-                    item.Dirty = true;
-                    if (!item.Delayed && !item.Composing) Commit(item, field);
-                });
-                field.TextCompositionStarted += (_, _) => item.Composing = true;
-                field.TextCompositionEnded += (_, _) =>
-                {
-                    item.Composing = false;
-                    if (!item.Delayed) Commit(item, field);
+                    if (field.IsReadOnly) return;
+                    item.Dirty = field.Text != item.LastText;
+                    if (item.Dirty && !item.Delayed && !item.Composing) Commit(item, field);
                 };
-                if (kind == "multiline")
-                    field.PreviewKeyDown += (_, e) =>
-                    {
-                        if (e.Key != Windows.System.VirtualKey.Enter || item.Composing || Held(Windows.System.VirtualKey.Shift)) return;
-                        Action(item, "submit", field.Text);
-                        e.Handled = true;
-                    };
-                field.LostFocus += (_, _) =>
+                TextCompositionManager.AddPreviewTextInputStartHandler(field, (_, e) =>
                 {
-                    if (applying || item.Composing || item.Document != document) return;
+                    if (e.TextComposition.AutoComplete == TextCompositionAutoComplete.Off) item.Composing = true;
+                });
+                field.AddHandler(TextCompositionManager.TextInputEvent,
+                    new TextCompositionEventHandler((_, e) =>
+                    {
+                        if (!item.Composing || e.TextComposition.AutoComplete != TextCompositionAutoComplete.Off) return;
+                        item.Composing = false;
+                        if (!item.Delayed) Commit(item, field);
+                    }), true);
+                field.LostKeyboardFocus += (_, _) =>
+                {
+                    if (field.IsKeyboardFocusWithin || applying || item.Composing || item.Document != document) return;
                     if (field.Text != item.LastText) item.Dirty = true;
                     if (!item.Dirty || !Commit(item, field))
                     {
@@ -182,9 +260,15 @@ internal sealed partial class WorkspaceView
                     }
                     Action(item, "unfocus");
                 };
-                field.KeyDown += (_, e) =>
+                field.PreviewKeyDown += (_, e) =>
                 {
-                    if (e.Key == Windows.System.VirtualKey.Enter && !field.AcceptsReturn) Commit(item, field);
+                    if (e.Key != System.Windows.Input.Key.Return || item.Composing) return;
+                    if (!field.AcceptsReturn) Commit(item, field);
+                    else if (!Held(ShiftKey))
+                    {
+                        Action(item, "submit", field.Text);
+                        e.Handled = true;
+                    }
                 };
                 break;
         }
@@ -196,7 +280,7 @@ internal sealed partial class WorkspaceView
         CommitPendingEdits();
         if (sliderGesture != null) EndSlider();
         capture = null;
-        stage.ReleasePointerCaptures();
+        stage.ReleaseMouseCapture();
         bridge.Send(new { document, id = 0, window, windowId, action = "blur" });
     }
 
@@ -252,21 +336,25 @@ internal sealed partial class WorkspaceView
     private void Update(Item item, JsonElement row)
     {
         var e = item.Element;
+        var layout = item.Layout;
         var bounds = RectOf(row.GetProperty("bounds"));
-        e.Width = bounds.Width;
-        e.Height = bounds.Height;
-        Canvas.SetLeft(e, bounds.X);
-        Canvas.SetTop(e, bounds.Y);
+        layout.Width = bounds.Width;
+        layout.Height = bounds.Height;
+        Canvas.SetLeft(layout, bounds.X);
+        Canvas.SetTop(layout, bounds.Y);
         var clip = row.TryGetProperty("clip", out var c) ? RectOf(c) : bounds;
-        e.Clip = clip == bounds ? null : new RectangleGeometry
+        layout.Clip = clip == bounds ? null : new RectangleGeometry
         {
             Rect = new Rect(clip.X - bounds.X, clip.Y - bounds.Y, clip.Width, clip.Height)
         };
-        e.IsHitTestVisible = Flag(row, "hit", true) && Flag(row, "enabled", true);
+        bool disabledTip = Flag(row, "disabledTip", false);
+        layout.IsHitTestVisible = Flag(row, "hit", true) && (Flag(row, "enabled", true) || disabledTip);
         string label = String(row, "text"), tip = String(row, "tip"), name = String(row, "name");
         ToolTipService.SetToolTip(e, tip.Length == 0 ? null : tip);
+        ToolTipService.SetShowOnDisabled(e, disabledTip);
         AutomationProperties.SetAutomationId(e, name.Length == 0 ? item.Id.ToString() : name);
-        AutomationProperties.SetName(e, label.Length > 0 ? label : tip.Length > 0 ? tip : name);
+        string accessible = String(row, "accessibleName");
+        AutomationProperties.SetName(e, accessible.Length > 0 ? accessible : label.Length > 0 ? label : tip.Length > 0 ? tip : name);
         var background = Brush(String(row, "background"), "#00000000");
         var foreground = Brush(String(row, "color"), "#FFFFFFFF");
         double font = Math.Max(1, Number(row, "fontSize", 12));
@@ -295,14 +383,20 @@ internal sealed partial class WorkspaceView
                 if (labels.Length != item.Choices.Length) labels = item.Choices;
                 if (choice.ItemsSource is not string[] old || !old.SequenceEqual(labels)) choice.ItemsSource = labels;
                 choice.SelectedIndex = Array.IndexOf(item.Choices, value.ToString());
-                choice.PlaceholderText = String(row, "selectedLabel");
+                var placeholder = item.Placeholder!;
+                placeholder.Text = String(row, "selectedLabel");
+                placeholder.FontSize = font;
+                placeholder.Foreground = foreground;
+                placeholder.Visibility = choice.SelectedIndex < 0 && placeholder.Text.Length > 0
+                    ? Visibility.Visible : Visibility.Collapsed;
                 break;
             case Slider slider:
                 item.Integer = Flag(row, "integer");
                 slider.Orientation = Flag(row, "vertical") ? Orientation.Vertical : Orientation.Horizontal;
                 double min = Number(row, "min", 0), max = Number(row, "max", 1);
                 slider.Minimum = Math.Min(min, max); slider.Maximum = Math.Max(min, max);
-                slider.StepFrequency = item.Integer ? 1 : Math.Max(0.000001, (max - min) / 1000);
+                slider.TickFrequency = item.Integer ? 1 : Math.Max(0.000001, (max - min) / 1000);
+                slider.AutoToolTipPrecision = item.Integer ? 0 : Math.Clamp((int)Math.Ceiling(-Math.Log10(slider.TickFrequency)), 0, 6);
                 slider.Value = Number(row, "value", min);
                 break;
             case TextBox field:
@@ -310,7 +404,7 @@ internal sealed partial class WorkspaceView
                 field.IsReadOnly = Flag(row, "readOnly");
                 field.MaxLength = (int)Number(row, "maxLength", 0);
                 item.ModelValue = value.ValueKind == JsonValueKind.Null ? "" : value.ToString();
-                if (field.FocusState == FocusState.Unfocused && field.Text != item.ModelValue)
+                if (!field.IsKeyboardFocusWithin && field.Text != item.ModelValue)
                 {
                     RestoreText(item, field);
                 }
@@ -346,6 +440,7 @@ internal sealed partial class WorkspaceView
         if (brushes.TryGetValue(code, out var brush)) return brush;
         uint rgba = uint.Parse(code.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         brush = new SolidColorBrush(Color.FromArgb((byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8), (byte)rgba));
+        brush.Freeze();
         // User-adjustable colors can yield a distinct shade on every frame.
         if (brushes.Count < 1024) brushes.Add(code, brush);
         return brush;
@@ -353,10 +448,20 @@ internal sealed partial class WorkspaceView
 
     private void UpdatePaths(Canvas canvas, JsonElement row)
     {
-        canvas.Children.Clear();
-        if (!row.TryGetProperty("paths", out var paths) || paths.ValueKind != JsonValueKind.Array) return;
+        if (!row.TryGetProperty("paths", out var paths) || paths.ValueKind != JsonValueKind.Array)
+        {
+            canvas.Children.Clear();
+            return;
+        }
+        int index = 0;
         foreach (var path in paths.EnumerateArray())
         {
+            // Timeline updates normally change only a few paths (such as the playhead).
+            // Preserve unchanged shapes and their WPF rendering resources by draw order.
+            string raw = path.GetRawText();
+            var shape = index < canvas.Children.Count ? (System.Windows.Shapes.Path)canvas.Children[index] : null;
+            index++;
+            if (shape?.Tag is string previous && previous == raw) continue;
             var geometry = new PathGeometry();
             PathFigure? figure = null;
             foreach (var cmd in path.GetProperty("commands").EnumerateArray())
@@ -370,11 +475,21 @@ internal sealed partial class WorkspaceView
                     case "Z": if (figure != null) figure.IsClosed = true; break;
                 }
             }
+            geometry.Freeze();
             var color = Brush(String(path, "color"), "#FFFFFFFF");
             bool fill = Flag(path, "fill");
-            canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = geometry, Fill = fill ? color : null,
-                Stroke = fill ? null : color, StrokeThickness = Number(path, "width", 1), IsHitTestVisible = false });
+            if (shape == null)
+            {
+                shape = new System.Windows.Shapes.Path { IsHitTestVisible = false };
+                canvas.Children.Add(shape);
+            }
+            shape.Data = geometry;
+            shape.Fill = fill ? color : null;
+            shape.Stroke = fill ? null : color;
+            shape.StrokeThickness = Number(path, "width", 1);
+            shape.Tag = raw;
         }
+        if (canvas.Children.Count > index) canvas.Children.RemoveRange(index, canvas.Children.Count - index);
     }
 
     internal void SetBitmap(WriteableBitmap? source)
@@ -388,16 +503,10 @@ internal sealed partial class WorkspaceView
     internal WriteableBitmap Present(EngineBridge.Frame frame)
     {
         if (bitmap == null || bitmap.PixelWidth != frame.Width || bitmap.PixelHeight != frame.Height)
-            SetBitmap(new WriteableBitmap(frame.Width, frame.Height));
-        var pixels = MemoryMarshal.Cast<byte, uint>(frame.Pixels.AsSpan(0, frame.Width * frame.Height * 4));
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            uint p = pixels[i];
-            pixels[i] = (p & 0xff00ff00) | ((p & 0xff) << 16) | ((p >> 16) & 0xff);
-        }
-        using var stream = bitmap!.PixelBuffer.AsStream();
-        stream.Write(frame.Pixels, 0, frame.Width * frame.Height * 4);
-        bitmap.Invalidate();
+            SetBitmap(new WriteableBitmap(frame.Width, frame.Height, 96, 96, PixelFormats.Bgra32, null));
+        int stride = frame.Width * 4;
+        PixelConversion.RgbaToBgra(frame.Pixels.AsSpan(0, stride * frame.Height));
+        bitmap!.WritePixels(new Int32Rect(0, 0, frame.Width, frame.Height), frame.Pixels, stride, 0);
         return bitmap;
     }
 }

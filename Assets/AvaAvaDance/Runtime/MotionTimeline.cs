@@ -59,7 +59,7 @@ namespace AvaAvaDance
             Action(row, "|<", true, () => SetFrame(0)).tooltip = "先頭フレーム";
             Action(row, ".<", true, () => JumpKey(false)).tooltip = "前の登録キー";
             Action(row, "<", true, () => SetFrame(frame - 1));
-            frameField = new IntegerField("Frame") { name = "current-frame", isDelayed = true, tooltip = "現在フレーム" };
+            frameField = new IntegerField("現在フレーム") { name = "current-frame", isDelayed = true, tooltip = "表示中のフレーム。数値を確定するとその位置に移動します。" };
             row.Add(frameField);
             frameField.RegisterValueChangedCallback(e => SetFrame(e.newValue));
             Action(row, ">", true, () => SetFrame(frame + 1));
@@ -354,7 +354,8 @@ namespace AvaAvaDance
             InvalidateChangedActors(changes);
             var first = changes[0];
             int destination=first.DocumentFrame??first.Frame;
-            var held=destination==frame?EditableTracks().Select(entry=>entry.track).Where(t=>!changes.Any(c=>c.Track==t) && t.HasDraft(frame))
+            var changedTracks=destination==frame?new HashSet<MotionTrack>(changes.Select(c=>c.Track)):null;
+            var held=destination==frame?EditableTracks().Select(entry=>entry.track).Where(t=>!changedTracks.Contains(t) && t.HasDraft(frame))
                 .ToDictionary(t=>t,t=>t.CurrentValue):null;
             var owner=drawOrder.Find(item=>item.modelTracks.Contains(first.Track));
             if(owner!=null && owner!=actor){actor=owner;RefreshActorUI();} ChangeMode(owner!=null);
@@ -614,8 +615,7 @@ namespace AvaAvaDance
         void Update()
         {
             PumpMcp();
-            PumpModelEffectDrops();
-            PumpExtensions(); PumpSymbolKeys(); UpdateDock(); CompleteProfileSwitch();
+            PumpExtensions(); UpdateDock(); CompleteProfileSwitch();
             if (!physicsBaking)
             {
                 if (playing) AdvancePlayback(Time.unscaledTimeAsDouble);

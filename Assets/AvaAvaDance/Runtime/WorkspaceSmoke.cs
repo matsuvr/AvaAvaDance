@@ -172,6 +172,8 @@ namespace AvaAvaDance
                             {
                                 void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
                                 var root = MenuRoot.worldBound;
+                                Check(status.worldBound.yMin >= root.yMin - 1 && status.worldBound.yMax <= root.yMax + 1,
+                                    "The status line must remain visible at every window size and DPI");
                                 var view = viewport.worldBound;
                                 var sheet = timeline.worldBound;
                                 var stage = workspaceStage.worldBound;
@@ -181,7 +183,9 @@ namespace AvaAvaDance
                                       Mathf.Abs(root.height - size.Item2 / size.Item3) < 1, "Unexpected panel size " + root);
                                 Check(view.height >= 100 && sheet.height > 0 && view.yMax <= sheet.yMin, "Viewport/Dope Sheet overlap or zero height");
                                 Check(wide ? stage.xMax <= dock.xMin + 1 : stage.yMax <= dock.yMin + 1, "Dock overlaps editing region");
-                                Check(dock.yMax <= status.worldBound.yMin + 1 && dock.width > 0, "Dock exceeds workspace");
+                                Check(dock.width > 0 && dock.yMax <= scroll.contentContainer.worldBound.yMax + 1 &&
+                                      scroll.contentViewport.worldBound.yMax <= status.worldBound.yMin + 1,
+                                    "The dock must fit the scrollable workspace above the fixed status line");
                                 Check(modelMode == model && inspectorTabs[(int)tab].ClassListContains("active-tool") &&
                                     inspectorPages[(int)tab].worldBound.height > 0, "Inspector selection or model context lost");
                                 foreach (var button in inspectorTabs)
@@ -613,7 +617,7 @@ namespace AvaAvaDance
             if(!bookmarks.Contains(frame))throw new Exception("Bookmark shortcut");
             Press(KeyCode.Z,EventModifiers.Control);
             if(bookmarks.Contains(frame))throw new Exception("Bookmark undo");
-            var scoped=keyOverrides[1];const string timelineKey="タイムライン|F11",viewKey="ビューポート|F11";
+            var scoped=keyOverrides;const string timelineKey="タイムライン|F11",viewKey="ビューポート|F11";
             bool initialAxes=localAxes;
             var oldTimeline=scoped.TryGetValue(timelineKey,out var savedTimeline);var oldView=scoped.TryGetValue(viewKey,out var savedView);
             try{

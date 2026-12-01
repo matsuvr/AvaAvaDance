@@ -19,7 +19,15 @@ namespace AvaAvaDance
                     if(fill){p.ClosePath();p.Fill();}p.Stroke();
                 }
                 void Box(float x,float y,float w,float h,Color c)=>Path(c,true,x,y,x+w,y,x+w,y+h,x,y+h);
-                if(label.Contains("保存")){
+                if(label=="新規"){
+                    Path(Color.white,true,5,2,15,2,20,7,20,21,5,21);
+                    Path(blue,false,15,2,15,7,20,7);Path(blue,false,8,13,16,13);Path(blue,false,12,9,12,17);
+                }else if(label=="元に戻す" || label=="やり直し"){
+                    bool undo=label=="元に戻す";
+                    float X(float x)=>undo?x:24-x;
+                    Path(undo?blue:green,true,X(2),10,X(10),3,X(10),7,X(14),7,X(19),10,
+                        X(21),14,X(21),20,X(18),16,X(15),13,X(10),12,X(10),16);
+                }else if(label.Contains("保存")){
                     Box(4,2,17,19,blue);Box(7,3,10,5,Color.white);Box(7,12,11,7,Color.white);
                 }else if(label.Contains("読込") || label=="開く"){
                     Path(gold,true,2,7,4,4,11,4,13,7,22,7,20,20,3,20);Path(blue,false,10,14,14,10,18,14);

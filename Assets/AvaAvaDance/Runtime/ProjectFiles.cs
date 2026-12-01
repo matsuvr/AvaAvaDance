@@ -27,7 +27,7 @@ namespace AvaAvaDance
             public SavedMotion modelMotion, modelDraft;
             public bool visible, selfShadow;
             public string[] customIK, dynamicOff;
-            public SpringBoneLimit[] springBoneLimits;
+            public bool ignoreVrmConstraints;
             public ModelOverrides modelSettings;
             [NonSerialized] public List<Asset> payload;
 
@@ -88,7 +88,7 @@ namespace AvaAvaDance
             actor.modelAssets.AddRange(package);
         }
 
-        async Task CaptureActorAsync(Actor owner, ModelState state, bool contentOnly, IAwaitCaller caller)
+        async Task CaptureActorAsync(Actor owner, ModelState state, bool contentOnly, IAwaitCaller caller, bool includeKeys)
         {
             state.placementPosition=owner.placementPosition;state.placementAngles=owner.placementAngles;
             state.placementScale = owner.placementScale;
@@ -96,11 +96,11 @@ namespace AvaAvaDance
             state.modelSettings=owner.modelOverrides;state.visible=!contentOnly && owner.avatar!=null && owner.avatar.activeSelf;
             state.selfShadow=owner.modelSelfShadow;state.customIK=owner.customIK.ToArray();
             state.dynamicOff=owner.excludedDynamic.ToArray();
-            state.springBoneLimits=owner.springBoneLimits;
+            state.ignoreVrmConstraints=owner.ignoreVrmConstraints;
             state.assets=owner.modelAssets.Select(a=>new AssetInfo{guid=a.Guid,path=a.Path,metadataOnly=!a.HasAsset}).ToList();
             state.payload=owner.modelAssets.ToList();
             if (owner.avatar != null) {
-                state.modelMotion = await CaptureMotionAsync(owner, false, contentOnly, caller);
+                if (includeKeys) state.modelMotion = await CaptureMotionAsync(owner, false, contentOnly, caller);
                 state.modelDraft = await CaptureMotionAsync(owner, true, contentOnly, caller);
             }
         }
@@ -108,7 +108,7 @@ namespace AvaAvaDance
         Project CaptureProject(bool contentOnly = false) =>
             CaptureProjectAsync(contentOnly, new ImmediateCaller()).GetAwaiter().GetResult();
 
-        async Task<Project> CaptureProjectAsync(bool contentOnly, IAwaitCaller caller)
+        async Task<Project> CaptureProjectAsync(bool contentOnly, IAwaitCaller caller, bool includeKeys = true)
         {
             var clip=soundtrack.clip;
             var selectedState=contentOnly?null:new SessionSelection {
@@ -120,7 +120,7 @@ namespace AvaAvaDance
                 bookmarkNotes=bookmarkMemos.OrderBy(p=>p.Key).Select(p=>new BookmarkNote{frame=p.Key,memo=p.Value}).ToArray(),bookmarks=bookmarks.ToArray(),selected=selectedState, extensionPayload=new Dictionary<string,byte[]>(extraEntries),
                 additionalLights=CaptureAdditionalLights(),accessories=props.Select(a=>a.Data).ToList(),constraints=externalParents.ToArray(),screenMode=screenMode,
                 display=JsonUtility.FromJson<ViewOptions>(JsonUtility.ToJson(viewOptions)), image=imageBytes, video=videoBytes,
-                shaderCount=shaderLibrary.ProjectPacks.Count(), frame=frame, selection=selectedTrack?.Name,
+                shaderCount=shaderLibrary.ProjectPackCount, frame=frame, selection=selectedTrack?.Name,
                 modelMode=modelMode,editorView=modelView,fromCamera=useCameraView,
                 repeat=transportRepeat,start=transportStart,end=transportEnd,grid=gridToggle.value,
                 samples=clip!=null?clip.samples:0,rate=clip!=null?clip.frequency:0,channels=clip!=null?clip.channels:0,soundName=clip!=null?clip.name:null,
@@ -129,15 +129,15 @@ namespace AvaAvaDance
                 physics=(int)physicsMode,floor=physicalFloor,forcePhysics=forceOnPlayback,showBodies=showBodies,
                 output=movie, renderOrder=drawOrder.Select(a=>a.id).ToArray(),simulationOrder=calculationOrder.Select(a=>a.id).ToArray()
             };
-            p.sceneMotion = await CaptureMotionAsync(null, false, contentOnly, caller);
+            if (includeKeys) p.sceneMotion = await CaptureMotionAsync(null, false, contentOnly, caller);
             p.sceneDraft = await CaptureMotionAsync(null, true, contentOnly, caller);
             var root = contentOnly && drawOrder.Count > 0 ? drawOrder[0] : actor;
-            await CaptureActorAsync(root, p, contentOnly, caller);
+            await CaptureActorAsync(root, p, contentOnly, caller, includeKeys);
             p.others = new List<ModelState>();
             foreach (var item in drawOrder) {
                 if (item == root) continue;
                 var model = new ModelState();
-                await CaptureActorAsync(item, model, contentOnly, caller);
+                await CaptureActorAsync(item, model, contentOnly, caller, includeKeys);
                 p.others.Add(model);
             }
             if(contentOnly)
@@ -154,12 +154,59 @@ namespace AvaAvaDance
 
         void MarkSaved() => MarkSavedAsync(new ImmediateCaller()).GetAwaiter().GetResult();
 
+        sealed class TrackFingerprint
+        {
+            internal long revision, sources;
+            internal string id, digest;
+        }
+        readonly System.Runtime.CompilerServices.ConditionalWeakTable<MotionTrack,TrackFingerprint> trackFingerprints = new();
+        async Task<string> ProjectFingerprint(Project content, IAwaitCaller caller)
+        {
+            var signature = new StringBuilder(JsonUtility.ToJson(content));
+            using var hash = System.Security.Cryptography.SHA256.Create();
+            async Task AppendTracks(Actor owner)
+            {
+                foreach (var track in owner == null ? sceneTracks : owner.modelTracks)
+                {
+                    var stamp = trackFingerprints.GetValue(track, _ => new TrackFingerprint());
+                    long sources = track is MotionTrack<AccessoryPose> ? sourceRevision : 0;
+                    if (stamp.digest == null || stamp.revision != track.Revision || stamp.id != track.Id || stamp.sources != sources)
+                    {
+                        var data = await CaptureMotionAsync(owner, false, true, caller, track);
+                        stamp.digest = Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(JsonUtility.ToJson(data.tracks[0]))));
+                        stamp.revision = track.Revision;
+                        stamp.sources = sources;
+                        stamp.id = track.Id;
+                    }
+                    signature.Append('|').Append(stamp.digest);
+                }
+            }
+            await AppendTracks(null);
+            foreach (var model in drawOrder) await AppendTracks(model);
+            return signature.ToString();
+        }
+
+        bool titleModified;
+        double nextTitleCheck;
+        string DesktopDocumentTitle()
+        {
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (!importing && !exporting && !playing && !loadingWave && now >= nextTitleCheck)
+            {
+                nextTitleCheck = now + .5;
+                titleModified = ProjectChanged();
+            }
+            return (projectPath == null ? (englishMenus ? "Untitled" : "無題") : Path.GetFileName(projectPath))
+                + (titleModified ? " *" : "") + " — AvaAvaDance";
+        }
+
         async Task MarkSavedAsync(IAwaitCaller caller, Dictionary<string, byte[]> writtenEntries = null)
         {
-            var content = await CaptureProjectAsync(true, caller);
-            savedState = await caller.Run(() => JsonUtility.ToJson(content));
+            var content = await CaptureProjectAsync(true, caller, includeKeys:false);
+            savedState = await ProjectFingerprint(content,caller);
             savedEntries=writtenEntries ?? content.extensionPayload; savedImage=imageBytes; savedVideo=videoBytes;
             savedModels=CurrentModels().ToArray(); savedWave=CurrentWave;
+            titleModified=false; nextTitleCheck=0;
         }
 
         bool ProjectChanged() => ProjectChangedAsync(new ImmediateCaller()).GetAwaiter().GetResult();
@@ -172,8 +219,8 @@ namespace AvaAvaDance
                 if (!savedEntries.TryGetValue(entry.Key, out var prior)) return true;
                 if (prior != entry.Value && !await caller.Run(() => prior.SequenceEqual(entry.Value))) return true;
             }
-            var content = await CaptureProjectAsync(true, caller);
-            return await caller.Run(() => savedState != JsonUtility.ToJson(content));
+            var content = await CaptureProjectAsync(true, caller, includeKeys:false);
+            return savedState != await ProjectFingerprint(content,caller);
         }
 
         IDisposable BeginProjectOperation()
@@ -199,7 +246,9 @@ namespace AvaAvaDance
                 string path=saveAs || projectPath==null?PackageFileDialog.Save("名前を付けて保存",ProjectExtension):projectPath;
                 if(string.IsNullOrEmpty(path))return false;
                 status.text="プロジェクト保存中…";
-                await SaveProjectAsync(path, new RuntimeOnlyAwaitCaller());
+                // The default 1 ms import slice spends most of a long motion save
+                // waiting for frame boundaries. Keep half a 60 Hz frame for UI.
+                await SaveProjectAsync(path, new RuntimeOnlyAwaitCaller(1f / 120f));
                 status.text="プロジェクト保存　"+Path.GetFileName(path); return true;
             } catch(Exception ex) {if(this!=null)ReportActionError("保存中止　",ex);return false;}
         }
@@ -290,10 +339,12 @@ namespace AvaAvaDance
         {
             using var operation = BeginProjectOperation();
             var cancellation = destroyCancellationToken;
+            status.text="保存 1/4　シーンと編集内容を取得中…";
             await caller.NextFrame();
             cancellation.ThrowIfCancellationRequested();
             var project = await CaptureProjectAsync(false, caller);
             await WriteProjectFileAsync(path, project, caller, cancellation);
+            status.text="保存 4/4　保存内容を確認中…";
             projectPath = path;
             await MarkSavedAsync(caller, project.extensionPayload);
             NotifyProject(projectSaved, path);
@@ -307,6 +358,7 @@ namespace AvaAvaDance
             if (!string.Equals(Path.GetExtension(path), "." + ProjectExtension, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("プロジェクトの保存には .avaproject を指定してください。");
             var resources = new ProjectResourceWriter();
+            status.text="保存 2/4　シーンのモーションを変換中…";
             resources.Add("scene/motion", await EncodeProjectMotion(p.sceneMotion, "Scene", null, caller, cancellation));
             foreach (var entry in p.extensionPayload) resources.Add(entry.Key, entry.Value);
             for (int n = 0; n < p.accessories.Count; n++)
@@ -323,7 +375,9 @@ namespace AvaAvaDance
             {
                 if (!string.IsNullOrEmpty(model.modelGuid)) {
                     var owner = drawOrder.First(item => item.id == model.id);
-                    resources.Add(prefix + "motion", await EncodeProjectMotion(model.modelMotion, model.label, owner, caller, cancellation));
+                    status.text="保存 2/4　"+model.label+" のモーションを変換中…";
+                    resources.Add(prefix + "motion", await EncodeProjectMotion(model.modelMotion, model.label, owner, caller, cancellation,
+                        (done,total) => status.text=$"保存 2/4　{model.label}　{done:N0} / {total:N0} フレーム"));
                 }
                 WriteActorResources(resources, prefix, model);
             }
@@ -337,6 +391,7 @@ namespace AvaAvaDance
             if (audioBytes > 512L * 1024 * 1024) throw new IOException("音声サイズが大きすぎます。");
 
             string temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), Guid.NewGuid() + ".tmp");
+            status.text="保存 3/4　モデル・音声・モーションを書き込み中…";
             try
             {
                 using (var stream = await caller.Run(() => new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)))
@@ -544,7 +599,7 @@ namespace AvaAvaDance
             var prefab=IsVrm(model.Path)||IsController(model.Path)?null:string.IsNullOrEmpty(p.prefabGuid)?PackageAvatar.LegacyPrefab(assets,model):
                 PackageAvatar.Choices(assets,new[]{model}).Single(a=>a.Prefab?.Guid==p.prefabGuid).Prefab;
             await ImportModelAsync(model,assets,prefab,caller);
-            RestoreSpringBoneLimits(actor,p.springBoneLimits);
+            actor.ignoreVrmConstraints = p.ignoreVrmConstraints && HasVrmConstraints(actor);
             if(!string.IsNullOrEmpty(p.id))actor.id=p.id;
             if(!string.IsNullOrEmpty(p.label))actor.label=p.label;
             foreach(string name in p.customIK??Array.Empty<string>())AddSelectedIK(actor.bones.Find(b=>b.Track.Name==name));

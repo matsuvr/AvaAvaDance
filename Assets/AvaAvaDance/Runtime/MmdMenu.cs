@@ -109,10 +109,10 @@ namespace AvaAvaDance
         EditTransform,
         PreviousFolder,
         ZeroAngles,
-        ExportMp4, LoadAvaMotion, SaveAvaMotion, DynamicBone, AddIK, MotionSizing, SaveVrma, SpringBoneLimits
+        ExportMp4, LoadAvaMotion, SaveAvaMotion, DynamicBone, AddIK, MotionSizing, SaveVrma, VrmConstraints
     }
 
-    internal static class WorkspaceMenu
+    internal static class MmdMenu
     {
         internal sealed class Entry
         {
@@ -139,10 +139,8 @@ namespace AvaAvaDance
                 new Entry(Command.Save, "上書き保存(&S)", "Save project(&S)"),
                 new Entry(Command.SaveAs, "名前を付けて保存(&A)", "Save project as(&A)"),
                 Separator,
-                new Entry(Command.LoadMotion, "モーションデータ読込(&M)", "Import motion(&M)"),
-                new Entry(Command.SaveMotion, "モーションデータ保存(&L)", "Export motion(&L)"),
-                new Entry(Command.LoadAvaMotion, "AvaAvaDanceモーション読込", "Import .avamotion"),
-                new Entry(Command.SaveAvaMotion, "AvaAvaDanceモーション保存", "Export .avamotion"),
+                new Entry(Command.LoadMotion, "モーション読込（VRMA・BVH・FBX・ANIM・AvaMotion）(&M)", "Import motion (VRMA, BVH, FBX, ANIM, AvaMotion)(&M)"),
+                new Entry(Command.SaveMotion, "モーション保存（.avamotion）(&L)", "Save motion (.avamotion)(&L)"),
                 new Entry(Command.SaveVrma, "VRMA 書き出し", "Export VRMA"),
                 new Entry(Command.LoadPose, "ポーズデータ読込(&P)", "Import pose(&P)"),
                 new Entry(Command.SavePose, "ポーズデータ保存(&Q)", "Export pose(&Q)"),
@@ -156,7 +154,7 @@ namespace AvaAvaDance
                 new Entry(Command.ExportAvi, "AVIファイルに出力(&V)", "Export AVI(&V)"),
                 new Entry(Command.ExportImage, "画像ファイルに出力(&B)", "Export current frame(&B)"),
                 Separator,
-                new Entry(Command.PreviousFolder, "前回のフォルダーを開く(&E)", "Remember last folder(&E)"),
+                new Entry(Command.PreviousFolder, "前回のフォルダーを記憶する(&E)", "Remember last folder(&E)"),
                 new Entry(Command.Quit, "終了(&X)", "Quit(&X)")),
             new Entry(Command.Edit, "編集(&D)", "Edit(&D)",
                 new Entry(Command.EditTransform, "位置と回転を数値で入力(&O)", "Enter transform values(&O)"),
@@ -182,6 +180,7 @@ namespace AvaAvaDance
                 Separator,
                 new Entry(Command.AdjustBones, "ボーンのキーを一括補正 (R)", "Adjust bone transforms (R)"),
                 new Entry(Command.ModelPlacement, "モデル全体の位置・回転…", "Model placement…"),
+                new Entry(Command.VrmConstraints, "VRMコンストレイントを適用", "Apply VRM Constraints"),
                 new Entry(Command.MotionSizing, "モーションサイジング", "Motion sizing"),
                 new Entry(Command.CenterBias, "センターボーンの位置をずらす(&B)", "Offset center bone keys(&B)"),
                 new Entry(Command.AdjustMorphs, "表情の強さを一括補正(&T)", "Scale expression weights(&T)"),
@@ -211,9 +210,9 @@ namespace AvaAvaDance
                 new Entry(Command.Antialias, "アンチエイリアス(&H)", "Antialiasing(&H)"),
                 new Entry(Command.Mipmap, "異方性フィルタリング(&M)", "Anisotropic filtering(&M)"),
                 Separator,
-                new Entry(Command.Limit30, "30 fps", "30 fps"),
-                new Entry(Command.Limit60, "60 fps", "60 fps"),
-                new Entry(Command.Unlimited, "フレームレート上限なし", "Uncapped frame rate"),
+                new Entry(Command.Limit30, "プレビュー上限 30 fps", "Preview limit: 30 fps"),
+                new Entry(Command.Limit60, "プレビュー上限 60 fps", "Preview limit: 60 fps"),
+                new Entry(Command.Unlimited, "プレビュー上限なし", "Uncapped preview"),
                 new Entry(Command.SavePower, "非アクティブ時に省電力", "Reduce frame rate in background")),
             new Entry(Command.Background, "背景(&B)", "Background(&B)",
                 new Entry(Command.Black, "背景を黒にする(&D)", "Use black background(&D)"),
@@ -254,7 +253,6 @@ namespace AvaAvaDance
                 new Entry(Command.BakePhysics, "物理演算をキーに焼き込む…", "Bake physics to keys…"),
                 new Entry(Command.ResetBodies, "剛体を初期位置に戻す(&I)", "Reset rigid bodies(&I)"),
                 new Entry(Command.ShowBodies, "剛体を表示(&D)", "Show rigid bodies(&D)"),
-                new Entry(Command.SpringBoneLimits, "スプリングボーンの角度制限…", "Spring Bone Angle Limits…"),
                 Separator,
                 new Entry(Command.DynamicBone, "選択ボーンの物理演算", "Toggle selected bone dynamics"),
                 new Entry(Command.AddIK, "選択ボーンにＩＫを追加", "Add IK to selected bone"),
@@ -282,7 +280,7 @@ namespace AvaAvaDance
                 Bar[group].Children.Where(e => ids.Contains(e.Id)).ToArray();
             var select = new[] { Command.SelectBones, Command.SelectMorphs, Command.SelectSwitch, Command.SelectCamera,
                 Command.SelectLight, Command.SelectShadow, Command.SelectGravity, Command.SelectAccessory };
-            var modify = new[] { Command.AdjustBones, Command.ModelPlacement, Command.MotionSizing, Command.CenterBias,
+            var modify = new[] { Command.AdjustBones, Command.ModelPlacement, Command.VrmConstraints, Command.MotionSizing, Command.CenterBias,
                 Command.AdjustMorphs, Command.AdjustCamera };
             var windows = new[] { Command.SeparateWindow, Command.Topmost, Command.Fullscreen };
             return new[] {
@@ -314,6 +312,7 @@ namespace AvaAvaDance
                 new Entry(Command.ModifyMenu, "修正(&Y)", "Modify(&Y)", Entries(1, modify).Concat(new[] {
                     New(Command.HandPose, "手指の握り…", "Hand pose…"),
                     New(Command.ExternalParent, "外部親…", "External parent…"),
+                    new Entry(Command.Enhance, "モデル設定", "Model settings", Entries(6, Command.Enhance)[0].Children),
                 }).ToArray()),
                 new Entry(Command.View, Bar[2].Japanese, "Display(&V)", Bar[2].Children.Where(e => !windows.Contains(e.Id))
                     .Concat(new[] { Bar[3], New(Command.ToggleMarkers, "ボーンマーカー", "Bone markers"),

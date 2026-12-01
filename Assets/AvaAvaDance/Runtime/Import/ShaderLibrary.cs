@@ -45,16 +45,51 @@ namespace AvaAvaDance.Import
         readonly Dictionary<string, (ShaderPackManifest manifest, byte[] bytes)> selected = new();
         static readonly Regex GuidPattern = new Regex("^[a-fA-F0-9]{32}$", RegexOptions.CultureInvariant);
         partial void ReadCompiledPasses(ShaderPackManifest manifest,byte[] data);
-        internal ShaderPackEntry GetEntry(string shaderName) =>
-            byName.TryGetValue(shaderName, out var registered) ? registered.entry : null;
-        internal IEnumerable<byte[]> ProjectPacks => packs.Values.Select(pack => pack.bytes);
+        Action pendingRestore;
+        Func<int> pendingPackCount;
+        internal void SetDeferredRestore(Action restore, Func<int> expectedPendingCount = null)
+        {
+            pendingRestore = restore;
+            pendingPackCount = restore != null ? expectedPendingCount : null;
+        }
+        internal void EnsureRestored()
+        {
+            var restore = pendingRestore;
+            if (restore == null) return;
+            pendingRestore = null;
+            pendingPackCount = null;
+            restore();
+        }
+        internal int ProjectPackCount
+        {
+            get
+            {
+                if (pendingRestore != null && pendingPackCount != null)
+                {
+                    int pending = pendingPackCount();
+                    if (pending >= 0) return packs.Count + pending;
+                }
+                EnsureRestored();
+                return packs.Count;
+            }
+        }
+        internal ShaderPackEntry GetEntry(string shaderName)
+        {
+            EnsureRestored();
+            return byName.TryGetValue(shaderName, out var registered) ? registered.entry : null;
+        }
+        internal IEnumerable<byte[]> ProjectPacks
+        {
+            get { EnsureRestored(); return packs.Values.Select(pack => pack.bytes); }
+        }
         bool disposed, quitting;
         public ShaderLibrary() { Application.quitting += OnQuitting; }
         void OnQuitting() { quitting = true; }
-        public int Count => byGuid.Count;
-        public VpmPackageIdentity LoadedLilToon { get; private set; }
+        public int Count { get { EnsureRestored(); return byGuid.Count; } }
+        VpmPackageIdentity loadedLilToon;
+        public VpmPackageIdentity LoadedLilToon { get { EnsureRestored(); return loadedLilToon; } private set { loadedLilToon = value; } }
 
-        public int Load(string path) => LoadPack(ReadPackBytes(path), rememberSelection: true);
+        public int Load(string path) { EnsureRestored(); return LoadPack(ReadPackBytes(path), rememberSelection: true); }
 
         internal static byte[] ReadPackBytes(string path)
         {
@@ -65,13 +100,14 @@ namespace AvaAvaDance.Import
             return reader.ReadBytes((int)stream.Length);
         }
 
-        internal int LoadVerifiedPack(byte[] bytes, string digest) => LoadPack(bytes, true, digest);
+        internal int LoadVerifiedPack(byte[] bytes, string digest, object preParsedPasses = null) => LoadPack(bytes, true, digest, preParsedPasses);
 
         internal void RestoreProjectPacks(IEnumerable<byte[]> saved) =>
             RestoreProjectPacksAsync(saved, false).GetAwaiter().GetResult();
 
         internal async Task RestoreProjectPacksAsync(IEnumerable<byte[]> saved, bool asynchronous)
         {
+            EnsureRestored();
             var bytes = saved.ToArray();
             string[] Digests() => bytes.Select(OfficialShaderCatalog.Hash).ToArray();
             var keys = asynchronous && bytes.Length > 0 ? await Task.Run(Digests) : Digests();
@@ -89,9 +125,9 @@ namespace AvaAvaDance.Import
                     await LoadPackAsync(pair.Value.bytes, pair.Key, false, asynchronous);
         }
 
-        int LoadPack(byte[] bytes, bool rememberSelection = false, string verifiedDigest = null)
+        int LoadPack(byte[] bytes, bool rememberSelection = false, string verifiedDigest = null, object preParsedPasses = null)
         {
-            return LoadPackAsync(bytes, verifiedDigest, rememberSelection, false).GetAwaiter().GetResult();
+            return LoadPackAsync(bytes, verifiedDigest, rememberSelection, false, preParsedPasses).GetAwaiter().GetResult();
         }
 
         static Task WaitForCompletion(AsyncOperation request)
@@ -102,7 +138,7 @@ namespace AvaAvaDance.Import
             return completion.Task;
         }
 
-        async Task<int> LoadPackAsync(byte[] bytes, string key, bool rememberSelection, bool asynchronous)
+        async Task<int> LoadPackAsync(byte[] bytes, string key, bool rememberSelection, bool asynchronous, object preParsedPasses = null)
         {
             ThrowIfDisposed();
             if(bytes==null || bytes.Length==0 || bytes.LongLength>MaxBytes) throw new InvalidDataException("Invalid shader pack size.");
@@ -135,10 +171,11 @@ namespace AvaAvaDance.Import
                 var manifest = JsonUtility.FromJson<ShaderPackManifest>(text.text);
                 ValidateManifest(manifest);
                 bool isLilToon = manifest.vpmPackage?.name == VpmInstaller.LilToon;
-                if (isLilToon && (LoadedLilToon != null || manifest.vpmPackage.repo != VpmInstaller.OfficialRepository ||
+                if (isLilToon && (loadedLilToon != null || manifest.vpmPackage.repo != VpmInstaller.OfficialRepository ||
                     !Version.TryParse(manifest.vpmPackage.version, out _)))
                     throw new InvalidDataException("Invalid or duplicate lilToon VPM identity.");
-                if (asynchronous) await Task.Run(() => ReadCompiledPasses(manifest, bytes));
+                if (preParsedPasses != null) ApplyCompiledPasses(manifest, preParsedPasses);
+                else if (asynchronous) await Task.Run(() => ReadCompiledPasses(manifest, bytes));
                 else ReadCompiledPasses(manifest, bytes);
                 var added = new List<(Shader shader, ShaderPackEntry entry)>();
                 foreach (var entry in manifest.shaders)
@@ -198,18 +235,25 @@ namespace AvaAvaDance.Import
         public Shader Resolve(string guid, string exactName = null)
         {
             ThrowIfDisposed();
+            EnsureRestored();
             if (!string.IsNullOrEmpty(guid) && byGuid.TryGetValue(guid, out var shader)) return shader;
             return !string.IsNullOrEmpty(exactName) && byName.TryGetValue(exactName, out var registered) ? registered.shader : null;
         }
-        readonly BundledShaderCatalog bundled = Resources.Load<BundledShaderCatalog>("BundledShaderCatalog");
-        internal bool IsAvailableMaterialShader(Shader shader) => byGuid.ContainsValue(shader) ||
-            (bundled!=null && bundled.entries.Any(entry=>entry.shader==shader));
+        BundledShaderCatalog bundled;
+        BundledShaderCatalog Bundled => bundled ??= Resources.Load<BundledShaderCatalog>("BundledShaderCatalog");
+        internal bool IsAvailableMaterialShader(Shader shader)
+        {
+            EnsureRestored();
+            return byGuid.ContainsValue(shader) ||
+                (Bundled!=null && Bundled.entries.Any(entry=>entry.shader==shader));
+        }
         internal Shader ResolveMaterial(string guid, long fileId, string exactName)
         {
+            EnsureRestored();
             // A serialized .mat identifies an asset, including built-in subassets with a shared GUID.
             // VRM 0 materialProperties identifies a shader by its exact ShaderLab name.
             Shader shader = exactName == null
-                ? (fileId == 4800000 ? Resolve(guid) : null) ?? bundled?.Find(guid,fileId)
+                ? (fileId == 4800000 ? Resolve(guid) : null) ?? Bundled?.Find(guid,fileId)
                 : Resolve(null,exactName) ?? Shader.Find(exactName);
             return shader != null && shader.isSupported ? shader : null;
         }
@@ -219,6 +263,7 @@ namespace AvaAvaDance.Import
         {
             if (disposed) return;
             disposed = true;
+            pendingRestore = null;
             Application.quitting -= OnQuitting;
             selected.Clear();
             ClearPacks();
@@ -228,7 +273,7 @@ namespace AvaAvaDance.Import
         {
             byGuid.Clear();
             byName.Clear();
-            LoadedLilToon = null;
+            loadedLilToon = null;
             foreach (var pack in packs.Values) if (!quitting) pack.bundle.Unload(true);
             packs.Clear();
         }

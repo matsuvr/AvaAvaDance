@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 
 namespace AvaAvaDance.Editor
 {
-    // Runs in the separate pack-authoring project.
+    // Installed by restore_liltoon.py into the separate pack-authoring project.
     public static class LilToonPackBuilder
     {
         static readonly string[] EditorOnlyShaders = { "ltspass_baker.shader", "ltspass_bakeramp.shader", "ltspass_dummy.shader", "ltspass_proponly.shader" };
@@ -20,7 +20,7 @@ namespace AvaAvaDance.Editor
             PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, new[] { GraphicsDeviceType.Direct3D11 });
             const string root = "Assets/lilToon";
             var package = JsonUtility.FromJson<VpmPackageIdentity>(File.ReadAllText(root + "/package.json"));
-            if (package.name != VpmInstaller.LilToon || package.version != OfficialShaderCatalog.LilToon.Version || package.repo != VpmInstaller.OfficialRepository)
+            if (package.name != VpmInstaller.LilToon || package.version != "2.4.1" || package.repo != VpmInstaller.OfficialRepository)
                 throw new InvalidDataException("Expected the pinned lilToon VPM release.");
 
             var settings = ScriptableObject.CreateInstance<lilToonSetting>();

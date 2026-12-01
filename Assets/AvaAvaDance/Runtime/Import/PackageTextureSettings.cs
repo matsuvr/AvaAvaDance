@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 
@@ -10,6 +11,24 @@ namespace AvaAvaDance.Import
         internal bool Linear, NormalMap, FlipGreen, Mipmaps, IgnoreAlpha;
         internal int MaxSize = 1024, Filter = 1, WrapU, WrapV, Aniso = 1;
         internal float MipBias;
+
+        // One material-application pass owns this cache. Asset metadata is immutable;
+        // a replacement asset (even with the same GUID) must get its own settings.
+        internal sealed class Cache
+        {
+            readonly Dictionary<(UnityPackageReader.PackageAsset asset, bool linear), PackageTextureSettings> entries = new();
+
+            internal PackageTextureSettings Read(UnityPackageReader.PackageAsset asset, bool fallbackLinear)
+            {
+                var key = (asset, fallbackLinear);
+                if (!entries.TryGetValue(key, out var settings))
+                {
+                    settings = PackageTextureSettings.Read(asset.Meta, fallbackLinear);
+                    entries.Add(key, settings);
+                }
+                return settings;
+            }
+        }
 
         internal static PackageTextureSettings Read(string meta, bool fallbackLinear)
         {
@@ -34,7 +53,8 @@ namespace AvaAvaDance.Import
                     continue;
                 }
                 if (line.Length == 0) continue;
-                int indent = line.Length - line.TrimStart(' ').Length;
+                int indent = 0;
+                while (indent < line.Length && line[indent] == ' ') indent++;
                 if (indent < 2) break;
                 if (indent == 2 && line.StartsWith("  - ", StringComparison.Ordinal))
                 { if (section == "platformSettings") FinishPlatform(); continue; }

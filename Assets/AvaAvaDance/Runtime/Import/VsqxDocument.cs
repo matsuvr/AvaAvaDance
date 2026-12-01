@@ -8,6 +8,7 @@ using System.Xml;
 namespace AvaAvaDance.Import
 {
     // VOCALOID 3/4 use different element names in Yamaha's VSQX namespaces.
+    // Timing/field references: Docs/vsqx.md. No external schema is fetched.
     public static class VsqxDocument
     {
         public const int MaxBytes = 16 * 1024 * 1024;

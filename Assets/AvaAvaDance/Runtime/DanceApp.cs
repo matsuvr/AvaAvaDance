@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -15,36 +14,71 @@ namespace AvaAvaDance
         private int frame;
         private bool modelMode;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]
+        private static void OnBeforeSplash()
+        {
+            if (!NativeDesktopActive && !Application.isBatchMode)
+            {
+                if (!Application.isEditor) Application.Quit();
+                return;
+            }
+            // Start pure-managed background verification, pass parsing, and JIT warm-up
+            // so they finish completely during Unity's splash screen.
+            Import.OfficialShaderStore.BeginPreload();
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (!NativeDesktopActive && !Application.isBatchMode)
+            {
+                if (!Application.isEditor) Application.Quit();
+                return;
+            }
             if (FindObjectOfType<DanceApp>() == null)
                 new GameObject("AvaAvaDance").AddComponent<DanceApp>();
         }
 
         private void OnEnable()
         {
+            var startup = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-avaStartupTiming") >= 0
+                ? System.Diagnostics.Stopwatch.StartNew() : null;
+            var startupPhases = startup != null ? new List<string>() : null;
+            void StartupPhase(string name)
+            {
+                if (startup != null) startupPhases.Add("AVA_STARTUP " + name + " " + startup.Elapsed.TotalMilliseconds.ToString("F3", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            StartupPhase("begin");
             var savedPanel = Resources.Load<PanelSettings>("MainPanel");
             panel = savedPanel != null ? Instantiate(savedPanel) : ScriptableObject.CreateInstance<PanelSettings>();
-            var screenCamera = new GameObject("Screen background").AddComponent<Camera>();
-            screenCamera.transform.SetParent(transform); screenCamera.cullingMask = 0; screenCamera.clearFlags = CameraClearFlags.SolidColor; screenCamera.backgroundColor = new Color32(36, 39, 43, 255);
             panel.scaleMode = PanelScaleMode.ConstantPixelSize;
             var japaneseFont = Resources.Load<Font>("MPLUS1p-Regular");
-            if (japaneseFont != null) { var textSettings = ScriptableObject.CreateInstance<PanelTextSettings>(); textSettings.defaultFontAsset = UnityEngine.TextCore.Text.FontAsset.CreateFontAsset(japaneseFont); panel.textSettings = textSettings; }
+            if (japaneseFont != null)
+            {
+                var textSettings = ScriptableObject.CreateInstance<PanelTextSettings>();
+                // In desktop host mode the native UI renders all visible text; Unity only needs
+                // unhinted font metrics for layout, avoiding 90px SDFAA CPU rasterization on frame 1.
+                textSettings.defaultFontAsset = NativeDesktopActive
+                    ? UnityEngine.TextCore.Text.FontAsset.CreateFontAsset(japaneseFont, 16, 1, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SMOOTH, 256, 256)
+                    : UnityEngine.TextCore.Text.FontAsset.CreateFontAsset(japaneseFont);
+                panel.textSettings = textSettings;
+            }
             panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ClassicTheme");
+            float initialWidth = 1280, initialHeight = 900;
+            if (NativeDesktopActive && TryParseInitialDesktopSize(out float hostW, out float hostH, out float hostScale))
+            {
+                initialWidth = desktopWidth = hostW;
+                initialHeight = desktopHeight = hostH;
+                desktopScale = hostScale;
+            }
+            ResizeNativeLayout(initialWidth, initialHeight);
             var document = gameObject.AddComponent<UIDocument>();
             document.panelSettings = panel;
             var root = document.rootVisualElement;
-#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-            if (!Application.isBatchMode && !NativeDesktopActive)
-            {
-                RefreshWindowScale();
-                root.schedule.Execute(RefreshWindowScale).Every(250);
-            }
-#endif
             root.AddToClassList("root");
             root.RegisterCallback<KeyDownEvent>(MainMenuKey,TrickleDown.TrickleDown);
             root.styleSheets.Add(Resources.Load<StyleSheet>("Classic"));
+            StartupPhase("panel");
             var scroll = new ScrollView(ScrollViewMode.VerticalAndHorizontal);
             scroll.style.flexGrow = 1;
             root.Add(scroll);
@@ -52,13 +86,15 @@ namespace AvaAvaDance
             workspace.name = "workspace";
             workspace.AddToClassList("workspace");
             workspace.style.flexGrow = 0;
-            bool measuringStartup = false;
+            float lastWorkspaceWidth = -1, lastWorkspaceHeight = -1;
             void ResizeWorkspace()
             {
-                if (measuringStartup) return;
                 float width = scroll.contentViewport.contentRect.width;
-                float height = root.contentRect.height;
+                float height = scroll.contentViewport.contentRect.height;
                 if (width <= 0 || height <= 0) return;
+                if (Mathf.Approximately(width, lastWorkspaceWidth) && Mathf.Approximately(height, lastWorkspaceHeight)) return;
+                lastWorkspaceWidth = width;
+                lastWorkspaceHeight = height;
                 workspace.style.width = Mathf.Max(0, width);
                 ResizeAnimationWorkspace(workspace, width, height);
             }
@@ -67,8 +103,16 @@ namespace AvaAvaDance
             scroll.contentViewport.RegisterCallback<GeometryChangedEvent>(_ => ResizeWorkspace());
             workspace.focusable = true;
             BuildAnimationWorkspace(workspace);
+            if (NativeDesktopActive && desktopWidth > 0 && desktopHeight > 0)
+            {
+                lastWorkspaceWidth = desktopWidth;
+                lastWorkspaceHeight = desktopHeight;
+                workspace.style.width = desktopWidth;
+                ResizeAnimationWorkspace(workspace, desktopWidth, desktopHeight);
+            }
+            StartupPhase("workspace");
             status = new Label("準備完了");
-            var help = Box(workspace, "help-line", "help-line", "row");
+            var help = Box(root, "help-line", "help-line", "row");
             status.name = "status"; status.AddToClassList("status"); help.Add(status);
             var hint = new Label { name = "hover-help", pickingMode = PickingMode.Ignore };
             help.Add(hint);
@@ -83,50 +127,19 @@ namespace AvaAvaDance
             });
             root.RegisterCallback<PointerLeaveEvent>(_ => hint.text = "");
             SetupAvatarImport(workspace.Q("model"), viewport);
+            StartupPhase("shaders");
             EnsurePreview();
+            StartupPhase("preview");
             BuildSceneTracks(); InitEnvironment(); InitView(); InitSurfaceRendering();
+            StartupPhase("scene");
             ChangeMode(false); ApplyProfile(true); ResizeWorkspace(); workspace.schedule.Execute(workspace.Focus); MarkSaved();
-#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-            if (!NativeDesktopActive && UseMainWindowPlacement())
-                StartCoroutine(OpenMainWindow(workspace, measuring => {
-                    measuringStartup = measuring;
-                    if (!measuring) ResizeWorkspace();
-                }));
-#endif
+            StartupPhase("profile");
             Application.wantsToQuit += QuitProject;
             StartMcp();
             StartNativeDesktop();
+            StartupPhase("ready");
+            if (startupPhases != null) Debug.Log(string.Join("\n", startupPhases));
         }
-
-#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-        private IntPtr playerWindow;
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern uint GetDpiForWindow(IntPtr window);
-
-        private void RefreshWindowScale()
-        {
-            if (playerWindow == IntPtr.Zero)
-            {
-                using var process = System.Diagnostics.Process.GetCurrentProcess();
-                playerWindow = process.MainWindowHandle;
-                if (playerWindow == IntPtr.Zero) return;
-                physicalMainKeys=ava_editor_keyboard(playerWindow)!=0;
-            }
-
-            uint dpi = GetDpiForWindow(playerWindow);
-            if (dpi == 0)
-            {
-                playerWindow = IntPtr.Zero;
-                return;
-            }
-
-            float scale = dpi / 96f;
-            if (panel.scale == scale) return;
-            panel.scale = scale;
-            viewport?.schedule.Execute(ResizePreview);
-        }
-#endif
 
         private const string SceneModeName = "カメラ・照明・アクセサリ";
         private Button modeSwitch;
@@ -138,7 +151,9 @@ namespace AvaAvaDance
             modeField.choices = new List<string> { SceneModeName }; foreach(var item in drawOrder) modeField.choices.Add(item.label);
             modeField.SetValueWithoutNotify(modelMode ? actor.label : SceneModeName);
             modeField.SetEnabled(actor.avatar != null);
-            modeSwitch.text = modelMode ? "カメラ編" : "モデル編";
+            modeSwitch.text = modelMode ? "カメラ編集へ" : "モデル編集へ";
+            modeSwitch.tooltip = modelMode ? "編集中のモデル: "+actor.label+"。カメラ編集に切り替えます。" :
+                actor.avatar == null ? "現在はカメラ編集です。モデルを読み込むと切り替えられます。" : "現在はカメラ編集です。モデル編集に切り替えます。";
             modeSwitch.SetEnabled(actor.avatar != null);
             visibilityToggle.SetEnabled(actor.avatar != null);
             visibilityToggle.SetValueWithoutNotify(actor.avatar != null && actor.avatar.activeSelf);
@@ -181,6 +196,6 @@ namespace AvaAvaDance
             painter.strokeColor = color; painter.lineWidth = 1;
             painter.BeginPath(); painter.MoveTo(start); painter.LineTo(end); painter.Stroke();
         }
-        private void OnDestroy() { StopNativeDesktop(); ReleaseNativeLayout(); StopMcp(); if(physicalMainKeys)ava_editor_keyboard(IntPtr.Zero); SaveWorkspacePosition(); operations?.Dispose();floatingTime?.Dispose();floatingWave?.Dispose(); DisposeExtensions(); DisposeSurfaceRendering(); Application.wantsToQuit -= QuitProject; if (soundtrack != null && soundtrack.clip != null) Destroy(soundtrack.clip); DisposeView(); DisposePreview(); if (panel != null) Destroy(panel); }
+        private void OnDestroy() { StopNativeDesktop(); ReleaseNativeLayout(); StopMcp(); SaveWorkspacePosition(); operations?.Dispose();floatingTime?.Dispose();floatingWave?.Dispose(); DisposeExtensions(); DisposeSurfaceRendering(); Application.wantsToQuit -= QuitProject; if (soundtrack != null && soundtrack.clip != null) Destroy(soundtrack.clip); DisposeView(); DisposePreview(); if (panel != null) Destroy(panel); }
     }
 }

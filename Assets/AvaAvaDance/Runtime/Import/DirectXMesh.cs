@@ -1,4 +1,4 @@
-using Windows31J = Ava.Extensions.Windows31J;
+using MmdText = Ava.Extensions.MmdText;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -116,7 +116,7 @@ namespace AvaAvaDance.Import
                         var m=Marshal.PtrToStructure<Surface>(IntPtr.Add(start,i*Marshal.SizeOf<Surface>()));surfaces[i]=m.properties;
                         if(m.texture!=IntPtr.Zero) { var bytes=new List<byte>();byte b;
                             while(bytes.Count<512 && (b=Marshal.ReadByte(m.texture,bytes.Count))!=0)bytes.Add(b);
-                            maps[i]=Windows31J.Decode(bytes.ToArray());
+                            maps[i]=MmdText.Decode(bytes.ToArray());
                         }
                     }
                 }

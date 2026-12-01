@@ -45,9 +45,9 @@ namespace AvaAvaDance
 
         void BuildFrameBookmark(VisualElement bar)
         {
-            Action(bar,"セット",true,()=>bookmark.value=frame);
+            Action(bar,"現在位置を記憶",true,()=>bookmark.value=frame).tooltip="現在フレームを右の移動先欄にコピーします。";
             bookmark=new IntegerField {tooltip="移動先フレーム",isDelayed=true}; bar.Add(bookmark);
-            Action(bar,"Go",true,()=>SetFrame(bookmark.value)).tooltip="G";
+            Action(bar,"移動",true,()=>SetFrame(bookmark.value)).tooltip="移動先欄のフレームを表示します（G）。";
         }
 
         void BuildSceneControls(VisualElement bottom)

@@ -87,6 +87,19 @@ namespace AvaAvaDance
             finally { pin.Free(); }
         }
 
+        static bool TryParseInitialDesktopSize(out float width, out float height, out float scale)
+        {
+            width = height = scale = 0;
+            string raw = Environment.GetEnvironmentVariable("AVA_DESKTOP_SIZE");
+            if (string.IsNullOrEmpty(raw)) return false;
+            var parts = raw.Split(',');
+            if (parts.Length != 3) return false;
+            if (!float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out width) ||
+                !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out height) ||
+                !float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out scale)) return false;
+            return width > 0 && height > 0 && width <= 32768 && height <= 32768 && float.IsFinite(scale) && scale > 0;
+        }
+
         void StartNativeDesktop()
         {
             if (!NativeDesktopActive) return;
@@ -203,6 +216,7 @@ namespace AvaAvaDance
                             PublishDesktopJson(json);
                             publishedSnapshot = json;
                             publishedDocument = documentGeneration;
+                            ScheduleDeferredOfficialShaderRestore();
                         }
                         nextSnapshot = Time.realtimeSinceStartupAsDouble + 1.0 / 15;
                     }
@@ -239,6 +253,7 @@ namespace AvaAvaDance
             previewCamera.Render();
             // Resolve MSAA and decouple pending GPU work from viewport resize/destruction.
             var resolved = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+            var previous = RenderTexture.active;
             try
             {
                 bool async = !readbackFailed && SystemInfo.supportsAsyncGPUReadback;
@@ -258,16 +273,14 @@ namespace AvaAvaDance
                     if (syncReadback != null) Destroy(syncReadback);
                     syncReadback = new Texture2D(w, h, TextureFormat.RGBA32, false);
                 }
-                var previous = RenderTexture.active;
-                try
-                {
-                    RenderTexture.active = resolved;
-                    syncReadback.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);
-                }
-                finally { RenderTexture.active = previous; }
+                RenderTexture.active = resolved;
+                syncReadback.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);
                 SendDesktopPixels(syncReadback.GetRawTextureData<byte>(), w, h);
             }
-            finally { if (readbackSource != resolved) RenderTexture.ReleaseTemporary(resolved); }
+            finally {
+                RenderTexture.active = previous;
+                if (readbackSource != resolved) RenderTexture.ReleaseTemporary(resolved);
+            }
         }
 
         void SendDesktopPixels(Unity.Collections.NativeArray<byte> data, int w, int h)

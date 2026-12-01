@@ -13,7 +13,7 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        static byte[] ReadFormatFile(string path)
+        static byte[] ReadMmdFile(string path)
         {
             using var stream = File.OpenRead(path);
             if (stream.Length > MaxMotionBytes) throw new InvalidDataException("ファイルが大きすぎます。");
@@ -29,11 +29,11 @@ namespace AvaAvaDance
                 text.Append("Bone").Append(i).Append('{').Append(bone.Track.Name).Append("\r\n");
                 text.AppendFormat(Inv, "{0:R},{1:R},{2:R};\r\n{3:R},{4:R},{5:R},{6:R};\r\n}}\r\n",p.x,p.y,p.z,q.x,q.y,q.z,q.w);
             }
-            WriteFile(path,Windows31J.Encode(text.ToString()));
+            WriteFile(path,MmdText.Encode(text.ToString()));
         }
         void LoadVpd(string path)
         {
-            string source = Windows31J.Decode(ReadFormatFile(path)).TrimStart('\uFEFF');
+            string source = MmdText.Decode(ReadMmdFile(path)).TrimStart('\uFEFF');
             if (!source.StartsWith("Vocaloid Pose Data file",StringComparison.Ordinal)) throw new InvalidDataException("VPDヘッダーが不正です。");
             string clean = Regex.Replace(source, @"//[^\r\n]*", "");
             var header = Regex.Match(clean, @"^Vocaloid Pose Data file\s+[^;]*;\s*(\d+)\s*;",RegexOptions.CultureInvariant);

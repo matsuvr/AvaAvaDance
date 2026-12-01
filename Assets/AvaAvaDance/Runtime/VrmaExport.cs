@@ -68,7 +68,7 @@ namespace AvaAvaDance
             BuildAnimationGltfAsync(name, model ? actor : null, requireVrma, new ImmediateCaller(), default).GetAwaiter().GetResult();
 
         async Task<ExportingGltfData> BuildAnimationGltfAsync(string name, Actor owner, bool requireVrma,
-            IAwaitCaller caller, CancellationToken cancellation)
+            IAwaitCaller caller, CancellationToken cancellation, Action<int,int> sampleProgress = null)
         {
             var data = new ExportingGltfData(4096);
             var gltf = data.Gltf;
@@ -76,7 +76,7 @@ namespace AvaAvaDance
             var animation = new glTFAnimation { name = name };
             var roots = new List<int>();
             if (owner == null) await AppendSceneCamera(data, animation, roots, caller, cancellation);
-            else if (!await AppendVrma(data, animation, roots, requireVrma, owner, caller, cancellation) && requireVrma)
+            else if (!await AppendVrma(data, animation, roots, requireVrma, owner, caller, cancellation, sampleProgress) && requireVrma)
                 throw new InvalidDataException("ヒューマノイドの対応表、または登録した表情が必要です。");
             if (animation.channels.Count == 0) return null;
             gltf.animations.Add(animation);
@@ -125,7 +125,7 @@ namespace AvaAvaDance
         }
 
         async Task<bool> AppendVrma(ExportingGltfData data, glTFAnimation animation, List<int> roots, bool requireVrma,
-            Actor owner, IAwaitCaller caller, CancellationToken cancellation)
+            Actor owner, IAwaitCaller caller, CancellationToken cancellation, Action<int,int> sampleProgress)
         {
             var gltf = data.Gltf;
             int Node(string name, Vector3 position)
@@ -180,7 +180,7 @@ namespace AvaAvaDance
                     if (children.Length > 0) gltf.nodes[i].children = children;
                 }
 
-                // Sample registered FK and solve IK in exactly the timeline's order.
+                // Sample registered FK, IK and model node constraints in timeline order.
                 // Restore live edits and the solved joint transforms even on failure.
                 var original = owner.bones.Select(b => (b, b.Track.Current, b.Joint.localRotation, b.Joint.localPosition)).ToArray();
                 var switches = owner.modelSwitch.Current;
@@ -198,6 +198,7 @@ namespace AvaAvaDance
                             foreach (var b in owner.bones) b.Track.Seek(f);
                             owner.modelSwitch.Seek(f);
                             SolveIK();
+                            ApplyVrmNodeConstraints(owner);
                             for (int i = 0; i < human.Length; i++) deltas[i] = facing * HumanoidBindRotation.RotationBasis(human[i].Value) * inverseBind[i];
                             for (int i = 0; i < human.Length; i++)
                                 rotations[i].Add(f, parents[i] < 0 ? deltas[i] : Quaternion.Inverse(deltas[parents[i]]) * deltas[i]);
@@ -216,6 +217,7 @@ namespace AvaAvaDance
                         owner.modelSwitch.Preview(switches); owner.avatar.SetActive(visible);
                         actor = previous;
                     }
+                    sampleProgress?.Invoke(f,count);
                     await nextFrame;
                     cancellation.ThrowIfCancellationRequested();
                 }

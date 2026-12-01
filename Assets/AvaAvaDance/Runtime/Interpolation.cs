@@ -27,9 +27,24 @@ namespace AvaAvaDance
             for (int i = 0; i < 16; i++)
             {
                 float mid = (low + high) * .5f;
-                if (Point(mid).x < t) low = mid; else high = mid;
+                if (Coordinate(a.x, b.x, mid) < t) low = mid; else high = mid;
             }
-            return Point((low + high) * .5f).y;
+            return Coordinate(a.y, b.y, (low + high) * .5f);
+        }
+        // Keep Point's operation order and 16-step inverse, but evaluate only the
+        // coordinate used by the search. This also avoids constructing Vector2s.
+        static float Coordinate(float first, float second, float u)
+        {
+            float v = 1 - u;
+            // Vector2's operator arguments, components and sums each round to
+            // float. Keep those boundaries even on Mono's wider intermediates.
+            float firstWeight = (float)(3*v*v*u);
+            float secondWeight = (float)(3*v*u*u);
+            float firstTerm = (float)(firstWeight*first);
+            float secondTerm = (float)(secondWeight*second);
+            float sum = (float)(firstTerm+secondTerm);
+            float lastTerm = (float)(u*u*u);
+            return (float)(sum+lastTerm);
         }
         public bool Valid => !custom || (a.x >= 0 && a.x <= 1 && a.y >= 0 && a.y <= 1 &&
             b.x >= 0 && b.x <= 1 && b.y >= 0 && b.y <= 1);
@@ -81,7 +96,7 @@ namespace AvaAvaDance
             var commands = Box(tools, "curve-actions", "row");
             copyCurveButton = Action(commands, "コピー", false, () => { copiedCurve = SelectedCurve(); SyncCurve(); });
             pasteCurveButton = Action(commands, "ペースト", false, () => { if (copiedCurve.HasValue) WriteCurve(copiedCurve.Value); });
-            autoCurve=new Toggle("自動設定"); tools.Add(autoCurve);
+            autoCurve=new Toggle("補間曲線を自動設定") { tooltip="ボーンとカメラのキー登録時に補間曲線を自動設定します。" }; tools.Add(autoCurve);
             linearButton = Action(commands, "線形補間", false, () => WriteCurve(default));
             BindCurveGraph(curveGraph,()=>CanEditCurve,SelectedCurve,curve=>WriteCurve(curve),true);
             BuildCurvePalette(tools);
@@ -104,19 +119,22 @@ namespace AvaAvaDance
             if(!autoCurve.value || !(value is BonePose || value is CameraPose)) {
                 yield return new KeyChange {Track=track,Frame=frame,After=track.WithCurve(frame,value),PreviousDraft=value};yield break;
             }
-            var frames=track.Frames.Append(frame).Distinct().OrderBy(f=>f).ToList();
-            int at=frames.IndexOf(frame);
+            var frames=track.Frames;
+            int at=new KeyFrames(frames).LowerBound(frame);
+            bool inserted=at==frames.Count || frames[at]!=frame;
+            int count=frames.Count+(inserted?1:0);
+            int FrameAt(int i)=>i==at?frame:frames[inserted && i>at?i-1:i];
             object Pose(int f)=>f==frame?value:track.KeyAt(f);
             Vector3 Position(int f)=>Pose(f) is BonePose b?b.Position:((CameraPose)Pose(f)).Center;
-            for(int i=Math.Max(0,at-1);i<=Math.Min(frames.Count-1,at+2);i++) {
-                int f=frames[i]; object pose=Pose(f);
+            for(int i=Math.Max(0,at-1);i<=Math.Min(count-1,at+2);i++) {
+                int f=FrameAt(i); object pose=Pose(f);
                 if(f>0 && i>0) {
-                    int prev=frames[i-1];
+                    int prev=FrameAt(i-1);
                     CurveSet curves=pose is BonePose existing?existing.Curves:((CameraPose)pose).Curves;
                     for(int ch=0;ch<3;ch++) {
                         float delta=Position(f)[ch]-Position(prev)[ch];
-                        bool start=i<2 || (Position(prev)[ch]-Position(frames[i-2])[ch])*delta<=0;
-                        bool stop=i+1>=frames.Count || (Position(frames[i+1])[ch]-Position(f)[ch])*delta<=0;
+                        bool start=i<2 || (Position(prev)[ch]-Position(FrameAt(i-2))[ch])*delta<=0;
+                        bool stop=i+1>=count || (Position(FrameAt(i+1))[ch]-Position(f)[ch])*delta<=0;
                         if(Mathf.Abs(delta)>1e-6f && (start||stop))curves=CurveSet.With(curves,ch,new EaseCurve {
                             custom=true,a=new Vector2(1f/3,start?0:1f/3),b=new Vector2(2f/3,stop?1:2f/3)
                         });

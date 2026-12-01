@@ -12,7 +12,7 @@ namespace AvaAvaDance
         {
             StopPlayback();
             try {
-                string path=PackageFileDialog.Save("画像ファイルに出力", NativeEditorWindows ? DirectXImage.Extensions : "png;jpg;jpeg");
+                string path=PackageFileDialog.Save("画像ファイルに出力", WindowsRuntime ? DirectXImage.Extensions : "png;jpg;jpeg");
                 if(!string.IsNullOrEmpty(path)) {
                     var working=CopyOutputSettings(movie);working.width=movie.ImageWidth;working.height=movie.ImageHeight;
                     ShowImageSettings(path,working);
@@ -76,6 +76,7 @@ namespace AvaAvaDance
                 WriteFile(path,bytes);
             } finally {
                 previewCamera.targetTexture=previousTarget;previewCamera.aspect=previousAspect;
+                RenderTexture.active=previousActive;
                 if(target!=null){target.Release();Destroy(target);}if(image!=null)Destroy(image);
                 floor.SetActive(previousGrid);exporting=false;movieHistory.Dispose();UpdateScreenMaterials();UpdateBackdrop();
                 RenderTexture.active=previousActive;

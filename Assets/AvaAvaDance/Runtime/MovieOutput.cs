@@ -68,7 +68,8 @@ namespace AvaAvaDance
             ShowDialog((avi?"AVI":"MP4")+"出力設定",out var body);
             AddOutputPresetFields(body,working,()=>ShowMovieSettings(path,working));
             var range=Box(body,"movie-range","row");range.Add(new Label("録画フレーム"));
-            var from=new TextField{value=working.first};var to=new TextField{value=working.last};
+            var from=new TextField{name="movie-first",tooltip="録画開始フレーム",value=working.first};
+            var to=new TextField{name="movie-last",tooltip="録画終了フレーム",value=working.last};
             range.Add(from);range.Add(new Label("～"));range.Add(to);
             from.RegisterValueChangedCallback(e=>working.first=e.newValue);
             to.RegisterValueChangedCallback(e=>working.last=e.newValue);
@@ -79,8 +80,26 @@ namespace AvaAvaDance
             var error=new Label{name="output-error"};error.style.whiteSpace=WhiteSpace.Normal;body.Add(error);
             var row=Box(body,"movie-actions","row");
             Action(row,"OK",true,()=>{
+                foreach (var field in body.Query(className:"invalid-output-field").ToList())
+                    field.RemoveFromClassList("invalid-output-field");
                 if(!MovieRange(working,out _,out _)) {
-                    error.text="録画範囲、幅・高さ（16～4096の偶数）、fps（1～120）を確認してください。";return;
+                    VisualElement invalid;
+                    if (!OutputPreset.ValidMovieSize(working.width,working.height)) {
+                        bool widthOk=OutputPreset.ValidMovieSize(working.width,16);
+                        invalid=body.Q(widthOk?"output-height":"output-width");
+                        error.text=(widthOk?"高さ":"幅")+"には16～4096の偶数を入力してください。";
+                    } else if (!OutputPreset.ValidRate(working.fps)) {
+                        invalid=body.Q("output-fps");error.text="フレームレートには1～120を入力してください。";
+                    } else if (!Limit(working.first,0,out _)) {
+                        invalid=from;error.text=$"開始フレームには0～{MaxFrame}の整数を入力してください。";
+                    } else if (!Limit(working.last,PlaybackLastFrame,out _)) {
+                        invalid=to;error.text=$"終了フレームには0～{MaxFrame}の整数を入力してください。";
+                    } else {
+                        invalid=to;error.text="終了フレームは開始フレーム以降にしてください。";
+                    }
+                    invalid?.AddToClassList("invalid-output-field");
+                    invalid?.Focus();
+                    return;
                 }
                 movie=CopyOutputSettings(working);StartCoroutine(ExportMovie(path,movie));
             });

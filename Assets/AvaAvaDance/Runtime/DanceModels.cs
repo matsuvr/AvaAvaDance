@@ -45,9 +45,9 @@ namespace AvaAvaDance
             internal Vector3 placementPosition, placementAngles;
             internal float placementScale = 1;
             internal UniVRM10.Vrm10Instance vrm;
-            internal readonly Dictionary<int, EditableSpringJoint> springJoints = new();
-            internal SpringBoneLimit[] springBoneLimits = Array.Empty<SpringBoneLimit>();
-            internal bool springBoneLimitsDirty;
+            internal VrmNodeConstraints vrmNodeConstraints;
+            internal readonly List<UniVRM10.VRM10SpringBoneJoint> constrainedSpringJoints = new();
+            internal bool ignoreVrmConstraints, springBoneLimitsIgnored;
             internal Transform gaze;
             internal Dictionary<HumanBodyBones, Transform> humanBones;
             internal Dictionary<Transform, HumanoidBindRotation> bindPose;

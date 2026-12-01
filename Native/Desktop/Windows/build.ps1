@@ -45,10 +45,10 @@ $lock = [IO.FileStream]::new((Join-Path $parentDir "$leaf.build-lock"), [IO.File
     [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
 try {
     New-Item -ItemType Directory -Path $stage | Out-Null
-    # Extract CoreCLR and WinUI into the bundle cache. Mono probes beside the exe,
-    # where a loose CoreCLR mscorlib.dll would shadow the Unity runtime assembly.
-    dotnet publish (Join-Path $PSScriptRoot 'AvaAvaDance.csproj') -c Release -r win-x64 --self-contained true -p:WindowsAppSDKSelfContained=true -p:EnableMsixTooling=true -p:IncludeAllContentForSelfExtract=true -p:PublishSingleFile=true -o $stage --nologo
-    if ($LASTEXITCODE -ne 0) { throw 'WinUI publish failed.' }
+    # WPF's mixed-mode DirectWriteForwarder.dll needs a file on disk. Extract
+    # into the bundle cache so CoreCLR assemblies cannot shadow Unity's Mono.
+    dotnet publish (Join-Path $PSScriptRoot 'AvaAvaDance.csproj') -c Release -r win-x64 --self-contained true -p:IncludeAllContentForSelfExtract=true -p:PublishSingleFile=true -o $stage --nologo
+    if ($LASTEXITCODE -ne 0) { throw 'WPF publish failed.' }
     Get-ChildItem -LiteralPath $player | Where-Object { $_.Name -ne 'AvaAvaDance.exe' -and $_.Name -notlike '*_DoNotShip' } | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $stage -Force -Recurse
     }

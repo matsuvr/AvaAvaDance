@@ -149,7 +149,7 @@ namespace AvaAvaDance
                 keys = center.Track.Frames.Select(f => ((MotionTrack)center.Track, f)).ToArray();
             }
             bool morphs = command == Command.AdjustMorphs, centerOnly = command == Command.CenterBias;
-            var title = WorkspaceMenu.Bar.SelectMany(g => g.Children).First(e => e.Id == command).Label(englishMenus);
+            var title = MmdMenu.Bar.SelectMany(g => g.Children).First(e => e.Id == command).Label(englishMenus);
             ShowDialog(title, out var body);
             var scale = morphs ? new FloatField("表情 倍率") { value = 1 } : null;
             if (morphs) body.Add(scale);

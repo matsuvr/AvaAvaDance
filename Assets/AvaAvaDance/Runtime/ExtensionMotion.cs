@@ -42,7 +42,12 @@ namespace AvaAvaDance
             }else if(pose is ShadowPose shadow){
                 key.Channel=TrackChannel.Shadow;key.ShadowMode=shadow.Mode;key.Range=shadow.Range;
             }else throw new ArgumentException("トラックの種類を取得できません。");
-            key.Curves=curves?.channels?.Select(e=>new BezierCurve{Custom=e.custom,First=new N.Vector2(e.a.x,e.a.y),Second=new N.Vector2(e.b.x,e.b.y)}).ToArray();
+            // Unity can restore an absent channel array as empty. Expose the same
+            // representation of default interpolation before and after a reload.
+            if (curves?.channels?.Length > 0)
+                key.Curves = curves.channels.Select(e => new BezierCurve {
+                    Custom = e.custom, First = new N.Vector2(e.a.x, e.a.y), Second = new N.Vector2(e.b.x, e.b.y)
+                }).ToArray();
             return key;
         }
 

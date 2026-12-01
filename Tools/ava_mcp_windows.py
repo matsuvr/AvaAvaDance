@@ -16,9 +16,7 @@ from pywinauto import Desktop
 from pywinauto.uia_defines import NoPatternInterfaceError
 
 
-def windows(pid, editor):
-    if editor:
-        return {}  # The Unity Editor does not host desktop tool windows.
+def windows(pid):
     result = {}
 
     def collect(hwnd, _):
@@ -31,8 +29,8 @@ def windows(pid, editor):
     return result
 
 
-def require_window(pid, editor, hwnd):
-    if hwnd not in windows(pid, editor):
+def require_window(pid, hwnd):
+    if hwnd not in windows(pid):
         raise ValueError("Window is closed or does not belong to this AvaAvaDance instance.")
 
 
@@ -80,10 +78,10 @@ def describe(key, control):
             "bounds": [rect.left, rect.top, rect.width(), rect.height()]}
 
 
-def inspect(pid, editor, window, offset, limit):
+def inspect(pid, window, offset, limit):
     if window is None:
-        return {"windows": list(windows(pid, editor).values())}
-    require_window(pid, editor, window)
+        return {"windows": list(windows(pid).values())}
+    require_window(pid, window)
     page = list(islice(elements(pid, window), offset, offset + limit + 1))
     return {"items": [describe(key, control) for key, control in page[:limit]],
             "nextOffset": offset + limit if len(page) > limit else None}
@@ -91,10 +89,18 @@ def inspect(pid, editor, window, offset, limit):
 
 def click(pid, window, control, double, x, y):
     rect = control.rectangle()
+    center = x is None and y is None
     x = rect.width() // 2 if x is None else x
     y = rect.height() // 2 if y is None else y
     if not (0 <= x < rect.width() and 0 <= y < rect.height()):
         raise ValueError("Point outside control.")
+    if center and not double and win32gui.GetClassName(window).startswith("HwndWrapper["):
+        # WPF can ignore posted mouse messages when the physical pointer is elsewhere.
+        for name, action in (("toggle", "Toggle"), ("selection_item", "Select"), ("invoke", "Invoke")):
+            interface = pattern(control, name)
+            if interface is not None:
+                getattr(interface, action)()
+                return
     point = (rect.left + x, rect.top + y)
     # Descend within this window, even if another app covers it. Never send global mouse input.
     hwnd = window
@@ -112,8 +118,8 @@ def click(pid, window, control, double, x, y):
         win32gui.PostMessage(hwnd, msg, 0 if msg == win32con.WM_LBUTTONUP else win32con.MK_LBUTTON, position)
 
 
-def operate(pid, editor, window, key, action, value, x, y):
-    require_window(pid, editor, window)
+def operate(pid, window, key, action, value, x, y):
+    require_window(pid, window)
     control = next((item for k, item in elements(pid, window) if k == key), None)
     if control is None or not control.is_enabled():
         raise ValueError("Native control is stale or disabled. Inspect the window again.")
@@ -142,8 +148,8 @@ def operate(pid, editor, window, key, action, value, x, y):
     return {"window": window, "control": key, "action": action}
 
 
-def send_input(pid, editor, window, key, kind, x, y, button, wheel, virtual_key, text, ctrl, shift):
-    require_window(pid, editor, window)
+def send_input(pid, window, key, kind, x, y, button, wheel, virtual_key, text, ctrl, shift):
+    require_window(pid, window)
     element = next((item for k, item in elements(pid, window) if k == key), None)
     if element is None or not element.is_enabled():
         raise ValueError("Native control is stale or disabled.")
@@ -213,7 +219,7 @@ def read_window_bitmap(hwnd):
 
 def client_is_uniform(hwnd, image, origin):
     # Exclude the non-client title, shadows and rounded corners. DWM may have
-    # drawn them before WinUI commits its first content to the compositor.
+    # drawn them before WPF renders its first frame.
     left, top, right, bottom = win32gui.GetClientRect(hwnd)
     x0, y0 = win32gui.ClientToScreen(hwnd, (left, top))
     x1, y1 = win32gui.ClientToScreen(hwnd, (right, bottom))
@@ -227,12 +233,12 @@ def client_is_uniform(hwnd, image, origin):
     return all(low == high for low, high in colors)
 
 
-def picture(pid, editor, hwnd):
+def picture(pid, hwnd):
     deadline = time.monotonic() + 2
     while True:
-        require_window(pid, editor, hwnd)
+        require_window(pid, hwnd)
         image, origin = read_window_bitmap(hwnd)
-        if (win32gui.GetClassName(hwnd) != "WinUIDesktopWin32WindowClass"
+        if (not win32gui.GetClassName(hwnd).startswith("HwndWrapper[")
                 or not client_is_uniform(hwnd, image, origin) or time.monotonic() >= deadline):
             break
         # A newly enumerated HWND can return success with a completely blank

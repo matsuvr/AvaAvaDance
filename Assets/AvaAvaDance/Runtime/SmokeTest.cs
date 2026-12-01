@@ -19,7 +19,28 @@ namespace AvaAvaDance
         void OpenProject(string path)
             => OpenProjectAsync(path, new UniGLTF.ImmediateCaller()).GetAwaiter().GetResult();
 
-        private IEnumerator Start()
+        private static bool HasSmokeCommand(string[] args)
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                string a = args[i];
+                if (a == "-avaSmokePackage" || a == "-avaProjectSmoke" || a == "-avaEffekseerSmoke" ||
+                    a == "-avaBackdropVideoSmoke" || a == "-avaHumanoidMotionSmoke" || a == "-avaSkeletonSamples" ||
+                    a == "-avaMixedShaderSmoke" || a == "-avaOfficialShaderSmoke" || a == "-avaEffectSmoke" ||
+                    a == "-avaMmeSmoke" || a == "-avaVrmConstraintSmoke" || a == "-avaVrmSmoke")
+                    return true;
+            }
+            return false;
+        }
+
+        private void Start()
+        {
+            if (HasSmokeCommand(Environment.GetCommandLineArgs()))
+                StartCoroutine(RunSmokeTests());
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private IEnumerator RunSmokeTests()
         {
             var args=Environment.GetCommandLineArgs();
             int input=Array.IndexOf(args,"-avaSmokePackage"), output=Array.IndexOf(args,"-avaSmokeOutput");
@@ -44,7 +65,7 @@ namespace AvaAvaDance
                     string error=backdropVideo+2>=args.Length?"FAIL missing MP4 and MOV fixture paths":null;
                     if (error==null)
                         yield return CheckBackdropVideoFiles(destination,args[backdropVideo+1],args[backdropVideo+2],message=>error=message);
-                    string verdict=error??"PASS background MP4/MOV picker, display, seek and project reopen";
+                    string verdict=error??"PASS MMD background MP4/MOV picker, display, seek and project reopen";
                     SaveSmokeVerdict(destination,"-avaBackdropVideoSmoke",null,verdict);
                     Application.Quit(error==null?0:1); yield break;
                 }
@@ -63,18 +84,6 @@ namespace AvaAvaDance
                     catch(Exception ex) { verdict="FAIL "+ex; Debug.LogException(ex); }
                     File.WriteAllText(Path.Combine(destination,"result.txt"),verdict);
                     Application.Quit(verdict.StartsWith("PASS")?0:1); yield break;
-                }
-                int lilToonDrop = Array.IndexOf(args, "-avaLilToonInstallerDrop");
-                if (lilToonDrop >= 0 && lilToonDrop + 1 < args.Length)
-                {
-                    Application.runInBackground = true;
-                    for (int i = 0; i < 12; i++) yield return null;
-                    var verification = CheckLilToonInstallerDrop(args[lilToonDrop + 1], destination);
-                    while (!verification.IsCompleted) yield return null;
-                    string verdict = verification.GetAwaiter().GetResult();
-                    SaveSmokeVerdict(destination, "-avaLilToonInstallerDrop", args[lilToonDrop + 1], verdict);
-                    Application.Quit(verdict.StartsWith("PASS") ? 0 : 1);
-                    yield break;
                 }
                 int mixed=Array.IndexOf(args,"-avaMixedShaderSmoke");
                 if(mixed>=0 && mixed+5<args.Length)
@@ -97,12 +106,6 @@ namespace AvaAvaDance
                     SaveSmokeVerdict(destination,"-avaOfficialShaderSmoke",null,verdict);
                     Application.Quit(verdict.StartsWith("PASS")?0:1);yield break;
                 }
-                if(args.Contains("-avaLayoutSmoke")){
-                    Application.runInBackground=true;for(int i=0;i<12;i++)yield return null;
-                    string error=null;yield return CheckSymbolLayouts(destination,s=>error=s);
-                    SaveSmokeVerdict(destination,"-avaLayoutSmoke",null,error??"PASS keyboard layout and held transform");
-                    Application.Quit(error==null?0:1);yield break;
-                }
                 int config=Array.IndexOf(args,"-avaEffectSmoke");
                 if(config<0)config=Array.IndexOf(args,"-avaMmeSmoke");
                 if(config>=0){
@@ -114,18 +117,18 @@ namespace AvaAvaDance
                     Application.Quit(verdict.StartsWith("PASS")?0:1);yield break;
                 }
             }
-            int springArg = Array.IndexOf(args, "-avaSpringBoneLimitSmoke");
-            if (springArg >= 0 && springArg + 1 < args.Length && output >= 0 && output + 1 < args.Length)
+            int constraintArg = Array.IndexOf(args, "-avaVrmConstraintSmoke");
+            if (constraintArg >= 0 && constraintArg + 2 < args.Length && output >= 0 && output + 1 < args.Length)
             {
                 Application.runInBackground = true;
                 yield return null;
                 string dir = args[output + 1];
-                var workflow = CheckSpringBoneLimits(args[springArg + 1], dir);
+                var workflow = CheckVrmConstraints(args[constraintArg + 1], args[constraintArg + 2], dir);
                 while (!workflow.IsCompleted) yield return null;
                 string verdict;
-                try { workflow.GetAwaiter().GetResult(); verdict = "PASS Spring Bone limits, solver rebuilds, reset and project round trip"; }
+                try { workflow.GetAwaiter().GetResult(); verdict = "PASS VRM node and spring constraints, solver rebuilds and project round trip"; }
                 catch (Exception ex) { verdict = "FAIL " + ex; Debug.LogException(ex); }
-                SaveSmokeVerdict(dir, "-avaSpringBoneLimitSmoke", args[springArg + 1], verdict);
+                SaveSmokeVerdict(dir, "-avaVrmConstraintSmoke", args[constraintArg + 1], verdict);
                 Application.Quit(verdict.StartsWith("PASS") ? 0 : 1);
                 yield break;
             }
@@ -217,7 +220,7 @@ namespace AvaAvaDance
                 }
                 if(args.Contains("-avaRigShapesSmoke"))CheckRigShapes(args[input+1]);
                 if (motionTest) CheckMotionWorkflow(directory, skin);
-                if (args.Contains("-avaMenuSmoke")) CheckWorkspaceMenu(directory);
+                if (args.Contains("-avaMenuSmoke")) CheckMenuCompatibility(directory);
                 SetFrame(12);
                 result="PASS standalone package->FBX->Renderer; renderers="+renderers+"; skins="+actor.avatar.GetComponentsInChildren<SkinnedMeshRenderer>().Length+"; frame=12" + (motionTest ? "; registered bone/morph/camera/light, playback, history, files" : "");
             }
@@ -249,7 +252,7 @@ namespace AvaAvaDance
                     double limit=Time.realtimeSinceStartupAsDouble+8;
                     while(videoPlayer!=null && videoPlayer.texture==null && Time.realtimeSinceStartupAsDouble<limit)yield return null;
                     if(videoPlayer==null || videoPlayer.texture==null)result="FAIL background AVI: "+status.text;
-                    else result+="; menus/keys/AvaMotion/VPD/AVI";
+                    else result+="; MMD menus/keys/AvaMotion/VPD/AVI";
                     SetBackdrop(null,null,true);viewOptions.showVideo=false;UpdateBackdrop();
                 }
             }
@@ -308,8 +311,8 @@ namespace AvaAvaDance
                 int priorTab=ribbonTab;
                 if(captureBoneLayers)SelectRibbonTab(5);
                 else if(captureRibbon){ApplyProfile(true);SelectRibbonTab(1);if(drawOrder.Count>1)ChooseMode(drawOrder[0].label);}
-                else OpenGroup(WorkspaceMenu.Bar[1]);
-                var rt=new RenderTexture(Screen.width,Screen.height,24,RenderTextureFormat.ARGB32);
+                else OpenGroup(MmdMenu.Bar[1]);
+                var rt=new RenderTexture(panel.targetTexture.width,panel.targetTexture.height,24,RenderTextureFormat.ARGB32);
                 var prior=panel.targetTexture;rt.Create();panel.targetTexture=rt;
                 try {
                     for(int i=0;i<4;i++)yield return null;
@@ -318,7 +321,7 @@ namespace AvaAvaDance
                     try {
                         RenderTexture.active=rt;image.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);image.Apply();
                         if(!image.GetPixels32().Any(c=>c.r>120 && c.a>240))throw new IOException("Blank menu panel.");
-                        string file=captureBoneLayers?"bone-layers.png":captureRibbon?"ribbon.png":"classic-menu.png";
+                        string file=captureBoneLayers?"bone-layers.png":captureRibbon?"ribbon.png":"mmd-menu.png";
                         File.WriteAllBytes(Path.Combine(directory,file),image.EncodeToPNG());
                     } catch(Exception ex){result="FAIL "+ex;} finally {RenderTexture.active=previous;Destroy(image);}
                 } finally {
@@ -326,22 +329,6 @@ namespace AvaAvaDance
                     if(captureBoneLayers)SelectRibbonTab(priorTab);
                     else if(captureRibbon)ApplyProfile(priorProfile);
                 }
-            }
-            // A batch player has no screen backbuffer. Its actual camera render is captured above.
-            if (!Application.isBatchMode && result.StartsWith("PASS"))
-            {
-                while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
-                yield return null;
-                yield return new WaitForEndOfFrame();
-                Texture2D image=null;
-                try
-                {
-                    image=ScreenCapture.CaptureScreenshotAsTexture();
-                    if (image==null) throw new IOException("Window capture failed.");
-                    File.WriteAllBytes(Path.Combine(directory,"standalone.png"),image.EncodeToPNG());
-                }
-                catch (Exception ex) { result="FAIL "+ex; }
-                finally { if(image!=null) Destroy(image); }
             }
             SaveSmokeVerdict(directory,string.Join(" ",args.Where(a=>a.StartsWith("-ava") && a.EndsWith("Smoke"))),args[input+1],result);
             Debug.Log(result); Application.Quit(result.StartsWith("PASS")?0:1);

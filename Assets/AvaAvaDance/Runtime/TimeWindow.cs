@@ -20,7 +20,7 @@ namespace AvaAvaDance
                 bool show=NativeDesktopActive && ribbonProfile && WorkspacePreferences.GetInt(preference)==1;
                 if(!show){var old=window;window=null;old?.Dispose();return;}
                 if(window?.IsOpen==true)return;
-                window=new TimeWindow(this,wave);window.OpenEditorWindow(wave?"オーディオ":"タイムライン",wave?660:800,wave?220:450);
+                window=new TimeWindow(this,wave);window.OpenDesktop(wave?"オーディオ":"タイムライン",wave?660:800,wave?220:450);
             }
             Set(ref floatingTime,false,"Ribbon.TimeWindow");Set(ref floatingWave,true,"Ribbon.AudioWindow");
         }

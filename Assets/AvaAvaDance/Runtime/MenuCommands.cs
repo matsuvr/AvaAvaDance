@@ -23,7 +23,7 @@ namespace AvaAvaDance
             Bind(Command.ExportImage, ChooseImageOutput);
             Bind(Command.LoadPose, () => FileAction("ポーズデータ読込", "avapose", false, LoadPoseFile), ModelBones);
             Bind(Command.SavePose, () => FileAction("ポーズデータ保存", "avapose", true, SavePoseFile), ModelBones);
-            Bind(Command.LoadMotion, () => FileAction("モーションデータ読込", "vrma;bvh;fbx;anim;avamotion", false, ImportMotionFile));
+            Bind(Command.LoadMotion, () => FileAction("モーション読込（VRMA・BVH・FBX・ANIM・AvaMotion 対応、VMD 非対応）", "vrma;bvh;fbx;anim;avamotion", false, ImportMotionFile));
             Bind(Command.SaveMotion, () => FileAction("モーションデータ保存", "avamotion", true, SaveMotion));
             Bind(Command.LoadAvaMotion, () => FileAction("AvaAvaDanceモーション読込", "avamotion", false, LoadMotion));
             Bind(Command.SaveAvaMotion, () => FileAction("AvaAvaDanceモーション保存", "avamotion", true, SaveMotion));
@@ -58,7 +58,6 @@ namespace AvaAvaDance
             Bind(Command.ViewTargetFollow, ShowViewTargetFollow);
             Bind(Command.BackdropPlacement, ShowBackdropPlacement);
             Bind(Command.BakePhysics, ShowPhysicsBakeDialog, CanBakePhysics);
-            Bind(Command.SpringBoneLimits, ShowSpringBoneLimits, () => modelMode && actor.springJoints.Count > 0);
             Bind(Command.ScaleKeyframes, ShowTimeScaleDialog, CanScaleKeyframes);
             Bind(Command.EditTransform, () => NumericTransform(), () => !modelMode || actor.selectedBone != null);
             Bind(Command.ZeroAngles, () => {
@@ -140,7 +139,7 @@ namespace AvaAvaDance
                 {
                     case KeyCode.N: return Execute(Command.New);
                     case KeyCode.O: return Execute(Command.Open);
-                    case KeyCode.S: return Execute(Command.Save);
+                    case KeyCode.S: return Execute(shift ? Command.SaveAs : Command.Save);
                     case KeyCode.Z: ApplyHistory(shift); break;
                     case KeyCode.X: case KeyCode.Y: ApplyHistory(true); break;
                     case KeyCode.LeftArrow: JumpKey(false); break;

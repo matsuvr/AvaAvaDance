@@ -29,7 +29,7 @@ set_property(TARGET AvaRenderBridge PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded
 
 add_library(AvaWindows SHARED ava_windows.cpp)
 target_compile_features(AvaWindows PRIVATE cxx_std_17)
-target_link_libraries(AvaWindows PRIVATE shell32 user32)
+target_link_libraries(AvaWindows PRIVATE user32)
 target_compile_options(AvaWindows PRIVATE /utf-8)
 set_property(TARGET AvaWindows PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 

@@ -1,4 +1,4 @@
-using Windows31J = Ava.Extensions.Windows31J;
+using MmdText = Ava.Extensions.MmdText;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -190,6 +190,7 @@ namespace AvaAvaDance
         void LateUpdate()
         {
             SyncSpringBoneLimits();
+            UpdateVrmNodeConstraints();
             foreach (var prop in props)
                 if (prop.Track.Current.Parent != null || prop.Track.Current.ParentId != null) PositionProp(prop, prop.Track.Current);
             UpdateTargetViewFollow();
@@ -207,7 +208,7 @@ namespace AvaAvaDance
             string basis=Path.GetFileNameWithoutExtension(path);
             var pose=AccessoryPose.Initial;
             if(path.EndsWith(".vac",StringComparison.OrdinalIgnoreCase)) {
-                var lines=Windows31J.Decode(ReadFormatFile(path)).Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+                var lines=MmdText.Decode(ReadMmdFile(path)).Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
                 if(lines.Length<5)throw new InvalidDataException("VAC形式が不正です。");
                 var directory=Path.GetDirectoryName(Path.GetFullPath(path));
                 var target=Path.GetFullPath(Path.Combine(directory,lines[1].Trim()));
@@ -225,7 +226,7 @@ namespace AvaAvaDance
             }
             string name=basis;
             for(int n=2;sceneTracks.Any(t=>t.Name==name);n++)name=basis+" ("+n+")";
-            var data=new AccessoryData {name=name,sourceName=Path.GetFileName(path),sourcePath=Path.GetFullPath(path),meshUnit=10*SceneUnit,mesh=ReadFormatFile(path),images=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase)};
+            var data=new AccessoryData {name=name,sourceName=Path.GetFileName(path),sourcePath=Path.GetFullPath(path),meshUnit=10*SceneUnit,mesh=ReadMmdFile(path),images=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase)};
             AddProp(data,Path.GetDirectoryName(Path.GetFullPath(path)));activeProp.Track.Write(0,pose);activeProp.Track.Seek(frame);
             ChangeMode(false);SelectTrack(activeProp.Track);
         }
@@ -248,7 +249,7 @@ namespace AvaAvaDance
                     if(!data.images.TryGetValue(map,out var bytes) && sourceDir!=null && !Path.IsPathRooted(map)) {
                         var full=Path.GetFullPath(Path.Combine(sourceDir,map));
                         if(full.StartsWith(sourceDir.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) && File.Exists(full)) {
-                            bytes=ReadFormatFile(full);
+                            bytes=ReadMmdFile(full);
                             if(data.images.Values.Sum(b=>(long)b.Length)+bytes.Length>BackdropLimit)throw new IOException("アクセサリ画像サイズ上限です。");
                             data.images[map]=bytes;
                         }

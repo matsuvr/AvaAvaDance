@@ -58,7 +58,7 @@ namespace AvaAvaDance
                 WorkspacePreferences.DeleteKey(key);
             transportOrder.Clear();transportOrder.AddRange(transportDefaults.Select(b=>b.id));hiddenTransport.Clear();ArrangeTransport();
             ribbonCollapsed=false;showRibbonCurve=true;ribbonFrameWidth=9;dopeFitSpacing=0;firstRow=0;firstFrame=Mathf.Max(0,frame-VisibleColumns+1);
-            SelectRibbonTab(2);ResetAnimationLayout();PresentRibbonLayout(true);PresentTimeWindows();PresentOperationWindow();RefreshTimelineLabels();
+            SelectRibbonTab(0);ResetAnimationLayout();PresentRibbonLayout(true);PresentTimeWindows();PresentOperationWindow();RefreshTimelineLabels();
         }
         void BuildTransport(VisualElement workspace)
         {
@@ -71,7 +71,7 @@ namespace AvaAvaDance
             Tool("play","▶ 再生",TogglePlayback);
             transportPlayButton = transportDefaults.Last().button;
             Tool("play-start","先頭から",PlayFromBeginning);
-            Tool("play-bookmarks","マーカー間",PlayBetweenBookmarks);
+            Tool("play-bookmarks","ブックマーク間",PlayBetweenBookmarks);
             Tool("next","キー ›",()=>JumpKey(true));
             transportDefaults.Last().button.tooltip = "次の登録キー";
             var ids=transportDefaults.Select(b=>b.id).ToArray();

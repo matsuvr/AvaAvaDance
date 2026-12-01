@@ -13,6 +13,7 @@ namespace AvaAvaDance
             public MotionTrack<BonePose> Track;
             public Quaternion RestRotation, EditingBasis;
             public int RigJointIndex=-1;
+            public bool AddedForVrmConstraint;
         }
         enum BoneTool { Select, Rotate, Move }
 
@@ -61,7 +62,7 @@ namespace AvaAvaDance
             SyncBoneControls();
         }
 
-        void BindBones(IEnumerable<Transform> dynamicJoints)
+        void BindBones(IEnumerable<Transform> dynamicJoints, IEnumerable<Transform> constraintJoints = null)
         {
             var joints = new HashSet<Transform>(dynamicJoints);
             foreach (var skin in actor.avatar.GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -71,9 +72,17 @@ namespace AvaAvaDance
                     for (var t = joint; t != null && t != actor.avatar.transform; t = t.parent) joints.Add(t);
                 }
             var labels = new HashSet<string>();
-            foreach (var joint in actor.avatar.GetComponentsInChildren<Transform>(true))
+            var hierarchy = actor.avatar.GetComponentsInChildren<Transform>(true);
+            var editable = hierarchy.Where(joints.Contains);
+            var extra = constraintJoints == null ? null : new HashSet<Transform>(constraintJoints);
+            if (extra != null)
             {
-                if (!joints.Contains(joint)) continue;
+                // Keep existing track names when a constraint adds another node with the same name.
+                extra.ExceptWith(joints);
+                editable = editable.Concat(hierarchy.Where(extra.Contains));
+            }
+            foreach (var joint in editable)
+            {
                 Vector3 restPosition = joint.localPosition;
                 Quaternion restRotation = joint.localRotation;
                 var vrmGaze = joint == actor.gaze ? actor.vrm : null;
@@ -91,7 +100,8 @@ namespace AvaAvaDance
                     }
                 });
                 actor.bones.Add(new BoneBinding { Joint = joint, Track = track, RestRotation = restRotation, EditingBasis=ChildBasis(joint),
-                    RigJointIndex=actor.rigJointIndices.TryGetValue(joint,out int rigIndex)?rigIndex:-1 }); actor.modelTracks.Add(track);
+                    RigJointIndex=actor.rigJointIndices.TryGetValue(joint,out int rigIndex)?rigIndex:-1,
+                    AddedForVrmConstraint=extra?.Contains(joint)==true }); actor.modelTracks.Add(track);
             }
             var weighted = new HashSet<Transform>(actor.avatar.GetComponentsInChildren<SkinnedMeshRenderer>(true)
                 .SelectMany(s => s.bones.Where(j => j != null && j != s.transform)));
@@ -164,7 +174,7 @@ namespace AvaAvaDance
             BuildAxisTools(target);
             target.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (!StandardKeymap || !e.altKey || e.button < 0 || e.button > 2 || dragging) return;
+                if (!e.altKey || e.button < 0 || e.button > 2 || dragging) return;
                 if (importing || exporting || modal != null) return;
                 FocusHeading(null);
                 target.Focus(); StopPlayback();
@@ -219,9 +229,9 @@ namespace AvaAvaDance
             target.RegisterCallback<PointerCaptureOutEvent>(_ => { dragging = false; EndRigHandle(); });
             target.RegisterCallback<WheelEvent>(e =>
             {
-                var pose = StandardKeymap ? ViewportView : ActiveView;
+                var pose = ViewportView;
                 pose.Distance = Mathf.Clamp(pose.Distance * Mathf.Exp(e.delta.y * .04f), .1f, 10000);
-                if (StandardKeymap) NavigateViewport(pose); else PreviewView(pose); e.StopPropagation();
+                NavigateViewport(pose); e.StopPropagation();
             });
         }
 
@@ -367,11 +377,22 @@ namespace AvaAvaDance
             if (actor.avatar == null || !actor.avatar.activeSelf || previewCamera == null) return; DrawBodies(p);
             if(!modelMode || playing)return;
             if(ribbonProfile){DrawRigHandles(p);if(!showMarkers)return;}
+            // Determine marker roles once per draw, rather than scanning every
+            // physics link and IK chain for each visible bone.
+            HashSet<BoneBinding> dynamicBones=null, ikHandles=null;
+            if(showBodies && actor.dynamicLinks.Count>0){
+                dynamicBones=new HashSet<BoneBinding>();
+                foreach(var link in actor.dynamicLinks)dynamicBones.Add(link.Bone);
+            }
+            if(actor.ikChains.Count>0){
+                ikHandles=new HashSet<BoneBinding>();
+                foreach(var chain in actor.ikChains)ikHandles.Add(chain.Handle);
+            }
             foreach (var binding in actor.bones)
             {
                 if (hiddenBoneMarkers.Contains(binding.Track) || !ProjectJoint(binding.Joint, out var point)) continue;
                 bool selected = actor.selectedBone == binding || boneSelection.Contains(binding);
-                var color = showBodies && actor.dynamicLinks.Any(d => d.Bone == binding) ? Color.green : actor.ikChains.Any(c => c.Handle == binding) && !selected ? Color.yellow : selected ? new Color(.95f,.12f,.25f) : new Color(.25f,.29f,.9f,.78f);
+                var color = dynamicBones?.Contains(binding)==true ? Color.green : ikHandles?.Contains(binding)==true && !selected ? Color.yellow : selected ? new Color(.95f,.12f,.25f) : new Color(.25f,.29f,.9f,.78f);
                 if (binding.Joint.parent != actor.avatar.transform && ProjectJoint(binding.Joint.parent, out var parent))
                     Line(p, point, parent, color);
                 p.strokeColor = color; p.lineWidth = selected ? 3 : 1.5f;

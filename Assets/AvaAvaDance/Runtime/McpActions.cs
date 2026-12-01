@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -44,19 +43,18 @@ namespace AvaAvaDance
             status.text = prefix + error.Message;
             if (currentMcpAction.Value is McpAction action) action.Error = error;
         }
-        readonly JsonSerializer mcpJson = JsonSerializer.Create(new JsonSerializerSettings {
+        JsonSerializer mcpJson;
+        JsonSerializer McpJson => mcpJson ??= JsonSerializer.Create(new JsonSerializerSettings {
             Converters = { new StringEnumConverter() }, MissingMemberHandling = MissingMemberHandling.Error
         });
 
         void StartMcp()
         {
-            if (Environment.GetCommandLineArgs().Contains("-avaNoMcp")) return;
+            if (!NativeDesktopActive || Environment.GetCommandLineArgs().Contains("-avaNoMcp")) return;
             try
             {
-                mcp = new McpEndpoint(processId, Application.isEditor, Application.dataPath, McpDispatch);
-#if UNITY_EDITOR
-                UnityEditor.EditorApplication.update += WakePendingMcp;
-#elif UNITY_STANDALONE_WIN
+                mcp = new McpEndpoint(processId, Application.dataPath, McpDispatch);
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
                 // The Windows message loop still runs when an unfocused player suspends Update.
                 // The timer runs on Unity's thread. Dispatch stays in Update, outside native dialogs.
                 mcpWake = (_, __, ___, ____) => WakePendingMcp();
@@ -90,9 +88,7 @@ namespace AvaAvaDance
         void StopMcp()
         {
             if (mcp == null) return;
-#if UNITY_EDITOR
-            UnityEditor.EditorApplication.update -= WakePendingMcp;
-#elif UNITY_STANDALONE_WIN
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             if (mcpTimer != UIntPtr.Zero) KillTimer(IntPtr.Zero, mcpTimer);
             mcpTimer = UIntPtr.Zero;
 #endif
@@ -105,7 +101,7 @@ namespace AvaAvaDance
             }
         }
 
-        JToken Json(object value) => value == null ? JValue.CreateNull() : JToken.FromObject(value, mcpJson);
+        JToken Json(object value) => value == null ? JValue.CreateNull() : JToken.FromObject(value, McpJson);
         JToken Summary() => Json(new {
             document = documentGeneration, projectPath, frame, playing, modelMode,
             selectedOwner = modelMode ? actor.id : activeProp?.Track == selectedTrack ? activeProp?.Data.id : "scene",
@@ -159,7 +155,7 @@ namespace AvaAvaDance
             return extensionCommands.FirstOrDefault(p => p.Value == id).Key ?? "core.ManageExtensions";
         }
 
-        IEnumerable<object> McpCommands(WorkspaceMenu.Entry[] entries, string group = "")
+        IEnumerable<object> McpCommands(MmdMenu.Entry[] entries, string group = "")
         {
             foreach (var entry in entries)
             {
@@ -189,28 +185,7 @@ namespace AvaAvaDance
                 };
                 return McpImage(target, size);
             }
-            if (NativeDesktopActive) return new JValue(CaptureNativeWorkspace(size));
-#if UNITY_EDITOR
-            // Unity only renders the final Game view frame while the tab is visible.
-            UnityEditor.EditorApplication.ExecuteMenuItem("Window/General/Game");
-#endif
-            var result = new TaskCompletionSource<JToken>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var capture = StartCoroutine(CaptureMcpWorkspace(size, result));
-            if (await Task.WhenAny(result.Task, Task.Delay(3000)) != result.Task)
-            {
-                if (this != null) StopCoroutine(capture);
-                throw new TimeoutException("Workspace frame unavailable. In the Editor, show the Game view.");
-            }
-            return await result.Task;
-        }
-
-        IEnumerator CaptureMcpWorkspace(int size, TaskCompletionSource<JToken> result)
-        {
-            yield return new WaitForEndOfFrame();
-            Texture2D image = null;
-            try { image = ScreenCapture.CaptureScreenshotAsTexture(); result.TrySetResult(McpImage(image, size)); }
-            catch (Exception ex) { result.TrySetException(ex); }
-            finally { if (image != null) Destroy(image); }
+            return new JValue(CaptureNativeWorkspace(size));
         }
 
         async Task<JToken> McpCall(JObject request)
@@ -283,7 +258,7 @@ namespace AvaAvaDance
                         }
                         case "select": SelectSceneItem(owner, trackId); break;
                         case "order": EditSceneOrder((long)args["document"], args["owners"].ToObject<string[]>(), (bool)args["physics"]); break;
-                        case "edit_keys": ApplyMotionChanges((long)args["document"], args["edits"].ToObject<KeyEdit[]>(mcpJson)); break;
+                        case "edit_keys": ApplyMotionChanges((long)args["document"], args["edits"].ToObject<KeyEdit[]>(McpJson)); break;
                         case "transport":
                             switch ((string)args["action"])
                             {

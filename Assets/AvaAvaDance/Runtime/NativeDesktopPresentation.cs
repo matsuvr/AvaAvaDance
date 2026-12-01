@@ -30,7 +30,10 @@ namespace AvaAvaDance
             panel.scale = 1;
             panel.targetTexture = next;
             panel.SetScreenToPanelSpaceFunction(_ => new Vector2(-100000, -100000));
-            if (old != null) { old.Release(); Destroy(old); }
+            if (old != null) {
+                if (RenderTexture.active == old) RenderTexture.active = null;
+                old.Release(); Destroy(old);
+            }
         }
 
         void ReleaseNativeLayout()
@@ -38,6 +41,7 @@ namespace AvaAvaDance
             desktopTargets.Clear();
             if (desktopLayout == null) return;
             panel.targetTexture = null;
+            if (RenderTexture.active == desktopLayout) RenderTexture.active = null;
             desktopLayout.Release();
             Destroy(desktopLayout);
             desktopLayout = null;
@@ -98,7 +102,7 @@ namespace AvaAvaDance
             }
             var viewBounds = viewport.worldBound;
             return new JObject {
-                ["width"] = desktopLayout.width, ["height"] = desktopLayout.height,
+                ["title"] = DesktopDocumentTitle(), ["width"] = desktopLayout.width, ["height"] = desktopLayout.height,
                 ["viewport"] = DesktopRect(float.IsFinite(viewBounds.x + viewBounds.y + viewBounds.width + viewBounds.height) ? viewBounds : Rect.zero),
                 ["viewportId"] = McpId(viewport), ["fullscreen"] = fullPreview, ["nodes"] = nodes, ["windows"] = windows
             };
@@ -117,7 +121,7 @@ namespace AvaAvaDance
         void AppendDesktopElement(VisualElement e, Rect ancestorClip, VisualElement active, JArray nodes)
         {
             var style = e.resolvedStyle;
-            if (style.display == DisplayStyle.None || style.opacity <= 0 || e == previewImage) return;
+            if (style.display == DisplayStyle.None || style.opacity <= 0) return;
             ancestorClip = DesktopIntersect(ancestorClip, DesktopClipping.World(e));
             Rect bounds = e.worldBound;
             if (!float.IsFinite(bounds.x + bounds.y + bounds.width + bounds.height)) return;
@@ -136,7 +140,8 @@ namespace AvaAvaDance
             if (nodeClip.width > 0 && nodeClip.height > 0 && style.visibility == Visibility.Visible)
             {
                 bool enabled = e.enabledInHierarchy && (active == e || active.Contains(e));
-                AppendDesktopNode(e, kind, nodeBounds, nodeClip, enabled, nodes);
+                AppendDesktopNode(e, kind, nodeBounds, nodeClip, enabled,
+                    !e.enabledInHierarchy && (e == active || active.Contains(e)) && !string.IsNullOrEmpty(e.tooltip), nodes);
             }
             if (field)
             {
@@ -167,7 +172,7 @@ namespace AvaAvaDance
             };
         }
 
-        void AppendDesktopNode(VisualElement e, string kind, Rect bounds, Rect clip, bool enabled, JArray nodes)
+        void AppendDesktopNode(VisualElement e, string kind, Rect bounds, Rect clip, bool enabled, bool disabledTip, JArray nodes)
         {
             var style = e.resolvedStyle;
             int id = McpId(e);
@@ -190,6 +195,12 @@ namespace AvaAvaDance
                 ["align"] = ((int)style.unityTextAlign % 3) switch { 0 => "left", 2 => "right", _ => "center" }
             };
             object value = ControlValue(e);
+            if (disabledTip) node["disabledTip"] = true;
+            string fieldLabel = e switch {
+                FloatField n => n.label, IntegerField i => i.label, TextField s => s.label,
+                DropdownField d => d.label, Slider s => s.label, SliderInt i => i.label, _ => null
+            };
+            if (!string.IsNullOrEmpty(fieldLabel)) node["accessibleName"] = fieldLabel;
             if (value != null) node["value"] = JToken.FromObject(value);
             if (e is DropdownField choice)
             {
@@ -277,9 +288,7 @@ namespace AvaAvaDance
             bool key = action == "input" && (kind == "keyDown" || kind == "keyUp");
             VisualElement e;
             Vector2 offset = Vector2.zero;
-            if (id == 0 && action == "drop" && root == main)
-                e = viewport;
-            else if (id == 0 && key)
+            if (key && (id == 0 || active != root))
             {
                 e = root.focusController?.focusedElement as VisualElement;
                 if (e == null || !active.Contains(e) && active != e)
@@ -311,14 +320,12 @@ namespace AvaAvaDance
             }
             if (action == "drop")
             {
-                if (e != viewport || importing || shaderInstalling || exporting || physicsBaking || active != root) return;
+                if (e != viewport || importing || exporting || physicsBaking || active != root) return;
                 foreach (string path in args["paths"]?.Values<string>() ?? Enumerable.Empty<string>())
                 {
                     if (string.IsNullOrEmpty(path) || !System.IO.Path.IsPathRooted(path)) continue;
-                    bool package = path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase);
-                    if (id == 0 && !package) continue;
                     if (FindModelEffect(path) != null) { ImportModelEffect(path); continue; }
-                    if (package || IsVrm(path) || IsController(path))
+                    if (IsVrm(path) || IsController(path) || path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase))
                     {
                         ImportPickedPackage(path);
                         break;

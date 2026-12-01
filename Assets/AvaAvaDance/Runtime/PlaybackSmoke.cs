@@ -11,6 +11,7 @@ namespace AvaAvaDance
         // exercises frame arithmetic; this checks the real transport and UI state.
         void CheckPlaybackModes()
         {
+            CheckMotionPerformance();
             void Check(bool ok, string message)
             { if (!ok) throw new InvalidOperationException("Playback: " + message); }
 
@@ -18,7 +19,7 @@ namespace AvaAvaDance
             var previous = (ribbonProfile, frame, transportStart, transportEnd, transportRepeat, physicsMode, forceOnPlayback);
             var oldBookmarks = bookmarks.ToArray();
             const string shortcut = "タイムライン|F11";
-            bool hadShortcut = keyOverrides[1].TryGetValue(shortcut, out string oldShortcut);
+            bool hadShortcut = keyOverrides.TryGetValue(shortcut, out string oldShortcut);
             var oldKeys = selectedKeys.ToArray(); bool oldRange = rangeSelected;
             var tracks = sceneTracks.Concat(drawOrder.SelectMany(a => a.modelTracks)).ToArray();
             var drafts = tracks.Select(t => t.CurrentValue).ToArray();
@@ -29,18 +30,18 @@ namespace AvaAvaDance
                 physicsMode = PhysicsMode.None; forceOnPlayback = false;
                 ApplyProfile(false); playFrom.value = "8"; playTo.value = "15"; repeat.value = false;
                 SetFrame(12); TogglePlayback();
-                Check(playing && frame == 8 && playEnd == 15, "explicit playback range");
+                Check(playing && frame == 8 && playEnd == 15, "MMD explicit range");
                 AdvancePlayback(startedAt + 7.1 / 30); Check(frame == 15 && playing, "inclusive final frame");
-                AdvancePlayback(startedAt + 8.1 / 30); Check(frame == 15 && !playing, "playback range ends");
+                AdvancePlayback(startedAt + 8.1 / 30); Check(frame == 15 && !playing, "MMD range ends");
                 repeat.value = true; TogglePlayback(); AdvancePlayback(startedAt + 8.1 / 30);
-                Check(playing && frame == 8 && audioCycle == 1, "playback range loops with audio restart");
+                Check(playing && frame == 8 && audioCycle == 1, "MMD range loops with audio restart");
                 StopPlayback();
 
                 ApplyProfile(true); playFrom.value = ""; playTo.value = ""; SetFrame(30); TogglePlayback();
                 int end = PlaybackLastFrame;
-                Check(playing && frame == 30 && playEnd == end, "ribbon playback starts at the playhead");
+                Check(playing && frame == 30 && playEnd == end, "MMM starts at playhead");
                 AdvancePlayback(startedAt + (end - 30 + 1.1) / 30);
-                Check(playing && frame == 0 && audioCycle == 1, "ribbon playback repeats from zero");
+                Check(playing && frame == 0 && audioCycle == 1, "MMM repeats from zero");
                 TogglePlayback(); Check(!playing && frame == 0 && !soundtrack.isPlaying, "play toggles stop");
                 SetFrame(30); PlayFromBeginning(); Check(playing && frame == 0, "play from beginning");
                 PlayFromBeginning(); Check(!playing, "beginning button stops playback");
@@ -52,7 +53,7 @@ namespace AvaAvaDance
                 AdvancePlayback(startedAt + 20.1 / 30); Check(frame == 20 && audioCycle == 1, "bookmark loop");
                 double clock = startedAt;
                 ApplyProfile(false);
-                Check(playing && startedAt == clock && playFrom.value == "" && playTo.value == "", "layout switch retains playback and range limits");
+                Check(playing && startedAt == clock && playFrom.value == "" && playTo.value == "", "profile switch retains playback and MMD limits");
                 AdvancePlayback(clock + 21.1 / 30); Check(frame == 21, "active bookmark loop survives profile switch");
                 StopPlayback(); ApplyProfile(true); repeat.value = false;
                 SetFrame(40); PlayBetweenBookmarks();
@@ -67,21 +68,21 @@ namespace AvaAvaDance
                 using (var key = KeyDownEvent.GetPooled(new Event { type = EventType.KeyDown, keyCode = KeyCode.F11 }))
                 {
                     key.target = timeline;
-                    keyOverrides[1][shortcut] = "transport.playFromBeginning";
+                    keyOverrides[shortcut] = "transport.playFromBeginning";
                     SetFrame(30); Check(RouteNamedKey(key) && playing && frame == 0, "custom key starts from beginning");
                     Check(RouteNamedKey(key, repeated: true) && playing, "held custom key does not stop playback");
                     Check(RouteNamedKey(key) && !playing, "custom key toggles stop");
-                    keyOverrides[1][shortcut] = "transport.playBetweenBookmarks";
+                    keyOverrides[shortcut] = "transport.playBetweenBookmarks";
                     bookmarks.UnionWith(new[] { 20, 40 }); SetFrame(30);
                     Check(RouteNamedKey(key) && playing && frame == 20 && playEnd == 39, "custom key starts bookmark range");
                     StopPlayback();
                 }
-                Debug.Log("AVA_PLAYBACK_MODES PASS playback range, playhead/start/bookmarks, loop cycles, stop, custom keys and profile switching");
+                Debug.Log("AVA_PLAYBACK_MODES PASS MMD range, MMM current/start/bookmarks, loop cycles, stop, custom keys and profile switching");
             }
             finally
             {
                 StopPlayback(); sceneTracks.Remove(test);
-                if (hadShortcut) keyOverrides[1][shortcut] = oldShortcut; else keyOverrides[1].Remove(shortcut);
+                if (hadShortcut) keyOverrides[shortcut] = oldShortcut; else keyOverrides.Remove(shortcut);
                 bookmarks.Clear(); bookmarks.UnionWith(oldBookmarks);
                 physicsMode = previous.physicsMode; forceOnPlayback = previous.forceOnPlayback;
                 playFrom.value = previous.transportStart; playTo.value = previous.transportEnd; repeat.value = previous.transportRepeat;

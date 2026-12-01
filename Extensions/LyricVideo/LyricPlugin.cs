@@ -47,7 +47,7 @@ namespace Ava.LyricVideo
             var layer = lyrics.Layers[selected];
             return new LyricView {
                 Document = host.DocumentGeneration, Frame = editor.CurrentFrame, Limit = editor.FrameLimit,
-                Ribbon = editor.RibbonLayout, Editable = editor.CanEdit,
+                Mmm = editor.MmmMode, Editable = editor.CanEdit,
                 Layers = lyrics.Layers.Select(item => item.Name).ToArray(), Selected = selected,
                 Keys = layer.Keys.Select(key => key.Frame).ToArray(), Value = draft ?? layer.EditValue(editor.CurrentFrame),
                 Undo = undo.Count != 0, Redo = redo.Count != 0
@@ -75,7 +75,7 @@ namespace Ava.LyricVideo
         {
             if (window == null) return;
             if (!window.IsOpen) { window = null; view = null; draft = null; return; }
-            if (view.Ribbon != editor.RibbonLayout || view.Editable != editor.CanEdit ||
+            if (view.Mmm != editor.MmmMode || view.Editable != editor.CanEdit ||
                 (editor.CanEdit && view.Frame != editor.CurrentFrame))
             {
                 draft = null;

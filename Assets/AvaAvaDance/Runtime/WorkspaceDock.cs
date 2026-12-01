@@ -15,14 +15,13 @@ namespace AvaAvaDance
         readonly uint processId=(uint)System.Diagnostics.Process.GetCurrentProcess().Id;
         OperationWindow operations;
 
-        static bool NativeEditorWindows =>
+        static bool WindowsRuntime =>
             Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor;
 
 
         bool ToolFocused()
         {
-            if (!NativeEditorWindows) return false;
-            if(activityCount<=0 && !NativeDesktopActive)return false;
+            if (!NativeDesktopActive || !WindowsRuntime) return false;
             GetWindowThreadProcessId(GetForegroundWindow(),out var pid);return pid==processId;
         }
         void UpdateDock()
@@ -42,7 +41,7 @@ namespace AvaAvaDance
             if(!NativeDesktopActive || !ribbonProfile || WorkspacePreferences.GetInt("Ribbon.OperationWindow")==0){var old=operations;operations=null;old?.Dispose();return;}
             if(operations?.IsOpen==true)return;
             operations=new OperationWindow(this);
-            operations.OpenEditorWindow("操作パネル",500,295);
+            operations.OpenDesktop("操作パネル",500,295);
         }
 
         sealed class OperationWindow : FloatingPanel

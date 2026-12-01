@@ -29,6 +29,26 @@ namespace AvaAvaDance
             Bind(Command.ReloadTextures,ReloadTextures,()=>actor.avatar!=null && actor.vrm==null && actor.controller==null);
             Bind(Command.ToonTexture,EditToonTexture,()=>modelMode && actor.shadowCasters.Length>0);
             Bind(Command.EditPhysics,EditModelPhysics,()=>ModelBones() && actor.authoredLinks.Count!=0);
+            Bind(Command.VrmConstraints, () => SetIgnoreVrmConstraints(actor, !actor.ignoreVrmConstraints),
+                () => modelMode && HasVrmConstraints(actor),
+                () => modelMode && HasVrmConstraints(actor) && !actor.ignoreVrmConstraints);
+        }
+
+        static bool HasVrmConstraints(Actor owner) => owner.vrmNodeConstraints != null || owner.constrainedSpringJoints.Count != 0;
+
+        void SetIgnoreVrmConstraints(Actor owner, bool ignore)
+        {
+            if (!HasVrmConstraints(owner) || owner.ignoreVrmConstraints == ignore) return;
+            StopPlayback();
+            owner.ignoreVrmConstraints = ignore;
+            ClearSimulation(owner);
+            var previous = actor;
+            try
+            {
+                actor = owner;
+                RefreshRigPreview();
+            }
+            finally { actor = previous; }
         }
 
 
@@ -54,7 +74,7 @@ namespace AvaAvaDance
                 if(actor.toonImages.TryGetValue(prior,out var image)){actor.toonImages.Remove(prior);Destroy(image);}
             }
             Action(body,"画像読込",true,()=>FileAction("トゥーンテクスチャ","bmp;png;jpg;tga",false,path=>{
-                var setting=new ToonSetting {material=field.value,file=System.IO.Path.GetFileName(path),data=ReadFormatFile(path)};
+                var setting=new ToonSetting {material=field.value,file=System.IO.Path.GetFileName(path),data=ReadMmdFile(path)};
                 using(var sha=System.Security.Cryptography.SHA256.Create())setting.contentHash=Convert.ToBase64String(sha.ComputeHash(setting.data));
                 ToonImage(setting);Clear();actor.modelOverrides.toons.Add(setting);ApplyModelDisplay();
             }));

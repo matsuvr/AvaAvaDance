@@ -149,7 +149,7 @@ final class WorkspaceNode: NSView, NSTextFieldDelegate {
         if let control {
             let name = node["name"] as? String ?? ""
             control.setAccessibilityIdentifier(name.isEmpty ? String(id) : name)
-            control.setAccessibilityLabel(title.isEmpty ? toolTip ?? name : title)
+            control.setAccessibilityLabel(node["accessibleName"] as? String ?? (title.isEmpty ? toolTip ?? name : title))
             control.font = .systemFont(ofSize: max(7, node.scalar("fontSize") ?? 11))
         }
         if let menu = control as? NSPopUpButton {
@@ -257,7 +257,16 @@ final class WorkspaceNode: NSView, NSTextFieldDelegate {
     override func draw(_ dirtyRect: NSRect) {
         if let background = model.ink("background") { background.setFill(); dirtyRect.fill() }
         if kind == "viewport" {
-            image?.draw(in: interior, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+            if let image, image.size.width > 0, image.size.height > 0 {
+                var target = interior
+                if surface?.windowName == "preview" {
+                    let scale = min(interior.width / image.size.width, interior.height / image.size.height)
+                    let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+                    target = NSRect(x: interior.midX - size.width / 2, y: interior.midY - size.height / 2,
+                                    width: size.width, height: size.height)
+                }
+                image.draw(in: target, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+            }
         }
         guard let paths = model["paths"] as? [Packet] else { return }
         for spec in paths {

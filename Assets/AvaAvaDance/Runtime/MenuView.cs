@@ -65,12 +65,9 @@ namespace AvaAvaDance
         bool fullPreview;
         void ToggleFullscreen()
         {
-#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-            if (!NativeDesktopActive && !fullPreview) SaveMainPlacement();
-#endif
             fullPreview=!fullPreview;
-            if (!NativeDesktopActive) Screen.fullScreenMode=fullPreview?FullScreenMode.FullScreenWindow:FullScreenMode.Windowed;
             MenuRoot.Q("workspace").EnableInClassList("fullscreen-preview",fullPreview);
+            MenuRoot.Q("help-line").EnableInClassList("hidden",fullPreview);
             MenuRoot.Q("workspace").Focus();
         }
 
@@ -124,7 +121,7 @@ namespace AvaAvaDance
                     if (m == null) return null;
                     var toon=actor.modelOverrides.toons.Find(t=>t.material==m.name);
                     if(toon!=null && !viewOptions.translucent) {
-                        var replacement=new Material(Resources.Load<Shader>("GhostToon"));actor.ghosts.Add(replacement);
+                        var replacement=new Material(Resources.Load<Shader>("MmdToon"));actor.ghosts.Add(replacement);
                         if(m.HasProperty("_MainTex")){replacement.mainTexture=m.mainTexture;replacement.mainTextureOffset=m.mainTextureOffset;replacement.mainTextureScale=m.mainTextureScale;}
                         replacement.color=m.HasProperty("_Color")?m.color:Color.white;
                         replacement.SetTexture("_Ramp",ToonImage(toon));return replacement;
@@ -189,7 +186,7 @@ namespace AvaAvaDance
         void InitBackdrop()
         {
             backdropMaterial = new Material(Resources.Load<Shader>("Backdrop"));
-            backdropCommands = new CommandBuffer { name = "背景描画" };
+            backdropCommands = new CommandBuffer { name = "MMD背景" };
             previewCamera.AddCommandBuffer(CameraEvent.BeforeForwardOpaque, backdropCommands);
             UpdateBackdrop();
         }

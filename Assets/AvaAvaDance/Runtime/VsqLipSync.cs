@@ -1,4 +1,4 @@
-using Windows31J = Ava.Extensions.Windows31J;
+using MmdText = Ava.Extensions.MmdText;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -14,7 +14,7 @@ namespace AvaAvaDance
         void ImportLipSync(string path)
         {
             if (Path.GetExtension(path).Equals(".tssprj", StringComparison.OrdinalIgnoreCase)) {
-                var songNotes = SongLipReader.ReadTssprj(ReadFormatFile(path));
+                var songNotes = SongLipReader.ReadTssprj(ReadMmdFile(path));
                 var songEdits = new Dictionary<(MotionTrack, int), float>();
                 foreach (var note in songNotes)
                     AddLipKeys(songEdits, note.Phoneme, note.Lyric, note.Start, note.End, "TSSPRJ");
@@ -22,7 +22,7 @@ namespace AvaAvaDance
                 return;
             }
             if (!Path.GetExtension(path).Equals(".vsqx", StringComparison.OrdinalIgnoreCase)) { ImportVsq(path); return; }
-            var notes = VsqxDocument.Parse(ReadFormatFile(path));
+            var notes = VsqxDocument.Parse(ReadMmdFile(path));
             var edits = new Dictionary<(MotionTrack, int), float>();
             foreach (var note in notes)
                 AddLipKeys(edits, note.Phonemes, note.Lyric, note.BeginSeconds, note.EndSeconds, "VSQX");
@@ -32,7 +32,7 @@ namespace AvaAvaDance
         // VSQ stores VOCALOID's INI sections in numbered DM text events in an SMF file.
         void ImportVsq(string path)
         {
-            var data = ReadFormatFile(path);
+            var data = ReadMmdFile(path);
             int p = 0;
             int Read(int length) {
                 if (p > data.Length - length) throw new EndOfStreamException();
@@ -72,7 +72,7 @@ namespace AvaAvaDance
                     } else throw new InvalidDataException("VSQイベントが不正です。");
                     if(p>end)throw new EndOfStreamException();
                 }
-                if(text.Length>0 && sequence==null)sequence=Windows31J.Decode(text.ToArray());
+                if(text.Length>0 && sequence==null)sequence=MmdText.Decode(text.ToArray());
             }
             if(sequence==null)throw new InvalidDataException("VSQ歌詞トラックがありません。");
             var sections=new Dictionary<string,Dictionary<string,string>>(StringComparer.OrdinalIgnoreCase);

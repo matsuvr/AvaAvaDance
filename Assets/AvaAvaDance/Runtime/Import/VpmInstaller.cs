@@ -22,9 +22,6 @@ namespace AvaAvaDance.Import
         public const string LilToon = "jp.lilxyzw.liltoon";
         public const string OfficialRepository = "https://lilxyzw.github.io/vpm-repos/vpm.json";
         public const string ConfigPath = "Assets/com.anatawa12.vpm-package-auto-installer/config.json";
-        internal static VpmPackageIdentity SupportedLilToon => new VpmPackageIdentity {
-            name = LilToon, version = OfficialShaderCatalog.LilToon.Version, repo = OfficialRepository
-        };
 
         // Check the installer's requirements against the selected external shader pack.
         public static string Resolve(byte[] json, VpmPackageIdentity installed, string editorVersion)
@@ -42,7 +39,7 @@ namespace AvaAvaDance.Import
             if (dependencies.Elements().Count() != 1)
                 throw new InvalidDataException("未対応のVPM依存: " + string.Join(", ", dependencies.Elements().Where(e => e != dependency).Select(e => e.Name.LocalName)));
             if (installed == null || installed.name != LilToon || installed.repo != OfficialRepository)
-                throw new InvalidDataException("「シェーダー追加 → lilToon を外部から読み込む」から、公式のインストーラーを選んでください。");
+                throw new InvalidDataException("右上の「シェーダー追加 → lilToon を導入」から、ライセンスを確認して導入してください。");
             var repositories = config.Element("vpmRepositories")?.Elements("item")
                 .Select(item => (string)item.Attribute("type") == "string" ? item.Value : (string)item.Element("url"));
             if (repositories == null || !repositories.Contains(installed.repo))

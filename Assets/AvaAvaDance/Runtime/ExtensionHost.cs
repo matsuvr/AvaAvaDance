@@ -59,7 +59,7 @@ namespace AvaAvaDance
             public long DocumentGeneration => app.documentGeneration;
             public int CurrentFrame => app.frame;
             public int FrameLimit => MaxFrame;
-            public bool RibbonLayout => app.ribbonProfile;
+            public bool MmmMode => app.ribbonProfile;
             public bool CanEdit => active && !app.playing && !app.exporting && !app.importing &&
                 !app.physicsBaking && app.modal == null && app.importDialog == null;
             public bool CanImportEffect => CanEdit;
@@ -128,7 +128,7 @@ namespace AvaAvaDance
             public BoneLayerSnapshot ReadBoneLayerTracks() => CanOrganizeBoneLayers ? app.SnapshotBoneLayerTracks() : null;
             public int OrganizeBoneLayers(long document, string owner, BoneLayerAssignment[] assignments)
             {
-                if(!CanOrganizeBoneLayers)throw new InvalidOperationException("リボン表示でモデルを選択してください。");
+                if(!CanOrganizeBoneLayers)throw new InvalidOperationException("MMMモードでモデルを選択してください。");
                 return app.OrganizeBoneLayers(manifest.id, document, owner, assignments);
             }
             public KeyValue Sample(string owner,string track,float frame) => app.SampleMotion(owner,track,frame);
@@ -191,7 +191,7 @@ namespace AvaAvaDance
             if(extensionCommands.TryGetValue(name,out id))return true;
             return name.StartsWith("core.",StringComparison.Ordinal) && Enum.TryParse(name.Substring(5),out id);
         }
-        WorkspaceMenu.Entry[] combinedMenus = WorkspaceMenu.Bar;
+        MmdMenu.Entry[] combinedMenus = MmdMenu.Bar;
 
         void AcquireBackground()
         {
@@ -225,7 +225,7 @@ namespace AvaAvaDance
                     if(m==null || m.manifestVersion!=1 || m.sdk?.major!=1 || m.sdk.minMinor>5 || m.entry==null ||
                         !Regex.IsMatch(m.id??"","^[a-z0-9][a-z0-9.-]*$")) throw new InvalidDataException("拡張形式またはSDK版が不正です。");
                     if(m.developmentOnly && !Application.isEditor && !Debug.isDebugBuild) continue;
-                    if(m.windowsOnly && !NativeEditorWindows) continue;
+                    if(m.windowsOnly && !WindowsRuntime) continue;
                     packages.Add(new Extension {app=this,manifest=m,PackageDirectory=dir,
                         SettingsDirectory=Path.Combine(WorkspacePreferences.ExtensionRoot,"Extensions",m.id)});
                 } catch(Exception ex) {Debug.LogWarning(dir+": "+ex.Message);}
@@ -272,24 +272,24 @@ namespace AvaAvaDance
         {
             const string pluginMenu = "プラグイン(&E)";
             const string submenuPrefix = pluginMenu + "/";
-            var menus=WorkspaceMenu.WorkspaceBar().ToList();
-            var pluginItems=new List<WorkspaceMenu.Entry>();
+            var menus=MmdMenu.WorkspaceBar().ToList();
+            var pluginItems=new List<MmdMenu.Entry>();
             foreach(var old in commands.Keys.Where(c=>(int)c>=10000).ToArray())commands.Remove(old);
             extensionCommands.Clear();int dynamicId=10000;
             foreach(var group in extensions.SelectMany(e=>e.items).GroupBy(item=>item.menu))
             {
-                var children=new List<WorkspaceMenu.Entry>();
+                var children=new List<MmdMenu.Entry>();
                 foreach(var item in group)
                 {
                     var id=(Command)dynamicId++;commands.Add(id,item.binding);extensionCommands.Add(item.id,id);
-                    children.Add(new WorkspaceMenu.Entry(id,item.caption,item.caption));
+                    children.Add(new MmdMenu.Entry(id,item.caption,item.caption));
                 }
                 if(group.Key==pluginMenu) pluginItems.AddRange(children);
                 else
                 {
                     bool nested=group.Key.StartsWith(submenuPrefix,StringComparison.Ordinal) && group.Key.Length>submenuPrefix.Length;
                     string label=nested?group.Key.Substring(submenuPrefix.Length):group.Key;
-                    var heading=new WorkspaceMenu.Entry((Command)dynamicId++,label,label,children.ToArray());
+                    var heading=new MmdMenu.Entry((Command)dynamicId++,label,label,children.ToArray());
                     (nested?pluginItems:menus).Add(heading);
                 }
             }
@@ -297,11 +297,11 @@ namespace AvaAvaDance
             {
                 var settings=(Command)dynamicId++;
                 Bind(settings,ManageExtensions);
-                pluginItems.Add(new WorkspaceMenu.Entry(settings,"拡張の管理","Manage extensions"));
+                pluginItems.Add(new MmdMenu.Entry(settings,"拡張の管理","Manage extensions"));
 
             }
             var pluginIndex = menus.FindIndex(menu => menu.Id == Command.WindowsMenu);
-            menus.Insert(pluginIndex, new WorkspaceMenu.Entry((Command)dynamicId++, pluginMenu, "Plugins(&E)", pluginItems.ToArray()));
+            menus.Insert(pluginIndex, new MmdMenu.Entry((Command)dynamicId++, pluginMenu, "Plugins(&E)", pluginItems.ToArray()));
             combinedMenus=menus.ToArray();
         }
 
@@ -345,7 +345,7 @@ namespace AvaAvaDance
                 }
         }
 
-        void OpenExtensionRibbonMenu(WorkspaceMenu.Entry group,Button button)
+        void OpenExtensionRibbonMenu(MmdMenu.Entry group,Button button)
         {
             var menu=new GenericDropdownMenu();
             foreach(var item in group.Children)

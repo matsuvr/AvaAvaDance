@@ -1,4 +1,4 @@
-using Windows31J = Ava.Extensions.Windows31J;
+using MmdText = Ava.Extensions.MmdText;
 using System;
 using System.Collections;
 using System.IO;
@@ -12,7 +12,7 @@ namespace AvaAvaDance
     {
         static byte[] VsqFixture()
         {
-            var text=Windows31J.Encode("DM:0000:[Master]\nPreMeasure=0\n[EventList]\n0=ID#0001\n[ID#0001]\nLength=480\nLyricHandle=h#0001\n[h#0001]\nL0=\"あ\",\"a\"\n");
+            var text=MmdText.Encode("DM:0000:[Master]\nPreMeasure=0\n[EventList]\n0=ID#0001\n[ID#0001]\nLength=480\nLyricHandle=h#0001\n[h#0001]\nL0=\"あ\",\"a\"\n");
             using var s=new MemoryStream();using var w=new BinaryWriter(s);
             w.Write(new byte[]{77,84,104,100,0,0,0,6,0,0,0,1,1,224,77,84,114,107});
             byte[] len=text.Length<128?new[]{(byte)text.Length}:new[]{(byte)(128+(text.Length>>7)),(byte)(text.Length&127)};
@@ -222,9 +222,9 @@ namespace AvaAvaDance
             finally { Import.PackageFileDialog.AutomationChooser=chooser; }
         }
 
-        void CheckWorkspaceMenu(string dir)
+        void CheckMenuCompatibility(string dir)
         {
-            void Check(bool ok,string what) {if(!ok)throw new InvalidOperationException("Workspace menu: "+what);}
+            void Check(bool ok,string what) {if(!ok)throw new InvalidOperationException("MMD: "+what);}
             void Key(KeyCode key,EventModifiers modifiers=0,VisualElement target=null) {
                 var raw=new Event {type=EventType.KeyDown,keyCode=key,modifiers=modifiers};
                 var destination=target??menuLayer??MenuRoot.Q("workspace"); destination.Focus();
@@ -332,10 +332,10 @@ namespace AvaAvaDance
             Check(props.Count==1 && props[0].Track.Current.Position==ap.Position,"X import and project restore");
             Check(drawOrder.Count==2 && drawOrder[0].id==second.id && calculationOrder[0].id==second.id && actor.id==original.id && drawOrder[0].bones[0].Track.KeyAt(90)!=null,"persisted model order and motion");
             if(lang)SwitchLanguage();ChangeMode(true);
-            var standard=WorkspaceMenu.Bar.SelectMany(g=>g.Children).SelectMany(e=>e.Children.Length==0?new[]{e}:e.Children)
+            var standard=MmdMenu.Bar.SelectMany(g=>g.Children).SelectMany(e=>e.Children.Length==0?new[]{e}:e.Children)
                 .Where(e=>e.Id!=Command.Separator && e.Id<Command.ExportMp4).ToArray();
             Check(standard.Length==96 && standard.All(e=>commands.ContainsKey(e.Id)),"standard command coverage");
-            Debug.Log("AVA_WORKSPACE_MENU standard="+standard.Length+" bound="+standard.Count(e=>commands.ContainsKey(e.Id)));
+            Debug.Log("AVA_MMD_MENU standard="+standard.Length+" bound="+standard.Count(e=>commands.ContainsKey(e.Id)));
         }
     }
 }

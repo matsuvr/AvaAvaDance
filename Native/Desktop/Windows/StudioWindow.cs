@@ -1,51 +1,59 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
-using Microsoft.UI.Windowing;
-using Windows.UI;
-using Windows.Graphics.Imaging;
-using Windows.Storage.Streams;
-using System.Runtime.InteropServices.WindowsRuntime;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace AvaAvaDance.Desktop;
 
 internal sealed class StudioWindow : Window
 {
-    private readonly Canvas stage = new() { Background = new SolidColorBrush(Color.FromArgb(255, 39, 42, 46)) };
+    private readonly Canvas stage = new() { Background = new SolidColorBrush(Color.FromRgb(39, 42, 46)), ClipToBounds = true };
     private readonly TextBlock status = new() { Text = "AvaAvaDance を起動しています…", Margin = new Thickness(14), TextWrapping = TextWrapping.Wrap };
-    private readonly EngineBridge bridge = new();
+    private readonly EngineBridge bridge;
     private readonly WorkspaceView view;
     private readonly Dictionary<string, PanelWindow> panels = new();
     private readonly WindowState placement;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly nint hwnd;
-    private nint unityParent;
-    private bool finished, receivedWorkspace;
+    private bool finished, receivedWorkspace, attached;
     private long shownDocument = -1, shownLayout = -1;
     private (double width, double height, double scale) lastSize;
 
-    public StudioWindow()
+    public StudioWindow(EngineBridge bridge)
     {
+        this.bridge = bridge;
         Title = "AvaAvaDance";
-        hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        FontFamily = new FontFamily("Segoe UI");
+        FontSize = 14;
         var root = new Grid();
         root.Children.Add(stage);
         root.Children.Add(status);
         Content = root;
         view = new WorkspaceView(stage, bridge);
+        hwnd = new WindowInteropHelper(this).EnsureHandle();
+        AvaAvaDance.Desktop.WindowState.UseStandardCaption(hwnd);
         placement = new WindowState(hwnd);
-        placement.Restore();
-        Activated += (_, args) =>
+        if (placement.Restore()) WindowState = System.Windows.WindowState.Maximized;
+        Environment.SetEnvironmentVariable("AVA_DESKTOP_HWND", hwnd.ToString("X"));
+        ExportInitialSize();
+        Deactivated += (_, _) =>
         {
-            if (receivedWorkspace && args.WindowActivationState == WindowActivationState.Deactivated) view.Blur();
+            if (receivedWorkspace && !finished) view.Blur();
         };
-        AppWindow.Closing += (_, args) =>
+        Closing += (_, args) =>
         {
-            if (AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen) placement.Save();
-            if (finished) return;
+            placement.Save();
+            if (finished)
+            {
+                timer.Stop();
+                foreach (var panel in panels.Values) panel.Dismiss();
+                return;
+            }
             args.Cancel = true;
             view.CommitPendingEdits();
             foreach (var panel in panels.Values) panel.View.CommitPendingEdits();
@@ -53,44 +61,40 @@ internal sealed class StudioWindow : Window
             if (!receivedWorkspace)
             {
                 // Also allows dismissal of a version-mismatched or failed engine startup.
-                nint child = FindWindowEx(unityParent, 0, "UnityWndClass", null);
+                nint parent = bridge.UnityParent;
+                nint child = parent != 0 ? FindWindowEx(parent, 0, "UnityWndClass", null) : 0;
                 if (child != 0) PostMessage(child, 0x10, 0, 0);
             }
         };
-        stage.Loaded += (_, _) =>
-        {
-            stage.XamlRoot.Changed += (_, _) => Resize();
-            StartEngine();
-        };
+        stage.Loaded += (_, _) => { StartEngine(); Resize(); };
         stage.SizeChanged += (_, _) => Resize();
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Resize));
         timer.Tick += (_, _) => Present();
-        Closed += (_, _) =>
-        {
-            timer.Stop();
-            foreach (var panel in panels.Values) panel.Dismiss();
-            if (unityParent != 0) DestroyWindow(unityParent);
-        };
+        StartEngine();
+    }
+
+    private void ExportInitialSize()
+    {
+        if (!GetClientRect(hwnd, out var rect) || rect.right <= 0 || rect.bottom <= 0) return;
+        double scale = Math.Max(0.25, GetDpiForWindow(hwnd) / 96.0);
+        double width = rect.right / scale;
+        double height = rect.bottom / scale;
+        Environment.SetEnvironmentVariable("AVA_DESKTOP_SIZE",
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:F2},{1:F2},{2:F4}", width, height, scale));
     }
 
     private void StartEngine()
     {
-        if (unityParent != 0 || finished) return;
+        if (attached || finished) return;
+        attached = true;
         try
         {
-            // Keep the Unity swapchain off the visible desktop. The native viewport displays
-            // camera frames and the native overlay handles all hit testing and focus.
-            const int WS_CHILD = 0x40000000;
-            unityParent = CreateWindowEx(0, "STATIC", "", WS_CHILD,
-                0, 0, 640, 480, hwnd, 0, 0, 0);
-            if (unityParent == 0) throw new System.ComponentModel.Win32Exception();
-            Environment.SetEnvironmentVariable("AVA_DESKTOP_HWND", hwnd.ToString("X"));
-            Resize();
-            bridge.Start(unityParent, RequestCapture, (exit, error) => DispatcherQueue.TryEnqueue(() =>
+            bridge.Attach(RequestCapture, (exit, error) => Dispatcher.InvokeAsync(() =>
             {
                 finished = true;
                 if (exit == 0 && error == null) Close();
                 else ShowError(error ?? $"Unity が終了しました（{exit}）。");
-            }));
+            }), () => Dispatcher.BeginInvoke(new Action(Present)));
             timer.Start();
         }
         catch (Exception error) { finished = true; ShowError(error.Message); }
@@ -98,44 +102,27 @@ internal sealed class StudioWindow : Window
 
     private Task<byte[]> RequestCapture(int maxDimension)
     {
-        var result = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!DispatcherQueue.TryEnqueue(async () =>
+        return Dispatcher.InvokeAsync(() =>
         {
-            try
-            {
-                if (finished || stage.ActualWidth <= 0 || stage.ActualHeight <= 0)
-                    throw new InvalidOperationException("Workspace is unavailable.");
-                var image = new RenderTargetBitmap();
-                double scale = Math.Min(stage.XamlRoot.RasterizationScale, maxDimension / Math.Max(stage.ActualWidth, stage.ActualHeight));
-                uint w = (uint)Math.Max(1, Math.Round(stage.ActualWidth * scale));
-                uint h = (uint)Math.Max(1, Math.Round(stage.ActualHeight * scale));
-                // RenderAsync takes effective pixels (and applies the monitor scale).
-                // The encoded result must obey the MCP caller's physical pixel cap.
-                await image.RenderAsync(stage, Math.Max(1, (int)Math.Ceiling(w / stage.XamlRoot.RasterizationScale)),
-                    Math.Max(1, (int)Math.Ceiling(h / stage.XamlRoot.RasterizationScale)));
-                var pixels = await image.GetPixelsAsync();
-                using var stream = new InMemoryRandomAccessStream();
-                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-                encoder.BitmapTransform.ScaledWidth = w;
-                encoder.BitmapTransform.ScaledHeight = h;
-                encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-                    (uint)image.PixelWidth, (uint)image.PixelHeight, 96, 96, pixels.ToArray());
-                await encoder.FlushAsync();
-                stream.Seek(0);
-                using var reader = new DataReader(stream);
-                byte[] png = new byte[checked((int)stream.Size)];
-                await reader.LoadAsync((uint)png.Length);
-                reader.ReadBytes(png);
-                result.TrySetResult(png);
-            }
-            catch (Exception error) { result.TrySetException(error); }
-        })) result.TrySetCanceled();
-        return result.Task;
+            if (finished || stage.ActualWidth <= 0 || stage.ActualHeight <= 0)
+                throw new InvalidOperationException("Workspace is unavailable.");
+            double scale = Math.Min(VisualTreeHelper.GetDpi(stage).DpiScaleX,
+                maxDimension / Math.Max(stage.ActualWidth, stage.ActualHeight));
+            int width = Math.Max(1, (int)Math.Round(stage.ActualWidth * scale));
+            int height = Math.Max(1, (int)Math.Round(stage.ActualHeight * scale));
+            var image = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            image.Render(stage);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using var stream = new MemoryStream();
+            encoder.Save(stream);
+            return stream.ToArray();
+        }).Task;
     }
 
     private void Resize()
     {
-        var size = (width: stage.ActualWidth, height: stage.ActualHeight, scale: stage.XamlRoot?.RasterizationScale ?? 1);
+        var size = (width: stage.ActualWidth, height: stage.ActualHeight, scale: VisualTreeHelper.GetDpi(stage).DpiScaleX);
         if (size.width <= 0 || size.height <= 0 || size == lastSize) return;
         lastSize = size;
         bridge.Send(new { type = "resize", size.width, size.height, size.scale }, "resize");
@@ -160,9 +147,12 @@ internal sealed class StudioWindow : Window
                         foreach (var panel in panels.Values) panel.View.SetBitmap(null);
                     }
                     view.Apply(snapshot);
+                    if (snapshot.TryGetProperty("title", out var caption) && caption.GetString() is string title && Title != title)
+                        Title = title;
                     UpdateWindows(snapshot);
                     shownDocument = doc;
                     shownLayout = layout;
+                    if (!receivedWorkspace) bridge.EnsureParented(hwnd);
                     receivedWorkspace = true;
                     status.Visibility = Visibility.Collapsed;
                 }
@@ -180,11 +170,7 @@ internal sealed class StudioWindow : Window
     private void UpdateWindows(JsonElement snapshot)
     {
         bool full = snapshot.TryGetProperty("fullscreen", out var flag) && flag.ValueKind == JsonValueKind.True;
-        if (full != (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen))
-        {
-            if (full) placement.Save();
-            AppWindow.SetPresenter(full ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default);
-        }
+        placement.SetFullscreen(this, full);
         var present = new HashSet<string>();
         if (snapshot.TryGetProperty("windows", out var windows))
         {
@@ -216,10 +202,9 @@ internal sealed class StudioWindow : Window
         status.VerticalAlignment = VerticalAlignment.Top;
     }
 
-    [DllImport("user32", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern nint CreateWindowEx(int exStyle, string cls, string title, int style,
-        int x, int y, int w, int h, nint parent, nint menu, nint instance, nint data);
-    [DllImport("user32")] private static extern bool DestroyWindow(nint window);
+    [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int left, top, right, bottom; }
+    [DllImport("user32")] private static extern bool GetClientRect(nint hwnd, out NativeRect rect);
+    [DllImport("user32")] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern nint FindWindowEx(nint parent, nint after, string cls, string? title);
     [DllImport("user32")] private static extern bool PostMessage(nint window, uint message, nuint w, nint l);
 }

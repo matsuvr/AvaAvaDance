@@ -1,11 +1,12 @@
 using System.Buffers;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace AvaAvaDance.Desktop;
 
-// Unity runs Mono on its own thread. Only owned copies cross into the WinUI dispatcher.
+// Unity runs Mono on its own thread. Only owned copies cross into the WPF dispatcher.
 internal sealed unsafe class EngineBridge
 {
     internal sealed record Frame(byte[] Pixels, int Width, int Height, long Document, long Layout)
@@ -20,6 +21,17 @@ internal sealed unsafe class EngineBridge
     private Frame? frame;
     private Thread? engine;
     private Func<int, Task<byte[]>>? capture;
+    private Action<int, string?>? onExited;
+    private Action? onFirstSnapshot;
+    private bool started, hasExited, reparented, notifiedFirstSnapshot;
+    private int exitCode;
+    private string? exitError;
+    private nint unityParent;
+
+    internal nint UnityParent
+    {
+        get { lock (gate) return unityParent; }
+    }
 
     internal void Send(object message, string? merge = null)
     {
@@ -44,30 +56,99 @@ internal sealed unsafe class EngineBridge
         }
     }
 
-    internal void Start(nint owner, Func<int, Task<byte[]>> capture, Action<int, string?> exited)
+    internal void StartEarly()
     {
-        if (active != null) throw new InvalidOperationException("Unity is already running.");
-        active = this;
-        this.capture = capture;
+        lock (gate)
+        {
+            if (started) return;
+            if (active != null) throw new InvalidOperationException("Unity is already running.");
+            active = this;
+            started = true;
+        }
         Environment.SetEnvironmentVariable("AVA_DESKTOP_PID", Environment.ProcessId.ToString());
         Export("AVA_DESKTOP_POLL", (nint)(delegate* unmanaged[Cdecl]<nint, int, int>)&Poll);
         Export("AVA_DESKTOP_PUBLISH", (nint)(delegate* unmanaged[Cdecl]<nint, int, void>)&Publish);
         Export("AVA_DESKTOP_FRAME", (nint)(delegate* unmanaged[Cdecl]<nint, int, int, long, long, void>)&PublishFrame);
         Export("AVA_DESKTOP_CAPTURE", (nint)(delegate* unmanaged[Cdecl]<nint, int, int, int>)&Capture);
         // UnityMain owns a Win32 message loop for the lifetime of the engine.
+        // Host its hidden WS_CHILD container inside an unshown wrapper window on the
+        // same thread so startup never blocks waiting on the WPF dispatcher, Unity
+        // cannot make the container visible or claim MainWindowHandle, and we can
+        // reparent the container cleanly under StudioWindow once running.
         engine = new Thread(() =>
         {
             int result = -1;
             string? error = null;
+            nint wrapper = 0, host = 0;
             try
             {
-                result = RunUnity($"-parentHWND {owner} -screen-fullscreen 0 -screen-width 640 -screen-height 480 ");
+                const int WS_POPUP = unchecked((int)0x80000000);
+                const int WS_CHILD = 0x40000000;
+                const int WS_DISABLED = 0x08000000;
+                const int WS_EX_TOOLWINDOW = 0x00000080;
+                const int WS_EX_NOACTIVATE = 0x08000000;
+                wrapper = CreateWindowEx(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, "STATIC", "",
+                    WS_POPUP | WS_DISABLED, 0, 0, 640, 480, 0, 0, 0, 0);
+                if (wrapper == 0) throw new System.ComponentModel.Win32Exception();
+                host = CreateWindowEx(0, "STATIC", "", WS_CHILD,
+                    0, 0, 640, 480, wrapper, 0, 0, 0);
+                if (host == 0) throw new System.ComponentModel.Win32Exception();
+                lock (gate) unityParent = host;
+                result = RunUnity($"-parentHWND {host} -screen-fullscreen 0 -screen-width 640 -screen-height 480 ");
             }
             catch (Exception e) { error = e.Message; }
-            finally { exited(result, error); }
+            finally
+            {
+                lock (gate) unityParent = 0;
+                if (host != 0) DestroyWindow(host);
+                if (wrapper != 0) DestroyWindow(wrapper);
+                Action<int, string?>? callback;
+                lock (gate)
+                {
+                    hasExited = true;
+                    exitCode = result;
+                    exitError = error;
+                    callback = onExited;
+                }
+                callback?.Invoke(result, error);
+            }
         }) { Name = "Unity Player" };
         engine.SetApartmentState(ApartmentState.STA);
         engine.Start();
+    }
+
+    internal void Attach(Func<int, Task<byte[]>> capture, Action<int, string?> exited, Action? firstSnapshot = null)
+    {
+        bool alreadyExited, alreadyHasSnapshot;
+        int code;
+        string? error;
+        lock (gate)
+        {
+            this.capture = capture;
+            onExited = exited;
+            onFirstSnapshot = firstSnapshot;
+            alreadyExited = hasExited;
+            alreadyHasSnapshot = snapshot != null && !notifiedFirstSnapshot;
+            if (alreadyHasSnapshot) notifiedFirstSnapshot = true;
+            code = exitCode;
+            error = exitError;
+        }
+        if (!started) StartEarly();
+        if (alreadyHasSnapshot) firstSnapshot?.Invoke();
+        if (alreadyExited) exited(code, error);
+    }
+
+    internal void EnsureParented(nint owner)
+    {
+        nint host;
+        lock (gate)
+        {
+            if (reparented || unityParent == 0) return;
+            host = unityParent;
+            reparented = true;
+        }
+        ShowWindow(host, 0);
+        SetParent(host, owner);
     }
 
     internal static int RunUnity(string prefix = "")
@@ -95,6 +176,12 @@ internal sealed unsafe class EngineBridge
 
     [DllImport("kernel32", CharSet = CharSet.Unicode)]
     private static extern nint GetModuleHandle(string? module);
+    [DllImport("user32", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateWindowEx(int exStyle, string cls, string title, int style,
+        int x, int y, int w, int h, nint parent, nint menu, nint instance, nint data);
+    [DllImport("user32")] private static extern bool DestroyWindow(nint window);
+    [DllImport("user32")] private static extern bool ShowWindow(nint window, int command);
+    [DllImport("user32")] private static extern nint SetParent(nint child, nint newParent);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Capture(nint dest, int capacity, int maxDimension)
@@ -104,7 +191,9 @@ internal sealed unsafe class EngineBridge
         {
             // Only this calling thread sees dest. If the dispatcher is shutting down
             // or busy, the pending render owns its data and can finish independently.
-            byte[] png = active!.capture!(maxDimension).WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
+            var handler = active?.capture;
+            if (handler == null) return -1;
+            byte[] png = handler(maxDimension).WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
             if (png.Length == 0 || png.Length > capacity) return -1;
             Marshal.Copy(png, 0, dest, png.Length);
             return png.Length;
@@ -134,6 +223,7 @@ internal sealed unsafe class EngineBridge
         byte[] copy = new byte[count];
         Marshal.Copy(json, copy, 0, count);
         var bridge = active!;
+        Action? wake = null;
         lock (bridge.gate)
         {
             bridge.snapshot = copy;
@@ -141,7 +231,13 @@ internal sealed unsafe class EngineBridge
             // Deliver only frames received after it alongside that snapshot.
             bridge.frame?.Release();
             bridge.frame = null;
+            if (!bridge.notifiedFirstSnapshot && bridge.onFirstSnapshot != null)
+            {
+                bridge.notifiedFirstSnapshot = true;
+                wake = bridge.onFirstSnapshot;
+            }
         }
+        wake?.Invoke();
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

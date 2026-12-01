@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AvaAvaDance.Import;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -84,8 +83,7 @@ namespace AvaAvaDance
             var before=renderer.sharedMaterials;
             Require(Install(unrelatedPack)==0 && renderer.sharedMaterials.SequenceEqual(before),"Unrelated pack modified the scene");
             CheckIndicator(3);
-            string lilToon = await CompileOfficialLilToon(null, CancellationToken.None);
-            Require(Install(lilToon) == 1, "lilToon matching slots");
+            Require(Install(OfficialShaderStore.ValidatePayload(OfficialShaderCatalog.LilToon))==1,"lilToon matching slots");
             CheckIndicator(2);
             var partial=renderer.sharedMaterials;
             Require(partial[0].shader.name=="lilToon" && partial[1]==before[1] && partial[2]==before[2],"Selective application");
@@ -110,51 +108,6 @@ namespace AvaAvaDance
             return "PASS mixed VRM 1, VRM 0, lilToon, MToon, custom shader, partial and unrelated installs, missing indicator and project restore";
         }
 
-        async Task<string> CheckLilToonInstallerDrop(string installer, string directory)
-        {
-            void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
-            string previousCache = OfficialShaderStore.VerificationCacheRoot;
-            OfficialShaderStore.VerificationCacheRoot = Path.Combine(directory, "Cache");
-            var release = OfficialShaderCatalog.LilToon;
-            string cache = OfficialShaderStore.CacheDirectory(release);
-            try
-            {
-                Check(!Directory.Exists(Path.Combine(OfficialShaderStore.PayloadDirectory, release.Id)), "lilToon was shipped in the Player");
-                Check(Resources.Load<TextAsset>("ShaderLicenses/liltoon") == null, "lilToon license was shipped in Player resources");
-                Check(shaderLibrary.LoadedLilToon == null, "lilToon was loaded before any user import");
-                async Task<Button> Drop()
-                {
-                    NativeDesktopAction(new JObject { ["window"] = "main", ["id"] = 0, ["action"] = "drop",
-                        ["paths"] = new JArray(installer) });
-                    for (int frame = 0; frame < 600 && modal?.Q("liltoon-consent") == null; frame++) await Task.Yield();
-                    Check(modal?.Q("liltoon-consent") != null, "Installer drop did not open consent: " + status.text);
-                    var button = modal.Q<Button>("shader-install");
-                    Check(button != null && !button.enabledSelf && !Directory.Exists(cache), "Installer drop downloaded before consent");
-                    return button;
-                }
-
-                await Drop();
-                CloseDialog();
-                Check(!Directory.Exists(cache), "Cancelling consent downloaded files");
-                var install = await Drop();
-                modal.Q<Toggle>("shader-license-consent").value = true;
-                Check(install.enabledSelf, "Consent button was not enabled");
-                McpSend(install, NavigationSubmitEvent.GetPooled());
-                Check(shaderInstalling, "Consent button did not start acquisition");
-                var deadline = System.Diagnostics.Stopwatch.StartNew();
-                while (shaderInstalling && deadline.Elapsed < TimeSpan.FromMinutes(12)) await Task.Yield();
-                Check(!shaderInstalling && OfficialShaderLoaded(release), "lilToon was not applied: " + status.text);
-                Check(OfficialShaderCatalog.Matches(Path.Combine(cache, release.Downloads[0].FileName), release.Downloads[0].Sha256),
-                    "The official ZIP was not verified");
-                Check(shaderLibrary.Resolve(null, "lilToon") != null && shaderLibrary.Resolve(null, "Hidden/lilToonFur") != null,
-                    "The external package did not produce the expected shaders");
-                Check(!OfficialShaderStore.HasConsent(release), "External lilToon was recorded as a bundled shader");
-                return "PASS official lilToon installer drop, consent, VPM download, local Unity conversion and shader load";
-            }
-            catch (Exception ex) { Debug.LogException(ex); return "FAIL " + ex; }
-            finally { CloseDialog(); OfficialShaderStore.VerificationCacheRoot = previousCache; }
-        }
-
         async Task<string> CheckOfficialShaders(string directory, string lilFixture, string vrmFixture, string customFixture)
         {
             void Check(bool condition, string name) { if (!condition) throw new InvalidOperationException(name); }
@@ -163,11 +116,9 @@ namespace AvaAvaDance
             {
                 OfficialShaderStore.VerificationCacheRoot = Path.Combine(directory, "Cache");
                 ClearAllActors(); shaderLibrary.Dispose(); shaderLibrary = new ShaderLibrary();
-                var releases = new[] { OfficialShaderCatalog.LilToon, OfficialShaderCatalog.Vrm };
-                foreach (var release in releases)
+                foreach (var release in OfficialShaderCatalog.All)
                 {
-                    if (release == OfficialShaderCatalog.LilToon) ShowLilToonConsent();
-                    else ShowShaderLicense(release);
+                    ShowShaderLicense(release);
                     await Task.Yield();
                     await Task.Yield();
                     Check(modal.Q<ScrollView>(className: "shader-license-dialog")?.resolvedStyle.width >= 600, "License dialog must show readable text and consent");
@@ -189,26 +140,19 @@ namespace AvaAvaDance
                 var identities = drawOrder.Select(a => a.avatar.GetInstanceID()).ToArray();
                 var tracks = drawOrder.Select(a => a.modelTracks.Count).ToArray();
                 WritePreview(Path.Combine(directory, "before.png"));
-                foreach (var release in releases)
+                foreach (var release in OfficialShaderCatalog.All)
                 {
-                    bool external = release == OfficialShaderCatalog.LilToon;
-                    var progress = new Progress<string>(s => status.text = s);
-                    string pack = external ? await CompileOfficialLilToon(progress, CancellationToken.None)
-                        : await OfficialShaderStore.Prepare(release, progress, CancellationToken.None);
+                    string pack = await OfficialShaderStore.Prepare(release, new Progress<string>(s => status.text = s), CancellationToken.None);
                     Check(!OfficialShaderStore.HasConsent(release), "Downloading alone must not persist consent");
                     Check(shaderLibrary.Load(pack) > 0, "Official shader pack loads");
                     ReapplyPackageShaders();
-                    if (!external)
-                    {
-                        OfficialShaderStore.RememberConsent(release, pack);
-                        Check(OfficialShaderStore.HasConsent(release), "Consent/source identity persists");
-                    }
+                    OfficialShaderStore.RememberConsent(release, pack);
+                    Check(OfficialShaderStore.HasConsent(release), "Consent/source identity persists");
                     Check(shaderLibrary.Load(pack) == 0, "Duplicate install is idempotent");
                     Check(OfficialShaderLoaded(release), "Official shader status");
                     if (release == OfficialShaderCatalog.LilToon)
                         foreach (string name in new[] { "Hidden/lilToonLite", "Hidden/lilToonRefraction", "Hidden/lilToonFur", "Hidden/lilToonGem" })
                             Check(shaderLibrary.Resolve(null, name) != null, "lilToon variant missing: " + name);
-                    if (external) continue;
                     string download = Path.Combine(OfficialShaderStore.CacheDirectory(release), release.Downloads[0].FileName);
                     var original = File.ReadAllBytes(download);
                     File.WriteAllBytes(download, new byte[] {1,2,3});

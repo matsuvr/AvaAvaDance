@@ -45,7 +45,6 @@ namespace AvaAvaDance
             var tools = Box(bar, "workspace-tools", "row");
             Action(tools, "キー設定", true, EditShortcuts).focusable = false;
             MenuRoot.RegisterCallback<KeyUpEvent>(e => {
-                if(DuplicateMainSymbol(e.target as VisualElement,e.keyCode))return;
                 if(symbol.Present)pressedSymbols.Remove(symbol.vk);
                 pressedKeys.Remove(e.keyCode); suppressedKeys.Remove(e.keyCode);
                 if (transformKey!=KeyCode.None && (heldVirtual!=0?symbol.vk==heldVirtual:heldLabel==e.keyCode)) FinishHeldTransform();
@@ -94,7 +93,7 @@ namespace AvaAvaDance
                 WorkspacePreferences.SetInt("Ribbon.Collapsed", ribbonCollapsed ? 1 : 0);
                 ribbonScroll.EnableInClassList("hidden", ribbonCollapsed);
             }).focusable = false;
-            SelectRibbonTab(Mathf.Clamp(WorkspacePreferences.GetInt("Workspace.ShelfTab", 2),0,categories.Length-1));
+            SelectRibbonTab(Mathf.Clamp(WorkspacePreferences.GetInt("Workspace.ShelfTab", 0),0,categories.Length-1));
             workspace.schedule.Execute(RefreshRibbonActions).Every(125);
         }
 
@@ -105,8 +104,13 @@ namespace AvaAvaDance
                 ribbonTabs[i].EnableInClassList("active-tool", i == tab);
             ribbonActions.RemoveAll(item => ribbonTools.Contains(item.button));
             ribbonTools.Clear();
-            void Add(string label, Command command) =>
-                ProfileAction(ribbonTools, label, () => Execute(command), () => Available(command));
+            ribbonTools.EnableInClassList("general-shelf", tab == 0);
+            void Add(string label, Command command)
+            {
+                var button = ProfileAction(ribbonTools, label, () => Execute(command), () => Available(command));
+                string requirement = CommandRequirement(command);
+                if (requirement != null) button.tooltip = label + "　" + requirement;
+            }
             switch (tab)
             {
                 case 0:
@@ -322,11 +326,8 @@ namespace AvaAvaDance
                 case KeyCode.G: localAxes = !localAxes; SyncAxes(); break;
                 case KeyCode.C: ToggleMarkers(); break;
                 case KeyCode.X: ToggleHandles(); break;
-                case KeyCode.S: if(ModelBones()) SelectBoneSet(true); break;
                 case KeyCode.V: Execute(Command.TransparentModel); break;
-                case KeyCode.W: MirrorDraft(); break;
                 case KeyCode.D: Execute(Command.CenterBias); break;
-                case KeyCode.E: if(ModelBones()) PreviewBone(BonePose.Rest); break;
                 case KeyCode.I: case KeyCode.K: ShiftRibbonColumn(key == KeyCode.I); break;
                 case KeyCode.UpArrow: case KeyCode.DownArrow:
                     int at = VisibleTracks.IndexOf(selectedTrack) + (key == KeyCode.DownArrow ? 1 : -1);
@@ -337,7 +338,7 @@ namespace AvaAvaDance
                     if (!playing && (!modelMode || actor.selectedBone!=null))
                     {
                         transformKey = key;heldLabel=symbol.Present?symbol.Label:key;heldVirtual=symbol.vk;
-                        holdPoint = NativeDesktopActive ? desktopPointer : RuntimePanelUtils.ScreenToPanel(MenuRoot.panel, new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y));
+                        holdPoint = desktopPointer;
                         BeginDraftGesture();
                     }
                     break;

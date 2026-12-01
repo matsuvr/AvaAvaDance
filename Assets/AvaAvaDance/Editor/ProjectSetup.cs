@@ -1,18 +1,9 @@
 using UnityEditor;
-using UnityEditor.SceneManagement;
 
 namespace AvaAvaDance.Editor
 {
     public static class ProjectSetup
     {
-        [MenuItem("AvaAvaDance/Open UI prototype")]
-        public static void Open()
-        {
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-            EditorSceneManager.OpenScene("Assets/Scenes/Main.unity");
-            EditorApplication.isPlaying = true;
-        }
-
         [MenuItem("AvaAvaDance/Configure standalone build")]
         public static void Configure()
         {

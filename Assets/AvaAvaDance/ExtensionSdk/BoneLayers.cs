@@ -22,7 +22,7 @@ namespace Ava.Extensions
     }
 
     // Available in SDK 1.1. Moves bone transforms into grouped animation layers
-    // on the current model in the ribbon layout. SDK 1.2 adds spring classification and regrouping.
+    // on the current MMM model. SDK 1.2 adds spring classification and regrouping.
     public interface IBoneLayerEditor
     {
         bool CanOrganizeBoneLayers { get; }

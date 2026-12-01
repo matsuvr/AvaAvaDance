@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using Ava.Extensions;
 using AvaAvaDance.Import;
@@ -178,24 +177,5 @@ namespace AvaAvaDance
             }
         }
 
-#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-        [DllImport("AvaWindows", CharSet = CharSet.Unicode)]
-        static extern int ava_editor_drop(StringBuilder path, int capacity);
-#endif
-        void PumpModelEffectDrops()
-        {
-#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-            if (!physicalMainKeys || importing || exporting || physicsBaking || modal != null || importDialog != null) return;
-            int size = ava_editor_drop(null, 0);
-            while (size > 0)
-            {
-                var path = new StringBuilder(size);
-                if (ava_editor_drop(path, size) == 0) break;
-                try { if (FindModelEffect(path.ToString()) != null) ImportModelEffect(path.ToString()); }
-                catch (Exception ex) { ReportActionError("エフェクト読込: ", ex); }
-                size = ava_editor_drop(null, 0);
-            }
-#endif
-        }
     }
 }

@@ -25,7 +25,7 @@ namespace Ava.SurfaceEffects
                     if(bytes>16*1024*1024)throw new InvalidDataException("FXソースのサイズ上限を超えました。");
                     string text;
                     try{text=new UTF8Encoding(false,true).GetString(data).TrimStart('\uFEFF');}
-                    catch(DecoderFallbackException){text=Windows31J.Decode(data);}
+                    catch(DecoderFallbackException){text=MmdText.Decode(data);}
                     text=text.TrimEnd('\0');
                     string Label(string f)=>f.Replace('\\','/').Replace("\"","_");
                     return "#line 1 \""+Label(Path.GetFileName(file))+"\"\n"+Include.Replace(text,m=>{

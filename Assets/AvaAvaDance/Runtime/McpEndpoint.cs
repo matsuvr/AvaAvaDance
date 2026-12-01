@@ -32,7 +32,7 @@ namespace AvaAvaDance
         volatile bool stopped;
         internal bool HasPending => !pending.IsEmpty;
 
-        internal McpEndpoint(uint pid, bool editor, string appPath, Func<JObject, Task<JToken>> dispatch)
+        internal McpEndpoint(uint pid, string appPath, Func<JObject, Task<JToken>> dispatch)
         {
             this.pid = pid;
             this.dispatch = dispatch;
@@ -42,12 +42,39 @@ namespace AvaAvaDance
             listener.Start(8);
             try
             {
-                var info = new { protocol = 1, pid, editor, appPath, token = secret, port = ((IPEndPoint)listener.LocalEndpoint).Port };
-                File.WriteAllText(descriptor + ".tmp", JsonConvert.SerializeObject(info));
+                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                // Avoid triggering Newtonsoft.Json JIT on the startup critical path.
+                string escapedPath = EscapeJson(appPath);
+                string payload = "{\"protocol\":1,\"pid\":" + pid + ",\"editor\":false,\"appPath\":\"" + escapedPath + "\",\"token\":\"" + secret + "\",\"port\":" + port + "}";
+                File.WriteAllText(descriptor + ".tmp", payload);
                 File.Move(descriptor + ".tmp", descriptor);
                 _ = Task.Run(Accept);
             }
             catch { listener.Stop(); File.Delete(descriptor + ".tmp"); throw; }
+        }
+
+        static string EscapeJson(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            var sb = new StringBuilder(value.Length + 8);
+            foreach (char c in value)
+            {
+                switch (c)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\b': sb.Append("\\b"); break;
+                    case '\f': sb.Append("\\f"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
         }
 
         async Task Accept()

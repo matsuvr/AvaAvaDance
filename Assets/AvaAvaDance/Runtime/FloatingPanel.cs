@@ -18,7 +18,7 @@ namespace AvaAvaDance
             internal VisualElement Root=>root;
             internal bool IsOpen => !dead && root != null;
             internal string DesktopTitle { get; private set; }
-            internal void OpenEditorWindow(string title, int width, int height)
+            internal void OpenDesktop(string title, int width, int height)
             {
                 DesktopTitle = title;
                 Resize(width, height);

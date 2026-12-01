@@ -13,7 +13,7 @@ namespace Ava.LyricVideo
     {
         public long Document;
         public int Frame, Limit, Selected;
-        public bool Editable, Ribbon, Undo, Redo;
+        public bool Editable, Mmm, Undo, Redo;
         public string[] Layers;
         public int[] Keys;
         public LyricKey Value;
@@ -158,9 +158,9 @@ namespace Ava.LyricVideo
             Enable(Next, view.Editable && view.Keys.Length > 0 && view.Keys[view.Keys.Length - 1] > view.Frame);
             Enable(Undo, view.Editable && view.Undo); Enable(Redo, view.Editable && view.Redo);
             Enable(DeleteKey, view.Editable && Array.BinarySearch(view.Keys, view.Frame) >= 0);
-            Text(Hint, !view.Editable ? "再生・処理中" : view.Ribbon ?
-                "リボン　数字で移動。キー欄のダブルクリック、または「登録」でキーを打ちます。" :
-                "クラシック　数字で移動。歌詞を編集し、「登録」で現在フレームにキーを打ちます。");
+            Text(Hint, !view.Editable ? "再生・処理中" : view.Mmm ?
+                "MMM　数字で移動。キー欄のダブルクリック、または「登録」でキーを打ちます。" :
+                "MMD　数字で移動。歌詞を編集し、「登録」で現在フレームにキーを打ちます。");
         }
 
         bool ReadValue(out LyricKey key)
@@ -203,7 +203,7 @@ namespace Ava.LyricVideo
             if (action == "input" && clicks > 1 && id >= Cell && id < Cell + Columns)
             {
                 int at = First + id - Cell;
-                if (view.Ribbon) WriteKey(LyricAction.Put, at); else Send(LyricAction.Seek, at);
+                if (view.Mmm) WriteKey(LyricAction.Put, at); else Send(LyricAction.Seek, at);
                 return;
             }
             if (action != "activate" && action != "input") return;

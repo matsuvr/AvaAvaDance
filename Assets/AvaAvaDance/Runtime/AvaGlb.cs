@@ -25,7 +25,7 @@ namespace AvaAvaDance
             return root;
         }
 
-        internal static JObject Root(string extension, JObject payload)
+        internal static JObject Root(string extension, JToken payload)
         {
             return new JObject
             {

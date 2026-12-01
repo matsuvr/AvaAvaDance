@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using AvaAvaDance.Import;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using UniGLTF;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -77,22 +77,29 @@ namespace AvaAvaDance
             return EncodeMotion(motion, BuildAnimationGltf(name, motion.scope == "model"));
         }
 
-        async Task<byte[]> EncodeProjectMotion(SavedMotion motion, string name, Actor owner, IAwaitCaller caller, CancellationToken cancellation)
+        async Task<byte[]> EncodeProjectMotion(SavedMotion motion, string name, Actor owner, IAwaitCaller caller, CancellationToken cancellation,
+            Action<int,int> sampleProgress = null)
         {
             cancellation.ThrowIfCancellationRequested();
-            var data = await BuildAnimationGltfAsync(name, owner, false, caller, cancellation);
+            var data = await BuildAnimationGltfAsync(name, owner, false, caller, cancellation, sampleProgress);
             return await caller.Run(() => EncodeMotion(motion, data));
         }
 
         static byte[] EncodeMotion(SavedMotion motion, ExportingGltfData data)
         {
-            var payload = AvaGlb.ParseJson(JsonUtility.ToJson(motion));
+            var payload = new JRaw(JsonUtility.ToJson(motion));
             if (data != null)
             {
-                var extensions = data.Gltf.extensions as glTFExtensionExport ?? new glTFExtensionExport();
-                var json = Encoding.UTF8.GetBytes(payload.ToString(Formatting.None));
-                data.Gltf.extensions = extensions.Add(AvaGlb.MotionExtension, new ArraySegment<byte>(json));
-                byte[] projected = data.ToGlbBytes();
+                // Discover glTF extensions on the projection alone. Traversing and
+                // indenting every editor key to discover one known extension makes
+                // long motion saves disproportionately expensive.
+                var formatter = new UniJSON.JsonFormatter();
+                GltfSerializer.Serialize(formatter, data.Gltf);
+                var root = AvaGlb.ParseJson(GltfJsonUtil.FindUsedExtensionsAndUpdateJson(formatter.ToString()));
+                var extensions = (JObject)(root["extensions"] ??= new JObject());
+                extensions[AvaGlb.MotionExtension] = payload;
+                ((JArray)(root["extensionsUsed"] ??= new JArray())).Insert(0, AvaGlb.MotionExtension);
+                byte[] projected = Glb.Create(root.ToString(Formatting.None), data.BinBytes).ToBytes();
                 if (projected.Length <= MaxAvaMotionBytes) return projected;
             }
 
@@ -104,11 +111,12 @@ namespace AvaAvaDance
         SavedMotion CaptureMotion(bool model, bool draft = false, bool contentOnly = false) =>
             CaptureMotionAsync(model ? actor : null, draft, contentOnly, new ImmediateCaller()).GetAwaiter().GetResult();
 
-        async Task<SavedMotion> CaptureMotionAsync(Actor owner, bool draft, bool contentOnly, IAwaitCaller caller)
+        async Task<SavedMotion> CaptureMotionAsync(Actor owner, bool draft, bool contentOnly, IAwaitCaller caller, MotionTrack only = null)
         {
             var motion = new SavedMotion { specVersion = AvaGlb.Version, scope = owner != null ? "model" : "scene",
                 model = owner?.avatar.name, tracks = new List<SavedTrack>() };
-            foreach (var track in owner != null ? owner.modelTracks : sceneTracks)
+            IEnumerable<MotionTrack> tracks = owner != null ? owner.modelTracks : sceneTracks;
+            foreach (var track in only == null ? tracks : new[] { only })
             {
                 await caller.NextFrameIfTimedOut();
                 if (draft && contentOnly && !track.HasDraft(frame)) continue;
@@ -219,7 +227,11 @@ namespace AvaAvaDance
                 loaded.Add(track, (saved, keys));
             }
             var optional = new HashSet<MotionTrack>();
-            if(model)optional.UnionWith(owner.logicalControls);
+            if (model)
+            {
+                optional.UnionWith(owner.logicalControls);
+                optional.UnionWith(owner.bones.Where(b => b.AddedForVrmConstraint).Select(b => b.Track));
+            }
             if (allowMissingGeneratedTracks)
             {
                 optional.UnionWith(new MotionTrack[] { gravityTrack, shadowTrack, owner.modelSwitch });

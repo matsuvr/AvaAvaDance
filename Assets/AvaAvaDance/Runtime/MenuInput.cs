@@ -12,7 +12,7 @@ namespace AvaAvaDance
         readonly Dictionary<Command, Binding> commands = new Dictionary<Command, Binding>();
         VisualElement menuLayer;
         ScrollView mainList, subList;
-        WorkspaceMenu.Entry menuGroup, submenu, highlight, focusedHeading;
+        MmdMenu.Entry menuGroup, submenu, highlight, focusedHeading;
         bool englishMenus;
 
         sealed class Binding
@@ -28,6 +28,52 @@ namespace AvaAvaDance
 
         bool Available(Command id) => commands.TryGetValue(id, out var b) && (b.Available == null || b.Available());
 
+        string CommandRequirement(Command id)
+        {
+            string Hint(string ja, string en) => englishMenus ? en : ja;
+            switch (id)
+            {
+                case Command.EdgeWidth: case Command.EdgeColor:
+                    return Hint("輪郭線に対応した材質が必要です。", "Requires a material with outline support.");
+                case Command.VrmConstraints:
+                    return Hint("ノードまたはスプリングの制約を持つVRMを選択してください。", "Select a VRM with node or spring constraints.");
+                case Command.EditPhysics: case Command.DynamicBone:
+                    return id == Command.EditPhysics
+                        ? Hint("物理設定を持つモデルを選択してください。", "Select a model with physics settings.")
+                        : Hint("物理設定を持つボーンを選択してください。", "Select a bone with physics settings.");
+                case Command.RegisterMorphs: case Command.ResetMorphs:
+                    return Hint("表情を持つモデルを選択してください。", "Select a model with expressions.");
+                case Command.Blink: return Hint("まばたきの表情が必要です。", "Requires a blink expression.");
+                case Command.LipSync: return Hint("口の表情が必要です。", "Requires mouth expressions.");
+                case Command.ToonTexture: return Hint("メッシュを持つモデルを選択してください。", "Select a model with a mesh.");
+                case Command.ShowImage: return Hint("背景画像を読み込んでください。", "Load a background image.");
+                case Command.ShowVideo: return Hint("背景動画を読み込んでください。", "Load a background video.");
+                default: return null;
+            }
+        }
+
+        string MenuKeyHint(MmdMenu.Entry entry)
+        {
+            char access = char.ToUpperInvariant(entry.Access(englishMenus));
+            string hint = access == '\0' ? "" : englishMenus ? $"Press {access} while this menu is open." : $"このメニューを開いて {access} キーを押します。";
+            string shortcut = entry.Id switch {
+                Command.New => "Ctrl+N", Command.Open => "Ctrl+O",
+                Command.Save => Replacement("project.save", "全体") ?? "Ctrl+S",
+                Command.SaveAs => Replacement("project.saveAs", "全体") ?? "Ctrl+Shift+S",
+                _ => null
+            };
+            if (shortcut != null) hint += (englishMenus ? "  Shortcut: " : "　ショートカット　") + shortcut;
+            return hint.Trim();
+        }
+
+        void UpdateMenuHeading(MmdMenu.Entry group)
+        {
+            var button = menuButtons[group.Id];
+            button.text = group.Label(englishMenus);
+            char access = group.Access(englishMenus);
+            if (access != '\0') button.tooltip = $"Alt+{char.ToUpperInvariant(access)}";
+        }
+
         bool Execute(Command id)
         {
             if (!Available(id) || modal != null || importDialog != null || exporting || importing) return false;
@@ -36,7 +82,7 @@ namespace AvaAvaDance
             return true;
         }
 
-        void BuildWorkspaceMenus(VisualElement bar)
+        void BuildMmdMenus(VisualElement bar)
         {
             BindFileCommands(); BindEditCommands(); BindViewCommands(); BindOtherCommands(); BindPropCommands(); BindModelCommands(); BindWorkspaceCommands();
             englishMenus = WorkspacePreferences.GetInt("EnglishMenus") == 1;
@@ -100,21 +146,26 @@ namespace AvaAvaDance
             });
         }
 
-        string MenuEntryName(Command id) => combinedMenus.SelectMany(menu => menu.Children)
+        static IEnumerable<MmdMenu.Entry> MenuDescendants(MmdMenu.Entry menu) =>
+            menu.Children.SelectMany(child => new[] { child }.Concat(MenuDescendants(child)));
+
+        string MenuEntryName(Command id) => combinedMenus.SelectMany(MenuDescendants)
             .FirstOrDefault(entry => entry.Id == id)?.Label(englishMenus) ?? id.ToString();
 
         void PresentMenus(VisualElement bar)
         {
             CloseMenu();FocusHeading(null);bar.Clear();menuButtons.Clear();
             ComposeExtensionMenus();
+            if (viewportNote != null) viewportNote.text = ViewportImportHint();
             foreach (var group in combinedMenus)
             {
                 var button=Action(bar,group.Label(englishMenus),true,()=>OpenGroup(group));menuButtons.Add(group.Id,button);
+                UpdateMenuHeading(group);
                 button.RegisterCallback<BlurEvent>(_=>{if(focusedHeading==group)FocusHeading(null);});
             }
         }
 
-        void FocusHeading(WorkspaceMenu.Entry group)
+        void FocusHeading(MmdMenu.Entry group)
         {
             if(focusedHeading!=null)menuButtons[focusedHeading.Id].RemoveFromClassList("open-menu");
             focusedHeading=group;
@@ -124,7 +175,10 @@ namespace AvaAvaDance
         void SwitchLanguage()
         {
             englishMenus = !englishMenus;
-            foreach (var group in combinedMenus) menuButtons[group.Id].text = group.Label(englishMenus);
+            foreach (var group in combinedMenus) UpdateMenuHeading(group);
+            if (inspectorTabs != null)
+                for (int i = 0; i < inspectorTabs.Length; i++) inspectorTabs[i].text = InspectorTabName(i);
+            if (viewportNote != null) viewportNote.text = ViewportImportHint();
             WorkspacePreferences.SetInt("EnglishMenus", englishMenus ? 1 : 0); RefreshTimelineLabels();
         }
 
@@ -138,14 +192,14 @@ namespace AvaAvaDance
             MenuRoot.Q("workspace").Focus();
         }
 
-        WorkspaceMenu.Entry HeadingAt(Vector2 position) => combinedMenus.FirstOrDefault(g => menuButtons[g.Id].worldBound.Contains(position));
+        MmdMenu.Entry HeadingAt(Vector2 position) => combinedMenus.FirstOrDefault(g => menuButtons[g.Id].worldBound.Contains(position));
 
-        void OpenGroup(WorkspaceMenu.Entry group)
+        void OpenGroup(MmdMenu.Entry group)
         {
             CloseMenu(); FocusHeading(null);
             menuGroup = group;
             menuButtons[group.Id].AddToClassList("open-menu");
-            menuLayer = Box(MenuRoot, "menu-overlay", "menu-overlay");
+            menuLayer = Box(MenuRoot, "mmd-menu-overlay", "mmd-menu-overlay");
             menuLayer.focusable = true;
             menuLayer.RegisterCallback<PointerDownEvent>(e => {
                 if (e.target != menuLayer) return;
@@ -162,13 +216,13 @@ namespace AvaAvaDance
             menuLayer.Focus();
         }
 
-        ScrollView CreateList(WorkspaceMenu.Entry parent, Rect anchor, bool nested)
+        ScrollView CreateList(MmdMenu.Entry parent, Rect anchor, bool nested)
         {
             var list = new ScrollView(ScrollViewMode.Vertical);
-            list.AddToClassList("workspace-dropdown");
+            list.AddToClassList("mmd-dropdown");
             menuLayer.Add(list);
             var root = MenuRoot.worldBound;
-            float width = Mathf.Min(englishMenus ? 338 : 285, root.width);
+            float width = Mathf.Min(parent.Id == Command.File ? 420 : englishMenus ? 338 : 285, root.width);
             float x = nested ? anchor.xMax : anchor.xMin;
             if (nested && x + width > root.xMax) x = anchor.xMin - width;
             float y = nested ? anchor.yMin : anchor.yMax;
@@ -179,18 +233,20 @@ namespace AvaAvaDance
             list.style.height = Mathf.Min(height, Mathf.Max(22, root.yMax - y));
             foreach (var entry in parent.Children)
             {
-                if (entry.Id == Command.Separator) { Box(list, "", "workspace-menu-divider"); continue; }
+                if (entry.Id == Command.Separator) { Box(list, "", "mmd-menu-divider"); continue; }
                 bool branch = entry.Children.Length > 0;
                 bool enabled = branch || Available(entry.Id);
                 bool tick = commands.TryGetValue(entry.Id, out var b) && b.Checked != null && b.Checked();
                 var row = new Button { name = entry.Id.ToString(), focusable = false };
-                row.AddToClassList("workspace-menu-row"); list.Add(row);
+                row.AddToClassList("mmd-menu-row"); list.Add(row);
                 var mark = new Label(tick ? "✓" : "") { pickingMode = PickingMode.Ignore }; mark.AddToClassList("menu-check"); row.Add(mark);
                 var caption = new Label(entry.Label(englishMenus)) { pickingMode = PickingMode.Ignore };
                 caption.AddToClassList("menu-caption"); row.Add(caption);
                 if (branch) row.Add(new Label("▶") { pickingMode = PickingMode.Ignore });
                 row.SetEnabled(enabled);
-                if (!enabled) row.tooltip = commands.ContainsKey(entry.Id) ? "現在の編集対象では使用できません" : "AvaAvaDanceでは未対応";
+                row.tooltip = enabled ? MenuKeyHint(entry) : CommandRequirement(entry.Id) ??
+                    (commands.ContainsKey(entry.Id) ? (englishMenus ? "Unavailable for the current selection." : "現在の編集対象では使用できません")
+                    : (englishMenus ? "Unsupported in AvaAvaDance." : "AvaAvaDanceでは未対応"));
                 row.clicked += () => Activate(entry, row);
                 row.RegisterCallback<PointerEnterEvent>(_ => {
                     if (!nested && submenu != entry) CloseSubmenu();
@@ -206,14 +262,14 @@ namespace AvaAvaDance
             subList?.RemoveFromHierarchy(); subList = null; submenu = null;
         }
 
-        void OpenSubmenu(WorkspaceMenu.Entry entry, VisualElement anchor)
+        void OpenSubmenu(MmdMenu.Entry entry, VisualElement anchor)
         {
             CloseSubmenu(); submenu = entry;
             subList = CreateList(entry, anchor.worldBound, true);
             highlight = null;
         }
 
-        void Highlight(WorkspaceMenu.Entry entry)
+        void Highlight(MmdMenu.Entry entry)
         {
             if (highlight != null) menuLayer.Q<Button>(highlight.Id.ToString())?.RemoveFromClassList("menu-selection");
             highlight = entry;
@@ -222,7 +278,7 @@ namespace AvaAvaDance
             if (row != null) row.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(row);
         }
 
-        void Activate(WorkspaceMenu.Entry entry, VisualElement row)
+        void Activate(MmdMenu.Entry entry, VisualElement row)
         {
             if (entry.Children.Length > 0) { OpenSubmenu(entry, row); return; }
             if (!Available(entry.Id)) return;
@@ -287,9 +343,7 @@ namespace AvaAvaDance
         void MainMenuKey(KeyDownEvent e)
         {
             if (importDialog != null) return;
-            if(!NativeDesktopActive && e.target is VisualElement view && view.panel==MenuRoot.panel && !Application.isFocused && ToolFocused()){e.StopImmediatePropagation();return;}
             var key = e.keyCode;
-            if(DuplicateMainSymbol(e.target as VisualElement,key))return;
             bool repeatKey=symbol.Present?!pressedSymbols.Add(symbol.vk):key!=KeyCode.None && !pressedKeys.Add(key);
             if (suppressedKeys.Contains(key)) { e.StopImmediatePropagation(); e.PreventDefault(); return; }
             if (key == KeyCode.None && menuLayer != null && char.IsLetter(e.character)) key = (KeyCode)char.ToLowerInvariant(e.character);
@@ -305,7 +359,7 @@ namespace AvaAvaDance
             else if(ribbonProfile && key==KeyCode.Delete && !repeatKey && !e.ctrlKey && !e.shiftKey && !e.altKey &&
                 menuLayer==null && !importing && !exporting && DeletePanelSelection(e.target as VisualElement)) { }
             else if(menuLayer==null && focusedHeading==null && RouteNamedKey(e,repeated:repeatKey)) { }
-            else if (StandardKeymap && (key == KeyCode.LeftAlt || key == KeyCode.RightAlt) &&
+            else if ((key == KeyCode.LeftAlt || key == KeyCode.RightAlt) &&
                 CurrentKeyArea(e.target as VisualElement) == "ビューポート") return;
             else if (key==KeyCode.F10 || key==KeyCode.LeftAlt || key==KeyCode.RightAlt)
             {

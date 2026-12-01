@@ -9,13 +9,13 @@ namespace AvaAvaDance
     public sealed partial class DanceApp
     {
         // One drawing callback defines each timeline, curve, icon and rig overlay.
-        // The Player paints with UI Toolkit; the desktop hosts consume the same paths.
+        // Desktop hosts consume the paths directly. Batch diagnostics paint them offscreen.
         static readonly ConditionalWeakTable<VisualElement, Action<DesktopPainter>> desktopDrawings = new();
 
         static void BindDrawing(VisualElement element, Action<DesktopPainter> draw)
         {
             if (NativeDesktopActive) desktopDrawings.Add(element, draw);
-            else element.generateVisualContent += context => draw(new DesktopPainter(context.painter2D));
+            else if (Application.isBatchMode) element.generateVisualContent += context => draw(new DesktopPainter(context.painter2D));
         }
 
         sealed class DesktopPainter

@@ -1,23 +1,33 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
-    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
-    <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
+    <TargetFramework>net11.0-windows</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <WindowsPackageType>None</WindowsPackageType>
-    <UseWinUI>true</UseWinUI>
-    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <UseWPF>true</UseWPF>
+    <!-- Unity 2022 embeds Mono in this process. Its exception unwinder restores
+         contexts outside the CET continuation table during real VRM imports. -->
+    <CetCompat>false</CetCompat>
+    <StartupObject>AvaAvaDance.Desktop.Program</StartupObject>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.4948" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/DesktopDelivery.cs" Link="DesktopDelivery.cs" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/WindowPlacement.cs" Link="WindowPlacement.cs" />
   </ItemGroup>
+  <Target Name="PublishRuntimeNotices" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <CoreRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <WpfRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CoreRuntimePack->'%(PackageDirectory)/LICENSE.TXT')"
+          DestinationFiles="$(PublishDir)ThirdPartyNotices/dotnet-runtime-LICENSE.txt" />
+    <Copy SourceFiles="@(CoreRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')"
+          DestinationFiles="$(PublishDir)ThirdPartyNotices/dotnet-runtime-ThirdPartyNotices.txt" />
+    <Copy SourceFiles="@(WpfRuntimePack->'%(PackageDirectory)/LICENSE')"
+          DestinationFiles="$(PublishDir)ThirdPartyNotices/WPF-LICENSE.txt" />
+  </Target>
 </Project>

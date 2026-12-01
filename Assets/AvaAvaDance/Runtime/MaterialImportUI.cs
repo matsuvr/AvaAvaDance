@@ -13,32 +13,71 @@ namespace AvaAvaDance
     {
         private ShaderLibrary shaderLibrary;
         private string materialReport = "";
+        private readonly HashSet<string> restoredOfficialShaders = new HashSet<string>(StringComparer.Ordinal);
+        private bool deferredShaderRestoreScheduled;
         private void SetupShaders()
         {
             shaderLibrary = new ShaderLibrary();
+            restoredOfficialShaders.Clear();
+            deferredShaderRestoreScheduled = false;
             shaderNames = PackageDependency.ReadNames(Resources.Load<TextAsset>("ShaderLicenses/ShaderNames")?.text ?? "");
             var root = MenuRoot;
             shaderAddButton = new Button(OpenShaderMenu) { name="shader-add", text="シェーダー追加", tooltip=ShaderButtonHint };
             root.Q("workspace-tools").Insert(0, shaderAddButton);
             SetupDependencyNotice(root.Q("status-line"));
-            try { OfficialShaderStore.Restore(OfficialShaderCatalog.Vrm, shaderLibrary); }
+            // Defer AssetBundle shader instantiation until after the first workspace frame
+            // (or transparently on first ShaderLibrary access). Verification and pass parsing
+            // already ran on a background thread during the splash screen.
+            var targetLibrary = shaderLibrary;
+            targetLibrary.SetDeferredRestore(
+                () => RestoreRemainingOfficialShaders(targetLibrary),
+                () => OfficialShaderStore.CountPreloadedPacks(restoredOfficialShaders));
+        }
+
+        private void RestoreOfficialRelease(OfficialShaderRelease release, ShaderLibrary target)
+        {
+            if (target != shaderLibrary || !restoredOfficialShaders.Add(release.Id)) return;
+            try { OfficialShaderStore.Restore(release, target); }
             catch (Exception ex) { Debug.LogWarning("保存済みシェーダーを復元できません: " + ex.Message); }
         }
 
-        private string ResolveInstaller(UnityPackageReader.PackageAsset config, Action requestLilToon = null)
+        private void RestoreRemainingOfficialShaders(ShaderLibrary target)
         {
-            var loaded = shaderLibrary.LoadedLilToon;
-            string message = VpmInstaller.Resolve(config.Data, loaded ?? VpmInstaller.SupportedLilToon, Application.unityVersion);
-            if (loaded != null)
-            {
-                Debug.Log("AVA_VPM " + message);
-                return message;
-            }
-            (requestLilToon ?? ShowLilToonConsent)();
-            return "lilToon の公式VPMインストーラーを確認しました。";
+            foreach (var release in OfficialShaderCatalog.All)
+                RestoreOfficialRelease(release, target);
         }
 
-        private async System.Threading.Tasks.Task<string> LoadShaderFile(string path, Action requestLilToon=null)
+        private void ScheduleDeferredOfficialShaderRestore()
+        {
+            if (deferredShaderRestoreScheduled || shaderLibrary == null) return;
+            deferredShaderRestoreScheduled = true;
+            StartCoroutine(RestoreOfficialShadersAfterStartup(shaderLibrary));
+        }
+
+        private System.Collections.IEnumerator RestoreOfficialShadersAfterStartup(ShaderLibrary target)
+        {
+            // Yield past the initial layout/render frames so startup readiness is unaffected.
+            yield return null;
+            yield return null;
+            while (!OfficialShaderStore.PreloadCompleted) yield return null;
+            foreach (var release in OfficialShaderCatalog.All)
+            {
+                if (this == null || target != shaderLibrary) yield break;
+                if (restoredOfficialShaders.Contains(release.Id)) continue;
+                RestoreOfficialRelease(release, target);
+                yield return null;
+            }
+            if (target == shaderLibrary) target.SetDeferredRestore(null);
+        }
+
+        private string ResolveInstaller(UnityPackageReader.PackageAsset config)
+        {
+            var message = VpmInstaller.Resolve(config.Data, shaderLibrary.LoadedLilToon, Application.unityVersion);
+            Debug.Log("AVA_VPM " + message);
+            return message;
+        }
+
+        private async System.Threading.Tasks.Task<string> LoadShaderFile(string path, Action<OfficialShaderRelease> requestLicense=null)
         {
             if (!string.Equals(Path.GetExtension(path), ".unitypackage", StringComparison.OrdinalIgnoreCase))
             {
@@ -49,9 +88,10 @@ namespace AvaAvaDance
             var assets = await System.Threading.Tasks.Task.Run(() => UnityPackageReader.Read(path));
             var config = assets.FirstOrDefault(a => a.Path == VpmInstaller.ConfigPath);
             bool hasShaders = assets.Any(a => a.HasAsset && a.Path.EndsWith(".shader",StringComparison.OrdinalIgnoreCase));
+            bool needsLicense = config!=null && shaderLibrary.LoadedLilToon==null;
             string message = null;
             if (config!=null)
-                message = ResolveInstaller(config, requestLilToon);
+                message = needsLicense ? "lilToon のライセンスを確認して導入してください。" : ResolveInstaller(config);
             else if (hasShaders)
             {
                 string compiler = Resources.Load<TextAsset>("PackageShaderBuilder")?.text;
@@ -59,6 +99,7 @@ namespace AvaAvaDance
                 message = await LoadShaderFile(output);
             }
             int added = ApplyDependencyAssets(assets);
+            if (needsLicense) (requestLicense ?? ShowShaderLicense)(OfficialShaderCatalog.LilToon);
             if (added > 0) return (message == null ? "" : message+" ") + "不足していた素材 "+added+" 件をモデルに追加しました。";
             return message ?? "このパッケージには、読込中のモデルが必要とするマテリアル・PNG、または ShaderLab シェーダーがありません。";
         }
@@ -318,6 +359,7 @@ namespace AvaAvaDance
             private readonly Dictionary<string,UnityPackageReader.PackageAsset> assets;
             private readonly List<UnityEngine.Object> owned;
             private readonly Dictionary<(string guid, bool linear), Texture2D> cache;
+            private readonly PackageTextureSettings.Cache settingsCache = new();
             private Texture2D linearScratch, colorScratch;
             private long remaining = 512L * 1024 * 1024;
             internal int Count => cache.Count;
@@ -348,7 +390,7 @@ namespace AvaAvaDance
             internal Texture2D Get(string guid, bool linear)
             {
                 if (!assets.TryGetValue(guid, out var entry) || !entry.HasAsset) return null;
-                var settings = PackageTextureSettings.Read(entry.Meta, linear);
+                var settings = settingsCache.Read(entry, linear);
                 linear = settings.Linear;
                 if (cache.TryGetValue((guid, linear), out var texture)) return texture;
                 if (Count >= 128) { Debug.LogWarning("Texture count limit: " + entry.Path); return null; }

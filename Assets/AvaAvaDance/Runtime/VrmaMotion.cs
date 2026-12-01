@@ -13,7 +13,7 @@ namespace AvaAvaDance
         void LoadVrma(string path)
         {
             if (!modelMode || actor.avatar == null) throw new InvalidDataException("モデル操作でモーションを読み込むモデルを選択してください。");
-            using var data = new GlbBinaryParser(ReadFormatFile(path), Path.GetFileName(path)).Parse();
+            using var data = new GlbBinaryParser(ReadMmdFile(path), Path.GetFileName(path)).Parse();
             int start = frame;
             var clip = new VrmaClip(data, MaxFrame - start);
             int end = start + clip.LastFrame;
@@ -111,7 +111,7 @@ namespace AvaAvaDance
 
         void CommitHumanoidMotion(List<KeyChange> changes, HashSet<Transform> driven, int start, int end)
         {
-            // The active foot IK chains would pin the feet to their original positions.
+            // MMD's default foot IK would pin the feet to their original positions.
             // Only disable chains affected by FK, preserving visibility and other IK keys.
             var ik = actor.ikChains.Where(c => driven.Any(t => c.Tip.IsChildOf(t))).Select(c => c.Handle.Track.Name).ToArray();
             if (ik.Length > 0)

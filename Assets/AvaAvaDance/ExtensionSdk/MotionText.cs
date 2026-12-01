@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 namespace Ava.Extensions
 {
     // Fixed-width motion names use Windows-31J on every system locale.
-    public static class Windows31J
+    public static class MmdText
     {
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int MultiByteToWideChar(uint cp, uint flags, byte[] src, int size, [Out] StringBuilder dst, int chars);
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern int WideCharToMultiByte(uint cp, uint flags, string src, int chars,

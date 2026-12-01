@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace AvaAvaDance.Import
@@ -24,34 +23,15 @@ namespace AvaAvaDance.Import
             string project = Path.Combine(cache, "ShaderCompile", Guid.NewGuid().ToString("N"));
             progress?.Invoke("UnityPackage のシェーダーを変換中…（パッケージ内の C# は実行しません）");
             await Task.Run(() => Prepare(assets, trustedBuilder, project));
-            return await RunEditor(editor, project, "AvaPackageShaderBuilder.Build", "shaders.avadshader");
-        }
-
-        internal static Task<string> RunEditor(string editor, string project, string method, string packName, CancellationToken cancellation = default)
-        {
-            string log = Path.Combine(project, "compile.log");
-            string pack = Path.Combine(project, "Output", packName);
-            var start = new ProcessStartInfo(editor, "-batchmode -quit -buildTarget Win64 -projectPath \"" + project +
-                "\" -executeMethod " + method + " -logFile \"" + log + "\"")
-                { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden };
-            return Task.Run(() =>
-            {
-                cancellation.ThrowIfCancellationRequested();
+            string log = Path.Combine(project, "compile.log"), pack = Path.Combine(project, "Output", "shaders.avadshader");
+            var start = new ProcessStartInfo(editor, "-batchmode -quit -buildTarget Win64 -projectPath \"" + project + "\" -executeMethod AvaPackageShaderBuilder.Build -logFile \"" + log + "\"")
+            { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden };
+            await Task.Run(() => {
                 using var process = Process.Start(start);
-                var elapsed = Stopwatch.StartNew();
-                while (!process.WaitForExit(200))
-                {
-                    if (!cancellation.IsCancellationRequested && elapsed.Elapsed < TimeSpan.FromMinutes(10)) continue;
-                    process.Kill();
-                    process.WaitForExit();
-                    cancellation.ThrowIfCancellationRequested();
-                    throw new TimeoutException("シェーダー変換がタイムアウトしました。ログ: " + log);
-                }
-                cancellation.ThrowIfCancellationRequested();
-                if (process.ExitCode != 0 || !File.Exists(pack))
-                    throw new InvalidDataException("シェーダー変換に失敗しました。ログ: " + log);
-                return pack;
-            }, cancellation);
+                if (!process.WaitForExit(600000)) { process.Kill(); throw new TimeoutException("シェーダー変換がタイムアウトしました。ログ: " + log); }
+                if (process.ExitCode != 0 || !File.Exists(pack)) throw new InvalidDataException("シェーダー変換に失敗しました。対応していない依存ファイルがある可能性があります。ログ: " + log);
+            });
+            return pack;
         }
 
         internal static void Prepare(IReadOnlyList<UnityPackageReader.PackageAsset> assets, string trustedBuilder, string project)
@@ -78,7 +58,7 @@ namespace AvaAvaDance.Import
             File.WriteAllText(Path.Combine(project, "Packages", "manifest.json"), "{\"dependencies\":{\"com.unity.modules.assetbundle\":\"1.0.0\",\"com.unity.modules.imageconversion\":\"1.0.0\"}}");
         }
 
-        internal static string FindEditor()
+        static string FindEditor()
         {
             string expected = Path.Combine("2022.3.22f1", "Editor", "Unity.exe");
             string configured = Environment.GetEnvironmentVariable("AVA_UNITY_EDITOR");

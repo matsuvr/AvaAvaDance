@@ -30,7 +30,7 @@ namespace AvaAvaDance
         {
             var menu = Box(workspace, "menu", "row", "menu");
             LoadExtensions();
-            BuildWorkspaceMenus(menu);
+            BuildMmdMenus(menu);
             var statusLine = BuildStatusLine(workspace);
             BuildRibbon(workspace);
 
@@ -43,7 +43,7 @@ namespace AvaAvaDance
             BuildViewportChrome(viewportPane);
             viewport = Box(viewportPane, "viewport", "viewport");
             viewportTitle = new Label(); viewportTitle.AddToClassList("viewport-title"); viewport.Add(viewportTitle);
-            viewportNote = new Label("モデルを読み込むには、Create メニューを開くか、ファイルをここへドロップしてください。");
+            viewportNote = new Label(ViewportImportHint());
             viewportNote.AddToClassList("viewport-note"); viewport.Add(viewportNote);
             orientationAxes = Box(viewport, "orientation", "orientation");
             orientationAxes.pickingMode = PickingMode.Ignore;
@@ -123,14 +123,13 @@ namespace AvaAvaDance
             var rail = Box(rightDock, "dock-tabs-rail", "dock-tabs-rail");
             string[] labels = { "Channel Box", "Expressions", "Scene / Render", "Interpolation Curves" };
             string[] ids = { "channel", "expressions", "scene", "curve" };
-            string[] glyphs = { "C", "E", "S", "G" };
             inspectorPages = new VisualElement[labels.Length];
             inspectorTabs = new Button[labels.Length];
             for (int i = 0; i < labels.Length; i++)
             {
                 var tab = (InspectorTab)i;
                 inspectorPages[i] = Box(scroll, "tab-" + ids[i], "inspector-page");
-                var button = Action(rail, glyphs[i], true, () => SelectInspector(tab, true));
+                var button = Action(rail, InspectorTabName(i), true, () => SelectInspector(tab, true));
                 button.name = "dock-tab-" + ids[i];
                 button.tooltip = labels[i];
                 inspectorTabs[i] = button;
@@ -153,7 +152,7 @@ namespace AvaAvaDance
             layerList = Box(layerEditor, "animation-layers", "layer-list");
             var model = Panel(layerEditor, "model", "Models / IK");
             Button anim = null, models = null;
-            anim = Action(layerTabs, "Anim", true, () => ChooseLayerTab(false));
+            anim = Action(layerTabs, "モーション", true, () => ChooseLayerTab(false));
             models = Action(layerTabs, "Models / IK", true, () => ChooseLayerTab(true));
             void ChooseLayerTab(bool showModels)
             {
@@ -252,7 +251,9 @@ namespace AvaAvaDance
             var actions = Box(layerList, "layer-actions", "row");
             Action(actions, "+ Layer", true, () => EditLayer(true));
             Action(actions, "設定", track.Target != null, () => EditLayer(false));
-            Action(actions, "Clip…", track.Target != null, EditClip);
+            Action(actions, "Clip…", track.Target != null, EditClip).tooltip = track.Target == null
+                ? "「+ Layer」でレイヤーを追加し、登録先に選ぶとクリップを作成できます。" : "選択中のレイヤーのクリップを編集します。";
+            if (track.Target == null) layerList.Add(new Label("クリップは追加したレイヤーに配置できます。") {style={whiteSpace=WhiteSpace.Normal}});
         }
 
         void PresentChannelTarget()
@@ -357,7 +358,7 @@ namespace AvaAvaDance
             outliner.style.width = stacked ? Mathf.Clamp(workspaceWidth * .26f, 100, 180) : 216;
             outlinerButton?.EnableInClassList("active-tool", outlinerOpen);
             RefreshOutliner();
-            rightDock.style.width = stacked ? new StyleLength(StyleKeyword.Auto) : new StyleLength(inspectorCollapsed ? 24 : inspectorWidth);
+            rightDock.style.width = stacked ? new StyleLength(StyleKeyword.Auto) : new StyleLength(inspectorCollapsed ? 48 : inspectorWidth);
             inspectorSplitter.EnableInClassList("hidden", stacked || inspectorCollapsed);
             float ratio = WindowPlacement.ViewportShare((int)workspacePreset, viewportPercent) / 100f;
             viewportPane.style.flexGrow = ratio;
@@ -410,16 +411,21 @@ namespace AvaAvaDance
 
         void ToggleCoordinateSpace() { localAxes = !localAxes; SyncAxes(); }
 
+        string InspectorTabName(int tab) => (englishMenus ? new[]{"Ch.","Expr.","Scene","Curve"} : new[]{"数値","表情","シーン","補間"})[tab];
         (string, Action)[] ViewChoices() => new (string, Action)[] {
-            ("正面", () => SetViewAngles(0, 0)), ("背面", () => SetViewAngles(0, 180)),
-            ("上面", () => SetViewAngles(90, 0)), ("下面", () => SetViewAngles(-90, 0)),
-            ("左面", () => SetViewAngles(0, -90)), ("右面", () => SetViewAngles(0, 90)),
-            ("アニメーションカメラ", ShowAnimatedCamera),
-            ("全体を表示 (A)", () => FrameViewport(false)),
-            ("選択対象を表示 (F)", FocusSelectedTarget),
-            ("視点追従", () => Execute(Command.ViewTargetFollow)),
-            ("全画面", () => Execute(Command.Fullscreen))
+            (englishMenus?"Front":"正面", () => SetViewAngles(0, 0)), (englishMenus?"Back":"背面", () => SetViewAngles(0, 180)),
+            (englishMenus?"Top":"上面", () => SetViewAngles(90, 0)), (englishMenus?"Bottom":"下面", () => SetViewAngles(-90, 0)),
+            (englishMenus?"Left":"左面", () => SetViewAngles(0, -90)), (englishMenus?"Right":"右面", () => SetViewAngles(0, 90)),
+            (englishMenus?"Animation camera":"アニメーションカメラ", ShowAnimatedCamera),
+            (englishMenus?"Frame all (A)":"全体を表示 (A)", () => FrameViewport(false)),
+            (englishMenus?"Frame selection (F)":"選択対象を表示 (F)", FocusSelectedTarget),
+            (englishMenus?"Follow target":"視点追従", () => Execute(Command.ViewTargetFollow)),
+            (englishMenus?"Fullscreen":"全画面", () => Execute(Command.Fullscreen))
         };
+
+        string ViewportImportHint() => englishMenus
+            ? "Open Create → Import model, or drop a model file here."
+            : "「作成」メニューからモデルを読み込むか、ファイルをここへドロップしてください。";
 
         void BuildViewportChrome(VisualElement parent)
         {
@@ -430,13 +436,27 @@ namespace AvaAvaDance
                 var button = Action(menus, title, true);
                 button.clicked += () => ShowViewportMenu(button, items());
             }
-            void Commands(string title, params Command[] ids) => Menu(title, () =>
-                ids.Select(id => (MenuEntryName(id), (Action)(() => Execute(id)))).ToArray());
+            void Commands(string title, params Command[] ids)
+            {
+                var button = Action(menus, title, true);
+                button.clicked += () => {
+                    var menu = new GenericDropdownMenu();
+                    foreach (var id in ids)
+                    {
+                        bool marked = commands.TryGetValue(id, out var binding) && binding.Checked?.Invoke() == true;
+                        string label = MenuEntryName(id);
+                        if (Available(id)) menu.AddItem(label, marked, () => Execute(id));
+                        else menu.AddDisabledItem(label + (englishMenus ? " (unavailable) " : "（使用不可）") + CommandRequirement(id), marked);
+                    }
+                    menu.DropDown(button.worldBound, button, false);
+                };
+            }
             Menu("View", ViewChoices);
             Commands("Shading", Command.Wireframe, Command.TransparentModel, Command.EdgeWidth, Command.EdgeColor, Command.Antialias);
             Commands("Lighting", Command.SelfShadow, Command.GroundShadow, Command.ShadowColor);
             Commands("Show", Command.Grid, Command.HideModel, Command.ShowBodies, Command.ShowImage, Command.ShowVideo);
-            Commands("Preview / Output", Command.OutputSize, Command.Limit30, Command.Limit60, Command.Unlimited);
+            Commands("Preview / Output", Command.OutputSize, Command.ExportMp4, Command.ExportAvi, Command.ExportImage,
+                Command.Limit30, Command.Limit60, Command.Unlimited);
             Commands("Panels", Command.FollowCamera, Command.SeparateWindow, Command.Topmost);
             void Tool(string label, Command command) => ProfileAction(toolbar, label, () => Execute(command), () => Available(command));
             Tool("Grid", Command.Grid); Tool("Wire", Command.Wireframe); Tool("Alpha", Command.TransparentModel);

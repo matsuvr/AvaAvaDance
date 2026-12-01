@@ -36,7 +36,7 @@ namespace AvaAvaDance
                 {
                     var bytes = r.ReadBytes(n);
                     if (bytes.Length != n) throw new EndOfStreamException();
-                    return Ava.Extensions.Windows31J.Decode(bytes);
+                    return Ava.Extensions.MmdText.Decode(bytes);
                 }
                 int Count(int stride, int limit)
                 {

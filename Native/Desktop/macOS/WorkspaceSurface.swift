@@ -185,6 +185,7 @@ final class WorkspaceSurface: NSView {
     }
 
     func apply(_ packet: Packet) {
+        if let title = packet["title"] as? String, windowName == nil || windowName == "main" { window?.title = title }
         guard let nodes = packet["nodes"] as? [Packet], let generation = packet["document"] as? Int else { return }
         if let epoch = packet["layout"] as? Int, layoutEpoch != epoch {
             layoutEpoch = epoch

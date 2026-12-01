@@ -74,7 +74,8 @@ def instances(pid=None):
     def identify(path):
         try:
             item = json.loads(path.read_text(encoding="utf-8-sig"))
-            if item["protocol"] == 1 and rpc(item, "identify", {}, 0.6)["pid"] == item["pid"]:
+            if (item["protocol"] == 1 and not item.get("editor", False)
+                    and rpc(item, "identify", {}, 0.6)["pid"] == item["pid"]):
                 return item
         except (OSError, KeyError, ValueError, TypeError):
             pass
@@ -93,7 +94,7 @@ def instance():
     if selected is None:
         live = instances()
         if not live:
-            raise ValueError("Start AvaAvaDance with ava_launch, or enter Play Mode in Unity.")
+            raise ValueError("Start AvaAvaDance with ava_launch.")
         if len(live) != 1:
             raise ValueError("Several instances are open. Use ava_instances and ava_connect(pid).")
         selected = live[0]
@@ -109,12 +110,12 @@ def call(tool, **args):
 
 
 def public(item):
-    return {key: item[key] for key in ("pid", "editor", "appPath")}
+    return {"pid": item["pid"], "editor": False, "appPath": item["appPath"]}
 
 
 @server.tool()
 def ava_instances() -> dict:
-    """List running players and Unity Play Mode instances on this account."""
+    """List running AvaAvaDance desktop applications on this account."""
     return {"instances": [public(item) for item in instances()]}
 
 
@@ -145,7 +146,7 @@ async def ava_launch() -> dict:
             exe = root / "Builds" / "Windows" / "AvaAvaDance.exe"
         process_options = {"creationflags": subprocess.DETACHED_PROCESS}
     if not exe.is_file():
-        raise FileNotFoundError("Build the desktop application first, or enter Play Mode in Unity.")
+        raise FileNotFoundError("Build the desktop application first.")
     player = subprocess.Popen([str(exe)], cwd=exe.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, **process_options)
     deadline = time.monotonic() + 45
@@ -188,7 +189,7 @@ def ava_command(id: str, paths: list[str] | None = None) -> dict:
 
 @server.tool()
 def ava_ui(query: str = "", offset: Offset = 0, limit: Limit = 64, all_elements: bool = False) -> dict:
-    """Find visible UI Toolkit controls by label, type, name, tooltip, or window. Lists IDs, values,
+    """Find visible workspace controls by label, type, name, tooltip, or window. Lists IDs, values,
     choices, enabled state and bounds in panel points. Set all_elements for unlabelled drawing surfaces
     and internal children. Modal dialogs are listed while open."""
     return call("ui", query=query, offset=offset, limit=limit, all_elements=all_elements)
@@ -265,7 +266,7 @@ class KeyEdit(BaseModel):
 def ava_edit_keys(document: int, edits: list[KeyEdit]) -> dict:
     """Apply an undoable batch. Copy a complete Value from ava_keys/ava_sample and modify it, or set
     Value=null to delete. Use the document and track Revision from ava_keys. Frame zero cannot be deleted."""
-    return call("edit_keys", document=document, edits=[edit.model_dump() for edit in edits])
+    return call("edit_keys", document=document, edits=[edit.model_dump(exclude_unset=True) for edit in edits])
 
 
 @server.tool()
@@ -279,7 +280,7 @@ def ava_preview(size: Annotated[int, Field(ge=64, le=1600)] = 800,
 def native_target():
     item = instance()
     rpc(item, "identify", {}, 2)  # Works even during a blocking Win32 dialog.
-    return item["pid"], item["editor"]
+    return item["pid"]
 
 
 def windows_tool(function):
@@ -291,7 +292,7 @@ def ava_native_ui(window: int | None = None, offset: Offset = 0, limit: Limit = 
     """List this instance's native windows. Supply a window handle to inspect its Windows UI Automation
     controls, IDs, bounds and supported actions (extension windows, file pickers and detached panels)."""
     from ava_mcp_windows import inspect
-    return inspect(*native_target(), window, offset, limit)
+    return inspect(native_target(), window, offset, limit)
 
 
 @windows_tool
@@ -301,7 +302,7 @@ def ava_native_control(window: int, control: str, action: Literal["invoke", "set
     """Operate a native control discovered by ava_native_ui. Click coordinates are local pixels within
     that control (default center). close applies to the window root."""
     from ava_mcp_windows import operate
-    return operate(*native_target(), window, control, action, value, x, y)
+    return operate(native_target(), window, control, action, value, x, y)
 
 
 @windows_tool
@@ -312,14 +313,14 @@ def ava_native_input(window: int, control: str, kind: Literal["up", "down", "mov
     """Send window-local mouse/drag/wheel, virtual-key or Unicode text messages to a native control.
     Coordinates are pixels within the inspected control. ctrl and shift modify mouse events."""
     from ava_mcp_windows import send_input
-    return send_input(*native_target(), window, control, kind, x, y, button, wheel, virtual_key, text, ctrl, shift)
+    return send_input(native_target(), window, control, kind, x, y, button, wheel, virtual_key, text, ctrl, shift)
 
 
 @windows_tool
 def ava_native_image(window: int) -> Image:
     """Capture a selected native app window into a PNG (for native extension layouts)."""
     from ava_mcp_windows import picture
-    return Image(data=picture(*native_target(), window), format="png")
+    return Image(data=picture(native_target(), window), format="png")
 
 
 if __name__ == "__main__":

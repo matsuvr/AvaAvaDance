@@ -230,7 +230,10 @@ namespace AvaAvaDance
         void RefreshRigPreview()
         {
             foreach (var b in actor.bones) b.Track.Preview(b.Track.Current);
-            SolveIK();ApplyLinks(); RedrawOverlay();
+            SolveIK();
+            ApplyLinks();
+            ApplyVrmNodeConstraints(actor);
+            RedrawOverlay();
         }
 
         void EvaluateAnimation(float time, bool running)
@@ -238,7 +241,9 @@ namespace AvaAvaDance
             evaluationTime=time;
             SyncVideo(time);
             ForEachActor(calculationOrder,()=>EvaluateActor(time,running));
-            ApplyLinks();foreach(var track in sceneTracks)track.Seek(time);
+            ApplyLinks();
+            foreach (var owner in calculationOrder) ApplyVrmNodeConstraints(owner);
+            foreach(var track in sceneTracks)track.Seek(time);
             EmitEvaluation(EvaluationStage.AfterSceneAndAccessories,time);
             visibilityToggle.SetValueWithoutNotify(actor.avatar!=null && actor.avatar.activeSelf);
         }

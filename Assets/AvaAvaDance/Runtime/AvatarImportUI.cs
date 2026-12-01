@@ -18,7 +18,7 @@ namespace AvaAvaDance
         private GameObject previewRig;
         private Camera previewCamera;
         private RenderTexture previewTexture;
-        private Image previewImage;
+        private Image diagnosticPreview;
         private VisualElement importDialog;
         private Button loadButton, removeButton;
 
@@ -35,11 +35,14 @@ namespace AvaAvaDance
             removeButton.tooltip = "読み込んだ表示モデルを削除";
             removeButton.clicked += RemoveCurrentAvatar;
             removeButton.SetEnabled(false);
-            previewImage = new Image { pickingMode = PickingMode.Ignore, scaleMode = ScaleMode.StretchToFill };
-            previewImage.style.position = Position.Absolute;
-            previewImage.style.left = 0; previewImage.style.top = 0;
-            previewImage.style.right = 0; previewImage.style.bottom = 0;
-            target.Insert(0, previewImage);
+            if (Application.isBatchMode)
+            {
+                diagnosticPreview = new Image { pickingMode = PickingMode.Ignore, scaleMode = ScaleMode.StretchToFill };
+                diagnosticPreview.style.position = Position.Absolute;
+                diagnosticPreview.style.left = 0; diagnosticPreview.style.top = 0;
+                diagnosticPreview.style.right = 0; diagnosticPreview.style.bottom = 0;
+                target.Insert(0, diagnosticPreview);
+            }
             // Coalesce layout passes before replacing the camera's render target.
             var resize = target.schedule.Execute(ResizePreview);
             resize.Pause();
@@ -51,7 +54,7 @@ namespace AvaAvaDance
 
         private async void ImportPickedPackage(string droppedFile)
         {
-            if (importing || shaderInstalling || exporting || physicsBaking || modal != null || importDialog != null) return;
+            if (importing) return;
             try
             {
                 string path = droppedFile ?? PackageFileDialog.Open("モデルを選択", string.Join(";",new[]{"unitypackage","vrm","avaeffect"}.Concat(modelEffectFormats.Values.SelectMany(f=>f.Extensions))));
@@ -218,7 +221,11 @@ namespace AvaAvaDance
                     new Vector3(rigRoot.scaleX,rigRoot.scaleY,rigRoot.scaleZ));
                 actor.rigToScene=candidate.transform.localToWorldMatrix*authoredRoot.inverse;
                 actor.vrm = vrm;
-                if (vrm != null) BindSpringBoneLimits(actor);
+                if (vrm != null)
+                {
+                    BindVrmNodeConstraints(actor);
+                    BindSpringBoneLimits(actor);
+                }
                 actor.missingShaders = missing;
                 actor.missingAssets = missingAssets;
                 actor.humanBones = human;
@@ -243,7 +250,7 @@ namespace AvaAvaDance
                     actor.gaze.SetParent(human[HumanBodyBones.Head], false);
                     joints = joints.Append(actor.gaze);
                 }
-                BindBones(joints); BindLogicalRig(); BindMorphs();
+                BindBones(joints, actor.vrmNodeConstraints?.Joints); BindLogicalRig(); BindMorphs();
                 if(descriptor!=null)foreach(var m in descriptor.morphs){
                     if(markerModel!=null && actor.modelTracks.OfType<MotionTrack<float>>().Any(t=>MorphName(t)==m.name))continue;
                     var marker=m.name=="モデル消去"?candidate.transform.Find("ベース/センター/Marker"):null;
@@ -263,6 +270,7 @@ namespace AvaAvaDance
                 if(descriptor!=null){status.text=model.Path+" / 制御ボーン "+descriptor.bones.Length+" / モーフ "+descriptor.morphs.Length;return;}
                 if (vrm != null)
                 {
+                    ApplyVrmNodeConstraints(actor);
                     status.text = model.Path + " / " + human.Count + " ヒューマノイドボーン";
                     return;
                 }
@@ -315,7 +323,8 @@ namespace AvaAvaDance
             if (previewTexture != null && previewTexture.width==w && previewTexture.height==h && previewTexture.antiAliasing==desc.msaaSamples) return;
             if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
             previewTexture = new RenderTexture(desc); previewTexture.Create();
-            previewCamera.targetTexture=previewTexture; previewImage.image=previewTexture;
+            previewCamera.targetTexture = previewTexture;
+            if (diagnosticPreview != null) diagnosticPreview.image = previewTexture;
         }
         void RemoveCurrentAvatar()
         {

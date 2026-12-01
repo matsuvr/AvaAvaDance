@@ -68,7 +68,7 @@ namespace AvaAvaDance.Editor
                 { UseShellExecute = false, CreateNoWindow = true };
             using var packaging = System.Diagnostics.Process.Start(start);
             packaging.WaitForExit();
-            if (packaging.ExitCode != 0) throw new Exception("WinUI 3 package build failed: " + packaging.ExitCode);
+            if (packaging.ExitCode != 0) throw new Exception("WPF package build failed: " + packaging.ExitCode);
         }
 
         static void BuildWindows(string outputDirectory, bool development)
@@ -123,7 +123,6 @@ namespace AvaAvaDance.Editor
             foreach (var source in Directory.GetFiles("ThirdPartyNotices", "*.txt"))
                 File.Copy(source, Path.Combine(notices, Path.GetFileName(source)), true);
             OfficialShaderBuild.CopyTo(outputDirectory);
-            Import.LilToonCompiler.CopySources(Path.GetFullPath("."), Path.Combine(outputDirectory, Import.LilToonCompiler.SourceFolder));
             BuildExtensions(outputDirectory,development);
             var mcpDirectory = Directory.CreateDirectory(Path.Combine(outputDirectory, "Mcp"));
             foreach (var script in new[] { "ava_mcp.py", "ava_mcp_windows.py" })

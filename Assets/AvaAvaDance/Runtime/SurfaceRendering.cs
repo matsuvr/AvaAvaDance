@@ -221,14 +221,14 @@ namespace AvaAvaDance
 
         void UpdateSurfacePointer()
         {
-            if(previewImage?.panel==null)return;
-            var bounds=previewImage.worldBound;
+            if(viewport?.panel==null)return;
+            var bounds=viewport.LocalToWorld(viewport.contentRect);
             if(bounds.width<=0 || bounds.height<=0)return;
-            var pos=NativeDesktopActive ? desktopPointer : RuntimePanelUtils.ScreenToPanel(previewImage.panel,new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y));
+            var pos=desktopPointer;
             surfacePointer=new Vector2(2*(pos.x-bounds.xMin)/bounds.width-1,1-2*(pos.y-bounds.yMin)/bounds.height);
             for(int i=0;i<3;i++){
                 int button=i==1?2:i==2?1:0;
-                if(NativeDesktopActive ? (desktopButtons & (1 << button)) != 0 : Input.GetMouseButton(button)){
+                if((desktopButtons & (1 << button)) != 0){
                     if(surfaceButtons[i].z==0 && bounds.Contains(pos))surfaceButtons[i]=new Vector4(surfacePointer.x,surfacePointer.y,1,renderSeconds);
                 }else surfaceButtons[i].z=0;
             }
