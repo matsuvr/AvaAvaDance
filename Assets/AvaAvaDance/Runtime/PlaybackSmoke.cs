@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -65,8 +65,8 @@ namespace AvaAvaDance
 
                 Check(!ribbonById["transport.playFromBeginning"].HasDefault &&
                     !ribbonById["transport.playBetweenBookmarks"].HasDefault, "new actions have no invented default key");
-                using (var key = KeyDownEvent.GetPooled(new Event { type = EventType.KeyDown, keyCode = KeyCode.F11 }))
                 {
+                    var key = new KeyDownEvent { keyCode = KeyCode.F11 };
                     key.target = timeline;
                     keyOverrides[shortcut] = "transport.playFromBeginning";
                     SetFrame(30); Check(RouteNamedKey(key) && playing && frame == 0, "custom key starts from beginning");

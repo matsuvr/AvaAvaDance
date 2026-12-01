@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using AvaAvaDance.Import;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -12,7 +12,7 @@ namespace AvaAvaDance
         {
             StopPlayback();
             try {
-                string path=PackageFileDialog.Save("画像ファイルに出力", WindowsRuntime ? DirectXImage.Extensions : "png;jpg;jpeg");
+                string path=PackageFileDialog.Save("画像ファイルに出力", DirectXImage.Extensions);
                 if(!string.IsNullOrEmpty(path)) {
                     var working=CopyOutputSettings(movie);working.width=movie.ImageWidth;working.height=movie.ImageHeight;
                     ShowImageSettings(path,working);

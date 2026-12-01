@@ -1,15 +1,15 @@
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        VisualElement audioSettings, dopeSheetPane;
+        WorkspaceNode audioSettings, dopeSheetPane;
         Button timeTab, waveTab, graphTab, curveTab;
         bool audioDockTab, graphDockTab;
 
-        void BuildRibbonTimelineTabs(VisualElement header, VisualElement dopeSheet, VisualElement editorTools)
+        void BuildRibbonTimelineTabs(WorkspaceNode header, WorkspaceNode dopeSheet, WorkspaceNode editorTools)
         {
             dopeSheetPane = dopeSheet;
             audioSettings = Box(keyframeEditor, "audio-controls", "row", "audio-controls");

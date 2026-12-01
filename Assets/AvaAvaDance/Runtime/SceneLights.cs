@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -24,7 +24,7 @@ namespace AvaAvaDance
         Button addLightButton, removeLightButton;
         MotionTrack<LightPose> EditingLight => editingLight != null && sceneTracks.Contains(editingLight) ? editingLight : lightTrack;
 
-        void BuildLightSelector(VisualElement parent)
+        void BuildLightSelector(WorkspaceNode parent)
         {
             lightSelector = new DropdownField { name = "scene-light-selector", tooltip = "編集する方向光（影は主照明）" };
             parent.Add(lightSelector);

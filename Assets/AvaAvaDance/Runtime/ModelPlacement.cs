@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -35,7 +35,7 @@ namespace AvaAvaDance
         static bool ValidModelScale(float scale) => scale >= .01f && scale <= 100f;
 
         FloatField modelScaleField;
-        void BuildModelScale(VisualElement parent)
+        void BuildModelScale(WorkspaceNode parent)
         {
             modelScaleField = new FloatField("Scale") { name = "model-scale", isDelayed = true,
                 tooltip = "モデル全体の均等スケール（0.01 ～ 100）" };

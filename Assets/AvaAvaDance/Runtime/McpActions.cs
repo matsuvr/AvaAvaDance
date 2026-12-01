@@ -10,7 +10,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -177,15 +177,15 @@ namespace AvaAvaDance
             int size = (int)args["size"];
             if (size < 64 || size > 1600) throw new ArgumentOutOfRangeException("size");
             string surface = (string)args["surface"];
+            if (surface == "camera") return McpImage(previewTexture, size);
+            int windowId = 0;
             if (surface != "workspace")
             {
-                var target = surface switch {
-                    "camera" => previewTexture, "operations" => operations?.Surface,
-                    "timeline" => floatingTime?.Surface, "audio" => floatingWave?.Surface, _ => null
-                };
-                return McpImage(target, size);
+                var panel = DesktopPanels().FirstOrDefault(entry => entry.name == surface).panel;
+                if (panel?.IsOpen != true) throw new InvalidOperationException("Window is unavailable.");
+                windowId = McpId(panel.Root);
             }
-            return new JValue(CaptureNativeWorkspace(size));
+            return new JValue(Convert.ToBase64String(await CaptureNativeWorkspace(size, windowId)));
         }
 
         async Task<JToken> McpCall(JObject request)

@@ -6,7 +6,7 @@ namespace AvaAvaDance
 {
     internal abstract partial class MotionTrack
     {
-        public readonly string Name;
+        public string Name { get; internal set; }
         internal long Revision;
         protected MotionTrack(string name) { Name = name; }
         public abstract IList<int> Frames { get; }

@@ -4,21 +4,21 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
         sealed class ControlId { internal int Value; }
-        readonly ConditionalWeakTable<VisualElement, ControlId> mcpIds = new();
+        readonly ConditionalWeakTable<WorkspaceNode, ControlId> mcpIds = new();
         int nextMcpId;
-        int McpId(VisualElement e) => mcpIds.GetValue(e, _ => new ControlId { Value = ++nextMcpId }).Value;
+        int McpId(WorkspaceNode e) => mcpIds.GetValue(e, _ => new ControlId { Value = ++nextMcpId }).Value;
 
-        IEnumerable<(string window, VisualElement root)> McpRoots()
+        IEnumerable<(string window, WorkspaceNode root)> McpRoots()
         {
             // Modal and popup layers receive input before the workspace.
-            var overlay = importDialog ?? modal ?? menuLayer;
+            var overlay = (WorkspaceNode)MenuRoot.Q<BindingMenu>() ?? importDialog ?? modal ?? menuLayer;
             yield return ("main", overlay ?? MenuRoot);
             if (overlay != null) yield break;
             if (operations?.Root?.panel != null) yield return ("operations", operations.Root);
@@ -26,21 +26,22 @@ namespace AvaAvaDance
             if (floatingWave?.Root?.panel != null) yield return ("audio", floatingWave.Root);
         }
 
-        static IEnumerable<VisualElement> McpElements(VisualElement root)
+        static IEnumerable<WorkspaceNode> McpElements(WorkspaceNode root)
         {
-            if (root.resolvedStyle.display == DisplayStyle.None) yield break;
-            if (root.resolvedStyle.visibility == Visibility.Visible) yield return root;
-            for (int i = 0; i < root.hierarchy.childCount; i++)
-                foreach (var child in McpElements(root.hierarchy[i])) yield return child;
+            if (root.Hidden) yield break;
+            yield return root;
+            if (root is Foldout { value: false }) yield break;
+            foreach (var element in root.Children())
+                foreach (var child in McpElements(element)) yield return child;
         }
 
-        static string ControlText(VisualElement e) => e switch {
+        static string ControlText(WorkspaceNode e) => e switch {
             Button b => string.IsNullOrEmpty(b.text) ? b.Q<Label>()?.text : b.text,
             TextElement t => t.text, BaseField<bool> f => f.label, BaseField<int> f => f.label,
             BaseField<float> f => f.label, BaseField<string> f => f.label, _ => null
         };
 
-        static object ControlValue(VisualElement e) => e switch {
+        static object ControlValue(WorkspaceNode e) => e switch {
             BaseField<bool> f => f.value, BaseField<float> f => f.value, BaseField<int> f => f.value,
             BaseField<string> f => f.value, _ => null
         };
@@ -51,7 +52,7 @@ namespace AvaAvaDance
             bool allElements = (bool?)args["all_elements"] == true;
             var rows = from window in McpRoots()
                        from e in McpElements(window.root)
-                       let type = e.GetType().Name
+                       let type = e.AutomationType
                        let label = ControlText(e)
                        where allElements || e == window.root || !string.IsNullOrEmpty(e.name) || !string.IsNullOrEmpty(label) ||
                              e is Button || ControlValue(e) != null || !string.IsNullOrEmpty(e.tooltip)
@@ -65,7 +66,7 @@ namespace AvaAvaDance
             return Page(rows, args);
         }
 
-        VisualElement McpElement(int id)
+        WorkspaceNode McpElement(int id)
         {
             var e = McpRoots().SelectMany(w => McpElements(w.root))
                 .FirstOrDefault(element => mcpIds.TryGetValue(element, out var found) && found.Value == id);
@@ -74,9 +75,9 @@ namespace AvaAvaDance
             return e;
         }
 
-        static void McpSend(VisualElement target, EventBase evt)
+        static void McpSend(WorkspaceNode target, EventBase evt)
         {
-            using (evt) { evt.target = target; target.SendEvent(evt); }
+            target.SendEvent(evt);
         }
 
         void McpControl(JObject args)
@@ -84,7 +85,7 @@ namespace AvaAvaDance
             ApplyControl(McpElement((int)args["id"]), args);
         }
 
-        static void ApplyControl(VisualElement e, JObject args)
+        static void ApplyControl(WorkspaceNode e, JObject args)
         {
             switch ((string)args["action"])
             {
@@ -94,7 +95,7 @@ namespace AvaAvaDance
                         if (parent is ScrollView scroll && scroll.contentContainer.Contains(e)) scroll.ScrollTo(e);
                     return;
                 case "activate":
-                    if (e is Button) McpSend(e, NavigationSubmitEvent.GetPooled());
+                    if (e is Button) McpSend(e, new NavigationSubmitEvent());
                     else if (e is Toggle toggle) toggle.value = !toggle.value;
                     else if (e is RadioButton radio) radio.value = true;
                     else throw new ArgumentException("Use set for a field or ava_input for a custom control.");
@@ -104,6 +105,10 @@ namespace AvaAvaDance
                     switch (e)
                     {
                         case DropdownField d when value.Type == JTokenType.String && d.choices.Contains((string)value): d.value = (string)value; return;
+                        case MinMaxSlider range when value is JArray pair && pair.Count == 2 &&
+                            float.IsFinite((float)pair[0]) && float.IsFinite((float)pair[1]) &&
+                            (float)pair[0] <= (float)pair[1]:
+                            range.value = new Vector2((float)pair[0], (float)pair[1]); return;
                         case RadioButtonGroup r when value.Type == JTokenType.Integer && (int)value >= 0 && (int)value < r.choices.Count(): r.value = (int)value; return;
                         case BaseField<bool> f when value.Type == JTokenType.Boolean: f.value = (bool)value; return;
                         case BaseField<int> f when !(e is RadioButtonGroup) && value.Type == JTokenType.Integer: f.value = (int)value; return;
@@ -128,26 +133,28 @@ namespace AvaAvaDance
             McpInput(element, args);
         }
 
-        void McpInput(VisualElement element, JObject args, VisualElement activeRoot = null)
+        void McpInput(WorkspaceNode element, JObject args, WorkspaceNode activeRoot = null)
         {
-            var mods = ((bool?)args["shift"] == true ? EventModifiers.Shift : 0) |
-                       ((bool?)args["ctrl"] == true ? EventModifiers.Control : 0) |
-                       ((bool?)args["alt"] == true ? EventModifiers.Alt : 0);
+            var mods = ((bool?)args["shift"] == true ? InputModifiers.Shift : 0) |
+                       ((bool?)args["ctrl"] == true ? InputModifiers.Control : 0) |
+                       ((bool?)args["alt"] == true ? InputModifiers.Alt : 0);
             string kind = (string)args["kind"];
             if (kind == "keyDown" || kind == "keyUp")
             {
                 if (!Enum.TryParse((string)args["key"], true, out KeyCode key) || !Enum.IsDefined(typeof(KeyCode), key))
                     throw new ArgumentException("Expected a Unity KeyCode name.");
-                var evt = new Event { modifiers = mods, keyCode = key, type = kind == "keyDown" ? EventType.KeyDown : EventType.KeyUp };
                 var popup = kind == "keyDown" && key == KeyCode.Escape
-                    ? element.panel.visualTree.Q(className: GenericDropdownMenu.ussClassName) : null;
-                if (popup != null) McpSend(popup.Q<ScrollView>()?.contentContainer ?? popup, NavigationCancelEvent.GetPooled());
-                else if (kind == "keyDown") McpSend(element, KeyDownEvent.GetPooled(evt));
-                else McpSend(element, KeyUpEvent.GetPooled(evt));
+                    ? element.panel.visualTree.Q(className: CommandMenuBuilder.PopupClass) : null;
+                if (popup != null) McpSend(popup.Q<ScrollView>()?.contentContainer ?? popup, new NavigationCancelEvent());
+                else if (kind == "keyDown") McpSend(element, new KeyDownEvent { modifiers = mods, keyCode = key });
+                else McpSend(element, new KeyUpEvent { modifiers = mods, keyCode = key });
                 return;
             }
             var point = element.LocalToWorld(new Vector2((float)args["x"], (float)args["y"]));
-            var target = element.panel.GetCapturingElement(PointerId.mousePointerId) as VisualElement ?? element.panel.Pick(point);
+            // WPF has already hit-tested its clipped and potentially scrolled visual
+            // tree. MCP coordinate input still needs to resolve a descendant.
+            var target = element.panel.GetCapturingElement(PointerId.mousePointerId) as WorkspaceNode ??
+                (activeRoot != null ? element : element.panel.Pick(point));
             var root = activeRoot ?? McpRoots().First(w => w.root == element || w.root.Contains(element)).root;
             if (target == null || !(target == root || root.Contains(target)) || !target.enabledInHierarchy)
             {
@@ -156,17 +163,17 @@ namespace AvaAvaDance
                 if (activeRoot != null) return;
                 throw new InvalidOperationException("Point is outside the active UI.");
             }
-            var ev = new Event { mousePosition = point, modifiers = mods, button = (int)args["button"],
-                clickCount = (int)args["clicks"], delta = new Vector2((float)args["dx"], (float)args["dy"]) };
-            switch (kind)
-            {
-                case "down": ev.type = EventType.MouseDown; McpSend(target, PointerDownEvent.GetPooled(ev)); break;
-                case "up": ev.type = EventType.MouseUp; McpSend(target, PointerUpEvent.GetPooled(ev)); break;
-                case "move": ev.type = EventType.MouseMove; McpSend(target, PointerMoveEvent.GetPooled(ev)); break;
-                case "drag": ev.type = EventType.MouseDrag; McpSend(target, PointerMoveEvent.GetPooled(ev)); break;
-                case "wheel": ev.type = EventType.ScrollWheel; McpSend(target, WheelEvent.GetPooled(ev)); break;
-                default: throw new ArgumentException("Unknown pointer action.");
-            }
+            PointerInput input = kind switch {
+                "down" => new PointerDownEvent(), "up" => new PointerUpEvent(),
+                "move" or "drag" => new PointerMoveEvent(), "wheel" => new WheelEvent(),
+                _ => throw new ArgumentException("Unknown pointer action.")
+            };
+            input.position = point;
+            input.modifiers = mods;
+            input.button = (int)args["button"];
+            input.clickCount = (int)args["clicks"];
+            input.delta = new Vector2((float)args["dx"], (float)args["dy"]);
+            McpSend(target, input);
         }
     }
 }

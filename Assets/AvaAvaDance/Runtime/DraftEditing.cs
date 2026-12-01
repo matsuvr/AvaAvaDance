@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -12,7 +12,7 @@ namespace AvaAvaDance
         int gestureFrame;
         long gestureDocument;
         bool gestureAutoKey, autoKey;
-        VisualElement draftSlider;
+        WorkspaceNode draftSlider;
         MotionTrack draftSliderTrack;
         int draftSliderPointer;
         readonly Dictionary<MotionTrack, (long revision, string layer, string clip)> gestureContexts = new();
@@ -107,7 +107,7 @@ namespace AvaAvaDance
             undo.Push(changes); redo.Clear(); RefreshKeyButtons();
         }
 
-        void BindDraftSlider(VisualElement control, Func<MotionTrack> getTrack, Func<bool> allowAutoKey = null)
+        void BindDraftSlider(WorkspaceNode control, Func<MotionTrack> getTrack, Func<bool> allowAutoKey = null)
         {
             void Begin(int pointerId)
             {
@@ -142,7 +142,7 @@ namespace AvaAvaDance
             FinishDraftGesture();
         }
 
-        void EditDraftSlider(VisualElement control, MotionTrack track, object value, bool allowAutoKey = true)
+        void EditDraftSlider(WorkspaceNode control, MotionTrack track, object value, bool allowAutoKey = true)
         {
             if (draftSlider != control)
             {

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -38,8 +39,8 @@ namespace AvaAvaDance
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void PublishDesktop([In] byte[] bytes, int length);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void PresentDesktop([In] byte[] rgba, int width, int height,
             long document, long layout);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int CaptureDesktop(IntPtr destination, int capacity, int maxDimension);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void PrepareDesktopQuit();
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int CaptureDesktop(long request, int maxDimension, int windowId, long document, long layout,
+            IntPtr destination, int capacity);
 
         internal static bool NativeDesktopActive => DesktopCallbacks.Hosted;
         DesktopDelivery desktopDelivery;
@@ -57,34 +58,48 @@ namespace AvaAvaDance
         bool readbackFailed;
         string publishedSnapshot;
         long publishedDocument = -1;
-        bool waitingForMacEdits, macEditsReady;
 
-        bool DeferMacQuitUntilEditsArrive()
-        {
-            if (desktopDelivery == null || Application.platform != RuntimePlatform.OSXPlayer) return false;
-            if (macEditsReady) { macEditsReady = false; return false; }
-            if (!waitingForMacEdits)
-            {
-                waitingForMacEdits = true;
-                DesktopCallbacks.Bind<PrepareDesktopQuit>("AVA_DESKTOP_PREPARE_QUIT")();
-            }
-            return true;
-        }
+        long nextCapture;
 
-        static string CaptureNativeWorkspace(int maxDimension)
+        async Task<byte[]> CaptureNativeWorkspace(int maxDimension, int windowId)
         {
-            // PNG encoders may add overhead for incompressible RGBA. The MCP
-            // endpoint bounds maxDimension before allocating this buffer.
-            var bytes = new byte[checked(maxDimension * maxDimension * 4 + 65536)];
-            var pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+            long request = ++nextCapture, document = documentGeneration, layout = desktopDelivery.Layout;
+            var capture = DesktopCallbacks.Bind<CaptureDesktop>("AVA_DESKTOP_CAPTURE");
+            if (capture(request, maxDimension, windowId, document, layout, IntPtr.Zero, 0) < 0)
+                throw new InvalidOperationException("Desktop capture could not start.");
             try
             {
-                var capture = DesktopCallbacks.Bind<CaptureDesktop>("AVA_DESKTOP_CAPTURE");
-                int count = capture(pin.AddrOfPinnedObject(), bytes.Length, maxDimension);
-                if (count < 1 || count > bytes.Length) throw new InvalidOperationException("Desktop workspace capture failed.");
-                return Convert.ToBase64String(bytes, 0, count);
+                // Drawing a separate WPF window can require messages on the Unity STA.
+                // Release that thread between polls, including during a camera readback.
+                double deadline = Time.realtimeSinceStartupAsDouble + 15;
+                while (true)
+                {
+                    await Task.Yield();
+                    if (desktopDelivery == null || !desktopDelivery.AcceptFrame(layout, document, documentGeneration) ||
+                        (windowId != 0 && !System.Linq.Enumerable.Any(DesktopPanels(), entry =>
+                            entry.panel?.IsOpen == true && DesktopDelivery.AcceptWindow(windowId, McpId(entry.panel.Root)))))
+                        throw new InvalidOperationException("The requested desktop view changed.");
+                    int count = capture(request, 0, windowId, document, layout, IntPtr.Zero, 0);
+                    if (count < 0) throw new InvalidOperationException("The WPF window could not be captured.");
+                    if (count == 0)
+                    {
+                        if (Time.realtimeSinceStartupAsDouble >= deadline) throw new TimeoutException("WPF capture timed out.");
+                        continue;
+                    }
+                    if (count > checked(maxDimension * maxDimension * 4 + 65536))
+                        throw new InvalidOperationException("Invalid WPF image length.");
+                    var bytes = new byte[count];
+                    var pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+                    try
+                    {
+                        if (capture(request, 0, windowId, document, layout, pin.AddrOfPinnedObject(), count) != count)
+                            throw new InvalidOperationException("WPF image copy failed.");
+                        return bytes;
+                    }
+                    finally { pin.Free(); }
+                }
             }
-            finally { pin.Free(); }
+            finally { capture(request, -1, windowId, document, layout, IntPtr.Zero, 0); }
         }
 
         static bool TryParseInitialDesktopSize(out float width, out float height, out float scale)
@@ -167,20 +182,15 @@ namespace AvaAvaDance
                         desktopHeight = h;
                         desktopScale = scale;
                         desktopDelivery.Resize();
+                        mainPanel.Resize(Mathf.RoundToInt(w), Mathf.RoundToInt(h));
                         ResizePreview();
                     }
                     return;
+                case "geometry":
+                    ApplyDesktopGeometry(message);
+                    return;
                 case "close":
                     if (modal == null && importDialog == null) Application.Quit();
-                    return;
-                case "quitAfterEdits":
-                    if (!waitingForMacEdits) return;
-                    waitingForMacEdits = false;
-                    if (modal == null && importDialog == null)
-                    {
-                        macEditsReady = true;
-                        Application.Quit();
-                    }
                     return;
             }
             if (desktopDelivery.AcceptInput((long?)message["document"], documentGeneration))
@@ -208,6 +218,8 @@ namespace AvaAvaDance
                     if (input || publishedDocument != documentGeneration || Time.realtimeSinceStartupAsDouble >= nextSnapshot)
                     {
                         var snapshot = NativeDesktopSnapshot(desktopWidth, desktopHeight);
+                        if (smokeWorkspaceSize is Vector2 smokeSize)
+                            snapshot["smokeWorkspaceSize"] = new JArray(smokeSize.x, smokeSize.y);
                         snapshot["document"] = documentGeneration;
                         snapshot["layout"] = desktopDelivery.Layout;
                         string json = snapshot.ToString(Formatting.None);
@@ -258,7 +270,7 @@ namespace AvaAvaDance
             {
                 bool async = !readbackFailed && SystemInfo.supportsAsyncGPUReadback;
                 // Unity's RGBA readback and ReadPixels start at the texture's
-                // bottom row. Both native image APIs consume top-down scanlines.
+                // bottom row. WPF consumes top-down scanlines.
                 Graphics.Blit(previewTexture, resolved, new Vector2(1, -1), new Vector2(0, 1));
                 if (async)
                 {

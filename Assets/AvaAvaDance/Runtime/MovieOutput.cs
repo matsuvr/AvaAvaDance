@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -83,7 +83,7 @@ namespace AvaAvaDance
                 foreach (var field in body.Query(className:"invalid-output-field").ToList())
                     field.RemoveFromClassList("invalid-output-field");
                 if(!MovieRange(working,out _,out _)) {
-                    VisualElement invalid;
+                    WorkspaceNode invalid;
                     if (!OutputPreset.ValidMovieSize(working.width,working.height)) {
                         bool widthOk=OutputPreset.ValidMovieSize(working.width,16);
                         invalid=body.Q(widthOk?"output-height":"output-width");

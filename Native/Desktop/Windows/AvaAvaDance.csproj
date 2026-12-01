@@ -13,8 +13,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\..\Icons\AvaAvaDance.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="WorkspaceTheme.css" LogicalName="WorkspaceTheme.css" />
+    <None Include="../../../ThirdPartyNotices/Unity-Trademarks.txt" Link="ThirdPartyNotices/Unity-Trademarks.txt"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Resource Include="..\..\..\Icons\AvaAvaDance.ico" Link="AvaAvaDance.ico" />
+    <Resource Include="..\..\..\Icons\png\icon-256.png" Link="StartupIcon.png" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/DesktopDelivery.cs" Link="DesktopDelivery.cs" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/WindowPlacement.cs" Link="WindowPlacement.cs" />
   </ItemGroup>

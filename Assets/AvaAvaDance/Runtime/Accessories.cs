@@ -6,7 +6,7 @@ using System.Globalization;
 using System.Linq;
 using AvaAvaDance.Import;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 using Object=UnityEngine.Object;
 
 namespace AvaAvaDance
@@ -91,7 +91,7 @@ namespace AvaAvaDance
         Vector3 propFloor => new Vector3(0,-1,0);
         Matrix4x4 EffectWorld=>Matrix4x4.TRS(propFloor,Quaternion.Euler(0,180,0),Vector3.one*SceneUnit).inverse;
 
-        void BuildAccessories(VisualElement bottom)
+        void BuildAccessories(WorkspaceNode bottom)
         {
             accessory=Panel(bottom,"accessory","アクセサリ操作");
             propList=Choice(accessory,new[]{"アクセサリ未読込"});
@@ -234,6 +234,8 @@ namespace AvaAvaDance
         {
             sourceRevision++;
             if(string.IsNullOrEmpty(data.id))data.id=Guid.NewGuid().ToString("N");
+            // Older projects derive the effect filename from the original display name.
+            data.sourceName ??= data.EffectFile;
             var mesh=DirectXMesh.Load(data.mesh,out var surfaces,out var maps);
             var colors=surfaces.Select(s=>s.diffuse).ToArray();
             var obj=new GameObject(data.name);obj.layer=30;obj.transform.SetParent(previewRig.transform,false);

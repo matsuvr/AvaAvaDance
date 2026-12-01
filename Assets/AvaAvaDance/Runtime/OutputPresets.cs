@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -31,7 +31,7 @@ namespace AvaAvaDance
 
         // The form owns its working settings. Cancelling it never changes the
         // project, and opening the preset editor preserves all in-progress fields.
-        void AddOutputPresetFields(VisualElement body, MovieSettings working, Action reopen, bool image=false)
+        void AddOutputPresetFields(WorkspaceNode body, MovieSettings working, Action reopen, bool image=false)
         {
             var presets=ReadOutputPresets();
             var choices=new List<string>{"カスタム"};
@@ -72,7 +72,7 @@ namespace AvaAvaDance
                 var dimensions=Box(item,"preset-dimensions","row");
                 IntegerField Dimension(string label,int number) {
                     var field=new IntegerField(label){value=number};field.style.flexGrow=1;field.style.width=100;
-                    field.labelElement.style.minWidth=24;field.labelElement.style.width=24;
+                    field.LabelWidth = 24;
                     dimensions.Add(field);return field;
                 }
                 var width=Dimension("幅",value.width);var height=Dimension("高さ",value.height);var fps=Dimension("fps",value.fps);

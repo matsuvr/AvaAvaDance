@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 using UnityEngine.Video;
 
 namespace AvaAvaDance
@@ -88,7 +88,7 @@ namespace AvaAvaDance
         {
             if (infoLabel == null) return;
             infoLabel.EnableInClassList("hidden", !viewOptions.information);
-            if (viewOptions.information) infoLabel.text = "フレーム " + frame + "　" + (modelMode ? actor.avatar.name : SceneModeName);
+            if (viewOptions.information) infoLabel.text = "フレーム " + frame + "　" + (modelMode ? actor.label : SceneModeName);
         }
         void DisposeView()
         {

@@ -1,9 +1,10 @@
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using Ava.Extensions;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -31,7 +32,7 @@ namespace AvaAvaDance
         Toggle ikOn, ikOff;
         Button ikRegister, bonePhysicsButton;
 
-        void BuildRigControls(VisualElement model)
+        void BuildRigControls(WorkspaceNode model)
         {
             ikList = Choice(model, new[] { "IKなし" });
             ikList.RegisterValueChangedCallback(_ => { if (modelMode && CurrentIK!=null) SelectTrack(CurrentIK.Handle.Track); else SyncRigControls(); });
@@ -316,29 +317,21 @@ namespace AvaAvaDance
             CommitKeys(edits);
         }
 
-        void DrawBodies(DesktopPainter p)
+        void ProjectPhysicsBodies(JArray bodies)
         {
-            if(!showBodies || actor.avatar==null || !actor.avatar.activeSelf)return;
-            bool Point(Vector3 world,out Vector2 screen) {
-                var v=previewCamera.WorldToViewportPoint(world);
-                screen=new Vector2(v.x*overlay.contentRect.width,(1-v.y)*overlay.contentRect.height);
-                return v.z>previewCamera.nearClipPlane;
+            if (!showBodies) return;
+            void AddBody(Vector3 a, Vector3 b, float radius, bool collider)
+            {
+                if (!ProjectPoint(a, out var start) || !ProjectPoint(b, out var end) ||
+                    !ProjectPoint(a + previewCamera.transform.right * radius, out var edge)) return;
+                bodies.Add(new JArray(start.x, start.y, end.x, end.y, Mathf.Max(1, (edge - start).magnitude), collider));
             }
-            void Body(Vector3 a,Vector3 b,float radius,Color color) {
-                if(!Point(a,out var start) || !Point(b,out var end) || !Point(a+previewCamera.transform.right*radius,out var edge))return;
-                float r=Mathf.Max(1,(edge-start).magnitude);
-                Vector2 normal=Vector2.Perpendicular((end-start).normalized)*r;
-                Line(p,start+normal,end+normal,color);Line(p,start-normal,end-normal,color);
-                p.BeginPath();p.Circle(start,r);p.Stroke();
-                p.BeginPath();p.Circle(end,r);p.Stroke();
+            foreach (var collider in actor.dynamicLinks.SelectMany(link => link.Colliders).Distinct())
+            {
+                ColliderGeometry(collider, out var a, out var b, out float radius);
+                AddBody(a, b, radius, true);
             }
-            foreach(var c in actor.dynamicLinks.SelectMany(link=>link.Colliders).Distinct()) {
-                ColliderGeometry(c,out var a,out var b,out float radius);
-                Body(a,b,radius,new Color(.8f,.35f,.1f,.65f));
-            }
-            var color=new Color(.2f,.7f,.3f,.8f);
-            foreach(var link in actor.dynamicLinks)
-                Body(link.Bone.Joint.position,link.TipPosition,link.WorldRadius,color);
+            foreach (var link in actor.dynamicLinks) AddBody(link.Bone.Joint.position, link.TipPosition, link.WorldRadius, false);
         }
 
         void ResetBodies() => ForEachActor(calculationOrder,()=>{InvalidateDynamics();RefreshRigPreview();});

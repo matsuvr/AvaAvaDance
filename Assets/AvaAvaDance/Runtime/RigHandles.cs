@@ -1,8 +1,9 @@
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -41,10 +42,6 @@ namespace AvaAvaDance
             return ProjectPoint(b.Joint.position+HandleAxis(b,index)*WorldPerPixel()*(extendedHandles?65:43),out end) &&
                 (end-start).sqrMagnitude>50;
         }
-        static readonly Color[] RigAxisColors = {
-            new Color32(240, 109, 105, 255), new Color32(136, 209, 121, 255), new Color32(105, 165, 244, 255)
-        };
-
         bool RotationRing(int index, float radians, out Vector2 point)
         {
             var joint = actor.selectedBone;
@@ -81,31 +78,33 @@ namespace AvaAvaDance
             return true;
         }
 
-        void DrawRigHandles(DesktopPainter p)
+        void ProjectRigHandles(JObject rig)
         {
-            for(int i=0;i<3;i++)
+            var axes = new JArray();
+            rig["axes"] = axes;
+            bool rotate = boneTool == BoneTool.Rotate;
+            rig["rotate"] = rotate;
+            rig["extended"] = extendedHandles;
+            for (int axis = 0; axis < 3; axis++)
             {
-                Color color = RigAxisColors[i];
-                if (boneTool == BoneTool.Rotate)
+                var points = new JArray();
+                axes.Add(points);
+                if (rotate)
                 {
-                    if (!RotationRing(i, 0, out var first)) continue;
-                    p.strokeColor = color; p.lineWidth = 2; p.BeginPath(); p.MoveTo(first);
+                    if (!RotationRing(axis, 0, out var first)) continue;
+                    points.Add(first.x); points.Add(first.y);
                     for (int segment = 1; segment <= 48; segment++)
-                        if (RotationRing(i, segment * 2 * Mathf.PI / 48, out var next)) p.LineTo(next);
-                    p.Stroke();
-                    continue;
+                        if (RotationRing(axis, segment * 2 * Mathf.PI / 48, out var next))
+                        { points.Add(next.x); points.Add(next.y); }
                 }
-                if(!AxisSegment(i,out var start,out var end))continue;
-                var dir=(end-start).normalized;var side=new Vector2(dir.y,-dir.x);
-                Line(p,start+dir*7,end,color);Line(p,end,end-dir*6+side*3,color);Line(p,end,end-dir*6-side*3,color);
-                if(extendedHandles){p.strokeColor=color;p.BeginPath();p.Circle(end,5);p.Stroke();}
+                else if (AxisSegment(axis, out var start, out var end))
+                { points.Add(start.x); points.Add(start.y); points.Add(end.x); points.Add(end.y); }
             }
-            if(!showHandles)return;
-            foreach(var b in PosePoints()){
-                if(!ProjectJoint(b.Joint,out var at))continue;
-                p.lineWidth=2;p.strokeColor=new Color32(102, 224, 224, 255);p.BeginPath();
-                p.Circle(at,10);p.Stroke();
-            }
+            var tips = new JArray();
+            rig["tips"] = tips;
+            if (showHandles)
+                foreach (var bone in PosePoints())
+                    if (ProjectJoint(bone.Joint, out var tip)) tips.Add(new JArray(tip.x, tip.y));
         }
         bool BeginRigHandle(Vector2 point)
         {

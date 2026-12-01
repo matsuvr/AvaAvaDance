@@ -1,8 +1,9 @@
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -71,21 +72,21 @@ namespace AvaAvaDance
 
     public sealed partial class DanceApp
     {
-        VisualElement curveGraph;
+        WorkspaceNode curveGraph;
         DropdownField curveChannel;
         Button copyCurveButton, pasteCurveButton, linearButton;
         Toggle autoCurve;
         EaseCurve? copiedCurve;
         EaseCurve draft;
         MotionTrack draggedTrack;
-        VisualElement inlineCurve,ribbonPalette;
+        WorkspaceNode inlineCurve,ribbonPalette;
         Button allCurves;
         bool showInlineCurve,customDefault;
         static readonly List<string> MorphChannels = new List<string> { "ウェイト" };
         static readonly List<string> BoneChannels = new List<string> { "X軸移動", "Y軸移動", "Z軸移動", "回転" };
         static readonly List<string> CameraChannels = new List<string>(BoneChannels) { "距離", "視野角" };
 
-        void BuildInterpolation(VisualElement sidebar, VisualElement graphPane)
+        void BuildInterpolation(WorkspaceNode sidebar, WorkspaceNode graphPane)
         {
             var title = new Label("補間曲線操作"){name="curve-heading"}; title.AddToClassList("header"); sidebar.Add(title);
             var row = Box(sidebar, "interpolation", "interpolation");
@@ -199,10 +200,15 @@ namespace AvaAvaDance
         void WriteCurve(EaseCurve curve,bool all=false)
         {
             if(!CanEditCurve || all && selectedTrack is MotionTrack<float>)return;
-            int axis=curveChannel.index;bool morph=selectedTrack is MotionTrack<float>;
-            CurveSet Edited(CurveSet previous)=>all?SetAxes(previous,curve,4):CurveSet.With(previous,axis,curve);
             var keys=selectedKeys.ToArray();bool multi=ribbonProfile && rangeSelected && keys.Length>0;
             var targets=multi?keys:new[]{(track:selectedTrack,frame:CurveFrame)};
+            WriteCurveToKeys(curve, all, targets, multi);
+        }
+
+        void WriteCurveToKeys(EaseCurve curve, bool all, (MotionTrack track, int frame)[] targets, bool keepSelection = true)
+        {
+            int axis=curveChannel.index;bool morph=selectedTrack is MotionTrack<float>;
+            CurveSet Edited(CurveSet previous)=>all?SetAxes(previous,curve,4):CurveSet.With(previous,axis,curve);
             var edits=new List<KeyChange>();
             foreach(var target in targets){
                 var track=target.track;int local=target.frame;
@@ -215,20 +221,14 @@ namespace AvaAvaDance
                 edits.Add(new KeyChange{Track=track,Layer=track.ActiveLayer,Frame=local,DocumentFrame=frame,After=value});
             }
             CommitKeys(edits);
-            if(multi){rangeSelected=true;selectedKeys.UnionWith(keys);RefreshKeyButtons();SyncCurve();}
+            if(keepSelection){rangeSelected=true;selectedKeys.UnionWith(targets);RefreshKeyButtons();SyncCurve();}
         }
 
-        static void DrawBezier(DesktopPainter p,Rect bounds,EaseCurve curve,bool handles){
-            Vector2 Point(Vector2 v)=>new Vector2(bounds.xMin+v.x*bounds.width,bounds.yMax-v.y*bounds.height);
-            var start=Point(Vector2.zero);var end=Point(Vector2.one);var a=Point(curve.First);var b=Point(curve.Second);
-            if(handles){Line(p,start,a,new Color32(142, 144, 156, 255));Line(p,end,b,new Color32(142, 144, 156, 255));}
-            p.lineWidth=2;p.strokeColor=new Color32(110, 193, 170, 255);
-            p.BeginPath();p.MoveTo(start);p.BezierCurveTo(a,b,end);p.Stroke();
-            if(handles)foreach(var control in new[]{a,b}){p.fillColor=new Color32(237, 174, 110, 255);p.BeginPath();p.Circle(control,4f);p.Fill();}
-        }
+        static JArray CurveSegment(Rect bounds, EaseCurve curve) => new JArray(bounds.x, bounds.y, bounds.width, bounds.height,
+            curve.First.x, curve.First.y, curve.Second.x, curve.Second.y);
 
-        void BindCurveGraph(VisualElement graph,Func<bool> enabled,Func<EaseCurve> read,Action<EaseCurve> write,bool keyEditor,
-            Func<Rect> area=null,Func<Vector2,bool> pick=null,Action<DesktopPainter> drawIntervals=null)
+        void BindCurveGraph(WorkspaceNode graph,Func<bool> enabled,Func<EaseCurve> read,Action<EaseCurve> write,bool keyEditor,
+            Func<Rect> area=null,Func<Vector2,bool> pick=null,Func<JObject> intervals=null)
         {
             bool held=false;int handle=0,local=0,axis=0;string layer=null,clip=null;
             MotionTrack track=null;EaseCurve edit=default;
@@ -260,12 +260,16 @@ namespace AvaAvaDance
             });
             graph.RegisterCallback<PointerCaptureOutEvent>(_=>Release());
             graph.RegisterCallback<DetachFromPanelEvent>(_=>Release());
-            BindDrawing(graph, p => {
-                if(drawIntervals!=null){drawIntervals(p);return;}
-                if(!enabled())return;
-                var c=keyEditor && draggedTrack==selectedTrack && draggedTrack!=null?draft:held?edit:read();
-                DrawBezier(p,Bounds(),c,true);
-            });
+            plotData.Add(graph, intervals ?? (() =>
+            {
+                var curves = new JArray();
+                if (enabled())
+                {
+                    var curve = keyEditor && draggedTrack == selectedTrack && draggedTrack != null ? draft : held ? edit : read();
+                    curves.Add(CurveSegment(Bounds(), curve));
+                }
+                return new JObject { ["type"] = "curves", ["segments"] = curves };
+            }));
         }
     }
 }

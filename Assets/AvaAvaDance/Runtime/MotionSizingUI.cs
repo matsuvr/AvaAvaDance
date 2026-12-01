@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using Ava.Extensions;
 using Ava.MotionSizing;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -16,7 +16,7 @@ namespace AvaAvaDance
     {
         NativeSizingOptions motionSizingOptions = new NativeSizingOptions();
         CancellationTokenSource motionSizingCancellation;
-        VisualElement motionSizingDialog;
+        WorkspaceNode motionSizingDialog;
 
         bool CanSizeMotion() => motionSizingCancellation == null && !importing && !exporting &&
             drawOrder.Any(SizingModel);
@@ -44,18 +44,17 @@ namespace AvaAvaDance
                 }
             });
 
-            var fields = new VisualElement { name = "sizing-options" }; body.Add(fields);
-            T Field<T>(T field) where T : VisualElement
+            var fields = new WorkspaceNode { name = "sizing-options" }; body.Add(fields);
+            T Field<T>(T field) where T : WorkspaceNode
             {
                 fields.Add(field);
-                var label = field.Q<Label>(className: "unity-base-field__label");
-                if (label != null) { label.style.minWidth = 190; label.style.width = 190; }
+                if (field is ILabeledBinding labeled) labeled.LabelWidth = 190;
                 return field;
             }
             void Heading(string title)
             {
                 var label = new Label(title);
-                label.style.unityFontStyleAndWeight = FontStyle.Bold;
+                label.style.FontWeight = "bold";
                 label.style.marginTop = 7; fields.Add(label);
             }
             FloatField Number(string name, string label, float value) =>

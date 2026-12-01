@@ -9,7 +9,7 @@ using AvaAvaDance.Import;
 using UniGLTF;
 using UniVRM10;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -18,13 +18,12 @@ namespace AvaAvaDance
         private GameObject previewRig;
         private Camera previewCamera;
         private RenderTexture previewTexture;
-        private Image diagnosticPreview;
-        private VisualElement importDialog;
+        private WorkspaceNode importDialog;
         private Button loadButton, removeButton;
 
         private bool importing;
 
-        private void SetupAvatarImport(VisualElement model, VisualElement target)
+        private void SetupAvatarImport(WorkspaceNode model, WorkspaceNode target)
         {
             SetupShaders();
             loadButton = model.Query<Button>().ToList().First(b => b.text == "読込");
@@ -35,14 +34,6 @@ namespace AvaAvaDance
             removeButton.tooltip = "読み込んだ表示モデルを削除";
             removeButton.clicked += RemoveCurrentAvatar;
             removeButton.SetEnabled(false);
-            if (Application.isBatchMode)
-            {
-                diagnosticPreview = new Image { pickingMode = PickingMode.Ignore, scaleMode = ScaleMode.StretchToFill };
-                diagnosticPreview.style.position = Position.Absolute;
-                diagnosticPreview.style.left = 0; diagnosticPreview.style.top = 0;
-                diagnosticPreview.style.right = 0; diagnosticPreview.style.bottom = 0;
-                target.Insert(0, diagnosticPreview);
-            }
             // Coalesce layout passes before replacing the camera's render target.
             var resize = target.schedule.Execute(ResizePreview);
             resize.Pause();
@@ -94,7 +85,7 @@ namespace AvaAvaDance
         {
             importDialog?.RemoveFromHierarchy();
             importDialog = new ScrollView(ScrollViewMode.Vertical); importDialog.AddToClassList("import-dialog");
-            var root = GetComponent<UIDocument>().rootVisualElement; root.Add(importDialog);
+            var root = MenuRoot; root.Add(importDialog);
             importDialog.Add(new Label("読み込むアバターを選択"));
             var list = new ScrollView(ScrollViewMode.Vertical);
             list.AddToClassList("fbx-list");
@@ -313,8 +304,14 @@ namespace AvaAvaDance
         {
             if (previewCamera == null || exporting) return;
             var size = viewport.contentRect.size;
-            if (!(size.x > 0 && size.y > 0)) return;
-            float scale = Mathf.Min(NativeDesktopActive ? desktopScale : panel.scale, 2048f / Mathf.Max(size.x, size.y));
+            if (!(size.x > 0 && size.y > 0))
+            {
+                // Batch jobs and commands issued before WPF's first layout still
+                // need a camera target. Keep the last usable target during resize.
+                if (previewTexture != null) return;
+                size = new Vector2(640, 480);
+            }
+            float scale = Mathf.Min(desktopScale, 2048f / Mathf.Max(size.x, size.y));
             int w = Mathf.Max(1, Mathf.RoundToInt(size.x * scale));
             int h = Mathf.Max(1, Mathf.RoundToInt(size.y * scale));
             previewCamera.aspect = size.x / size.y;
@@ -324,7 +321,6 @@ namespace AvaAvaDance
             if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
             previewTexture = new RenderTexture(desc); previewTexture.Create();
             previewCamera.targetTexture = previewTexture;
-            if (diagnosticPreview != null) diagnosticPreview.image = previewTexture;
         }
         void RemoveCurrentAvatar()
         {

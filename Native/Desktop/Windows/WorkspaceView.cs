@@ -6,7 +6,6 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -15,7 +14,7 @@ namespace AvaAvaDance.Desktop;
 
 internal sealed partial class WorkspaceView
 {
-    private sealed class Item(int id, string kind, FrameworkElement element)
+    private sealed partial class Item(int id, string kind, FrameworkElement element)
     {
         internal readonly int Id = id;
         internal readonly string Kind = kind;
@@ -23,32 +22,12 @@ internal sealed partial class WorkspaceView
         internal FrameworkElement Layout = element;
         internal TextBlock? Placeholder;
         internal long Document;
+        internal long? TimeHitMap;
         internal string Previous = "";
-        internal bool Delayed, Integer, Dirty, Composing;
+        internal bool Delayed, Integer, Dirty, Composing, ChannelMenu, ViewportInput;
         internal string ModelValue = "";
         internal string LastText = "";
         internal string[] Choices = [];
-    }
-
-    private sealed class WorkspaceSlider : Slider
-    {
-        internal WorkspaceSlider() => SetResourceReference(StyleProperty, typeof(Slider));
-
-        public override void OnApplyTemplate()
-        {
-            base.OnApplyTemplate();
-            // In the Fluent template the fill shares the thumb's system accent brush.
-            // The workspace assigns the track and fill independently in each snapshot.
-            BindTrackBrush("TrackBackground", nameof(Background));
-            BindTrackBrush("PART_SelectedRange", nameof(Foreground));
-            BindTrackBrush("PART_SelectionRange", nameof(Foreground));
-        }
-
-        private void BindTrackBrush(string part, string property)
-        {
-            if (GetTemplateChild(part) is Border border)
-                border.SetBinding(Border.BackgroundProperty, new Binding(property) { Source = this, Mode = BindingMode.OneWay });
-        }
     }
 
     private sealed class WorkspaceBorder : Border
@@ -63,7 +42,7 @@ internal sealed partial class WorkspaceView
             : NamedGroupPeer(this, nameof(Border));
     }
 
-    private sealed class WorkspaceCanvas : Canvas
+    private sealed partial class WorkspaceCanvas : Canvas
     {
         protected override AutomationPeer? OnCreateAutomationPeer() => NamedGroupPeer(this, nameof(Canvas));
     }
@@ -78,7 +57,7 @@ internal sealed partial class WorkspaceView
     {
         protected override AutomationControlType GetAutomationControlTypeCore() => type;
         protected override string GetClassNameCore() => className;
-        protected override List<AutomationPeer>? GetChildrenCore() => null;
+        protected override List<AutomationPeer>? GetChildrenCore() => type == AutomationControlType.Group ? base.GetChildrenCore() : null;
     }
 
     private readonly Canvas stage;
@@ -89,6 +68,7 @@ internal sealed partial class WorkspaceView
     private readonly Dictionary<string, SolidColorBrush> brushes = new();
     private long document;
     private bool applying;
+    private TextBlock? hoverHint;
     private WriteableBitmap? bitmap;
 
     internal WorkspaceView(Canvas stage, EngineBridge bridge, string window = "main", int windowId = 0)
@@ -98,6 +78,12 @@ internal sealed partial class WorkspaceView
         this.window = window;
         this.windowId = windowId;
         ListenForInput();
+        stage.SizeChanged += (_, _) =>
+        {
+            foreach (var root in stage.Children.OfType<FrameworkElement>())
+                if (root.Tag is Item { Rules: not null }) SizeRoot(root);
+            QueueGeometry();
+        };
     }
 
     private long? dropRevision;
@@ -114,6 +100,8 @@ internal sealed partial class WorkspaceView
         {
             if (document != nextDocument)
             {
+                CancelContext();
+                rightPress = keyboardTarget = null;
                 capture = null;
                 ResetSlider();
                 stage.ReleaseMouseCapture();
@@ -121,29 +109,45 @@ internal sealed partial class WorkspaceView
                 // the visual tree. LostFocus is suppressed for the old document.
                 stage.Focus();
                 stage.Children.Clear();
+                ResetGeometry();
                 items.Clear();
+                hoverHint = null;
                 document = nextDocument;
                 bitmap = null;
             }
             var visible = new HashSet<int>();
             int index = 0;
+            var siblingIndices = new Dictionary<int,int>();
+            if (snapshot.TryGetProperty("layout", out var generation))
+                layoutGeneration = generation.GetInt64();
             foreach (var row in rows.EnumerateArray())
             {
                 int id = row.GetProperty("id").GetInt32();
                 string kind = String(row, "kind");
                 visible.Add(id);
+                bool semantic = row.TryGetProperty("parent", out var parentId);
+                int parent = semantic ? parentId.GetInt32() : 0;
                 if (!items.TryGetValue(id, out var item) || item.Kind != kind)
                 {
                     if (item != null) Remove(item);
                     item = Create(id, kind);
                     item.Document = nextDocument;
                     items[id] = item;
-                    stage.Children.Add(item.Layout);
+                    if (semantic) BuildNativeItem(item, row);
+                    else stage.Children.Add(item.Layout);
                 }
-                Panel.SetZIndex(item.Layout, index++);
+                bool styleChanged = false;
+                if (semantic)
+                {
+                    int ordinal = siblingIndices.GetValueOrDefault(parent);
+                    siblingIndices[parent] = ordinal + 1;
+                    styleChanged = PlaceNativeItem(item, parent, ordinal, row);
+                }
+                else Panel.SetZIndex(item.Layout, index++);
                 string raw = row.GetRawText();
-                if (raw == item.Previous) continue;
+                if (raw == item.Previous && !styleChanged) continue;
                 Update(item, row);
+                if (semantic) UpdateNativeItem(item, row);
                 item.Previous = raw;
             }
             foreach (int id in items.Keys.Where(id => !visible.Contains(id)).ToArray())
@@ -151,35 +155,48 @@ internal sealed partial class WorkspaceView
                 Remove(items[id]);
                 items.Remove(id);
             }
+            ApplyContext(snapshot);
+            ApplyCommandMenu(snapshot);
+            QueueGeometry();
         }
         finally { applying = false; }
     }
 
     private void Remove(Item item)
     {
+        if (contextTarget == item) CancelContext();
+        if (keyboardTarget == item) keyboardTarget = null;
+        if (rightPress == item) { rightPress = null; stage.ReleaseMouseCapture(); }
         if (sliderGesture == item || capture == item)
         {
             ResetSlider();
             capture = null;
             stage.ReleaseMouseCapture();
         }
-        stage.Children.Remove(item.Layout);
+        if (item.Element is WorkspaceBorder hint && ReferenceEquals(hint.Child, hoverHint)) hoverHint = null;
+        (VisualTreeHelper.GetParent(item.Layout) as Panel)?.Children.Remove(item.Layout);
     }
 
     private Item Create(int id, string kind)
     {
         FrameworkElement element = kind switch
         {
+            "scroll" => new ScrollViewer { CanContentScroll = false, Padding = new Thickness(0) },
+            "foldout" => new Expander(),
+            "radioGroup" => new StackPanel(),
+            "range" => new WorkspaceRange(),
             "button" => new Button(),
             "toggle" => new CheckBox(),
             "choice" => new ComboBox(),
             "text" or "integer" or "number" or "multiline" => new TextBox
                 { AcceptsReturn = kind == "multiline",
                   TextWrapping = kind == "multiline" ? TextWrapping.Wrap : TextWrapping.NoWrap },
-            "slider" => new WorkspaceSlider
+            "slider" => new Slider
                 { IsMoveToPointEnabled = true, IsSnapToTickEnabled = true, SmallChange = 1, LargeChange = 10,
                   AutoToolTipPlacement = AutoToolTipPlacement.TopLeft },
+            "icon" => new Image { Stretch = Stretch.Uniform },
             "viewport" => new Image { Stretch = window == "preview" ? Stretch.Uniform : Stretch.Fill, Source = bitmap },
+            "plot" => new WorkspacePlot(),
             "canvas" => new WorkspaceCanvas(),
             "label" => new WorkspaceBorder(isLabel: true),
             _ => new WorkspaceBorder()
@@ -195,6 +212,13 @@ internal sealed partial class WorkspaceView
         }
         switch (element)
         {
+            case WorkspaceRange range:
+                range.Changed += (low, high) => Action(item, "set", new[] { low, high });
+                break;
+            case Expander foldout:
+                foldout.Expanded += (_, e) => { if (ReferenceEquals(e.OriginalSource, foldout)) Action(item, "set", true); };
+                foldout.Collapsed += (_, e) => { if (ReferenceEquals(e.OriginalSource, foldout)) Action(item, "set", false); };
+                break;
             case Button button:
                 button.Click += (_, _) => Action(item, "activate");
                 break;
@@ -277,6 +301,8 @@ internal sealed partial class WorkspaceView
 
     internal void Blur()
     {
+        CancelContext();
+        rightPress = null;
         CommitPendingEdits();
         if (sliderGesture != null) EndSlider();
         capture = null;
@@ -289,6 +315,7 @@ internal sealed partial class WorkspaceView
         if (applying) return;
         foreach (var item in items.Values)
         {
+            if (item.Precision != null) CommitPrecision(item);
             if (item.Element is not TextBox { IsReadOnly: false } field || item.Composing) continue;
             if (field.Text != item.LastText) item.Dirty = true;
             if (item.Dirty && !Commit(item, field)) RestoreText(item, field);
@@ -336,19 +363,26 @@ internal sealed partial class WorkspaceView
     private void Update(Item item, JsonElement row)
     {
         var e = item.Element;
+        item.TimeHitMap = row.TryGetProperty("timeHitMap", out var map) ? map.GetInt64() : null;
         var layout = item.Layout;
-        var bounds = RectOf(row.GetProperty("bounds"));
-        layout.Width = bounds.Width;
-        layout.Height = bounds.Height;
-        Canvas.SetLeft(layout, bounds.X);
-        Canvas.SetTop(layout, bounds.Y);
-        var clip = row.TryGetProperty("clip", out var c) ? RectOf(c) : bounds;
-        layout.Clip = clip == bounds ? null : new RectangleGeometry
+        if (row.TryGetProperty("bounds", out var rect))
         {
-            Rect = new Rect(clip.X - bounds.X, clip.Y - bounds.Y, clip.Width, clip.Height)
-        };
+            var bounds = RectOf(rect);
+            layout.Width = bounds.Width;
+            layout.Height = bounds.Height;
+            Canvas.SetLeft(layout, bounds.X);
+            Canvas.SetTop(layout, bounds.Y);
+            var clip = row.TryGetProperty("clip", out var c) ? RectOf(c) : bounds;
+            layout.Clip = clip == bounds ? null : new RectangleGeometry
+            {
+                Rect = new Rect(clip.X - bounds.X, clip.Y - bounds.Y, clip.Width, clip.Height)
+            };
+        }
         bool disabledTip = Flag(row, "disabledTip", false);
-        layout.IsHitTestVisible = Flag(row, "hit", true) && (Flag(row, "enabled", true) || disabledTip);
+        item.ChannelMenu = Flag(row, "channelMenu");
+        item.ViewportInput = Flag(row, "viewportInput");
+        item.Wheel = Flag(row, "wheel");
+        if (item.Rules == null) layout.IsHitTestVisible = Flag(row, "hit", true) && (Flag(row, "enabled", true) || disabledTip);
         string label = String(row, "text"), tip = String(row, "tip"), name = String(row, "name");
         ToolTipService.SetToolTip(e, tip.Length == 0 ? null : tip);
         ToolTipService.SetShowOnDisabled(e, disabledTip);
@@ -363,14 +397,20 @@ internal sealed partial class WorkspaceView
         if (e is Control control)
         {
             control.IsEnabled = Flag(row, "enabled", true);
-            control.Background = background;
-            control.Foreground = foreground;
-            control.FontSize = font;
+            if (item.Rules == null)
+            {
+                control.Background = background;
+                control.Foreground = foreground;
+                control.FontSize = font;
+            }
         }
         switch (e)
         {
+            case Image icon when item.Kind == "icon":
+                icon.Source = WorkspaceRibbonIcon.ImageFor(String(row,"icon"));
+                break;
             case Button button:
-                button.Content = label;
+                if (item.ChildPanel == null || item.ChildPanel.Children.Count == 0) button.Content = label;
                 break;
             case CheckBox toggle:
                 toggle.Content = label;
@@ -404,20 +444,27 @@ internal sealed partial class WorkspaceView
                 field.IsReadOnly = Flag(row, "readOnly");
                 field.MaxLength = (int)Number(row, "maxLength", 0);
                 item.ModelValue = value.ValueKind == JsonValueKind.Null ? "" : value.ToString();
+                if (item.Kind == "number" && value.ValueKind == JsonValueKind.Number)
+                    item.ModelValue = value.GetDouble().ToString(String(row, "format"), CultureInfo.CurrentCulture);
                 if (!field.IsKeyboardFocusWithin && field.Text != item.ModelValue)
                 {
                     RestoreText(item, field);
                 }
                 break;
+            case WorkspacePlot plot:
+                plot.SetData(row.GetProperty("plot"));
+                break;
             case Canvas canvas:
                 canvas.Background = background;
+                if (canvas is WorkspaceCanvas workspaceCanvas && workspaceCanvas.SetTimeline(row)) break;
                 UpdatePaths(canvas, row);
                 break;
             case Border border:
                 border.Background = background;
                 if (border.Child is TextBlock text)
                 {
-                    text.Text = label; text.FontSize = font; text.Foreground = foreground;
+                    if (name == "hover-help") hoverHint = text; else text.Text = label;
+                    text.FontSize = font; text.Foreground = foreground;
                     text.TextWrapping = Flag(row, "wrap") ? TextWrapping.Wrap : TextWrapping.NoWrap;
                     text.TextAlignment = align == "center" ? TextAlignment.Center : align == "right" ? TextAlignment.Right : TextAlignment.Left;
                 }
@@ -497,7 +544,7 @@ internal sealed partial class WorkspaceView
         if (ReferenceEquals(bitmap, source)) return;
         bitmap = source;
         foreach (var item in items.Values)
-            if (item.Element is Image image) image.Source = source;
+            if (item.Kind == "viewport" && item.Element is Image image) image.Source = source;
     }
 
     internal WriteableBitmap Present(EngineBridge.Frame frame)

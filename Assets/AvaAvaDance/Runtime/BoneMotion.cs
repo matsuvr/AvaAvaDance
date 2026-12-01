@@ -1,7 +1,8 @@
+using Newtonsoft.Json.Linq;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -23,13 +24,13 @@ namespace AvaAvaDance
         Button[] toolButtons;
         Button posePaste;
         BonePose? poseClipboard;
-        VisualElement overlay, axisTools;
+        WorkspaceNode overlay, axisTools;
         bool dragging;
         int dragButton;
         bool dragCamera;
         Vector2 lastPoint;
 
-        void BuildBoneControls(VisualElement parent)
+        void BuildBoneControls(WorkspaceNode parent)
         {
             bone = Panel(parent, "bone", "ボーン操作");
             boneList = Choice(bone, new[] { "ボーンなし" });
@@ -165,12 +166,12 @@ namespace AvaAvaDance
             else { SyncControls(); RedrawOverlay(); }
         }
 
-        void SetupViewportInput(VisualElement target)
+        void SetupViewportInput(WorkspaceNode target)
         {
             target.focusable=true;
             overlay = Box(target, "bones-overlay", "bones-overlay");
             overlay.pickingMode = PickingMode.Ignore;
-            BindDrawing(overlay, DrawBones);
+            plotData.Add(overlay, ProjectRig);
             BuildAxisTools(target);
             target.RegisterCallback<PointerDownEvent>(e =>
             {
@@ -194,7 +195,7 @@ namespace AvaAvaDance
                 {
                     var hit = PickBone(e.localPosition);
                     if (hit != null) {
-                        if(ribbonProfile ? e.ctrlKey || e.commandKey : e.shiftKey){
+                        if(ribbonProfile ? e.ctrlKey : e.shiftKey){
                             var prior=new List<BoneBinding>(boneSelection);
                             if(prior.Count==0 && actor.selectedBone!=null)prior.Add(actor.selectedBone);
                             if(prior.Contains(hit))prior.Remove(hit);else prior.Add(hit);
@@ -235,7 +236,7 @@ namespace AvaAvaDance
             });
         }
 
-        void BuildAxisTools(VisualElement target)
+        void BuildAxisTools(WorkspaceNode target)
         {
             axisTools = Box(target, "axis-tools", "axis-tools");
             for (int row = 0; row < 2; row++)
@@ -372,11 +373,19 @@ namespace AvaAvaDance
             axisTools?.EnableInClassList("hidden", playing || (modelMode && actor.selectedBone == null));
         }
 
-        void DrawBones(DesktopPainter p)
+        JObject ProjectRig()
         {
-            if (actor.avatar == null || !actor.avatar.activeSelf || previewCamera == null) return; DrawBodies(p);
-            if(!modelMode || playing)return;
-            if(ribbonProfile){DrawRigHandles(p);if(!showMarkers)return;}
+            var bodies = new JArray();
+            var joints = new JArray();
+            var rig = new JObject { ["type"] = "rig", ["bodies"] = bodies, ["joints"] = joints };
+            if (actor.avatar == null || !actor.avatar.activeSelf || previewCamera == null) return rig;
+            ProjectPhysicsBodies(bodies);
+            if (!modelMode || playing) return rig;
+            if (ribbonProfile)
+            {
+                ProjectRigHandles(rig);
+                if (!showMarkers) return rig;
+            }
             // Determine marker roles once per draw, rather than scanning every
             // physics link and IK chain for each visible bone.
             HashSet<BoneBinding> dynamicBones=null, ikHandles=null;
@@ -392,12 +401,14 @@ namespace AvaAvaDance
             {
                 if (hiddenBoneMarkers.Contains(binding.Track) || !ProjectJoint(binding.Joint, out var point)) continue;
                 bool selected = actor.selectedBone == binding || boneSelection.Contains(binding);
-                var color = dynamicBones?.Contains(binding)==true ? Color.green : ikHandles?.Contains(binding)==true && !selected ? Color.yellow : selected ? new Color(.95f,.12f,.25f) : new Color(.25f,.29f,.9f,.78f);
+                string role = dynamicBones?.Contains(binding) == true ? "dynamic" :
+                    ikHandles?.Contains(binding) == true && !selected ? "ik" : selected ? "selected" : "bone";
+                var joint = new JArray(point.x, point.y, selected, role);
                 if (binding.Joint.parent != actor.avatar.transform && ProjectJoint(binding.Joint.parent, out var parent))
-                    Line(p, point, parent, color);
-                p.strokeColor = color; p.lineWidth = selected ? 3 : 1.5f;
-                p.BeginPath(); p.Circle(point, selected ? 5 : 3.5f); p.Stroke();
+                { joint.Add(parent.x); joint.Add(parent.y); }
+                joints.Add(joint);
             }
+            return rig;
         }
     }
 }

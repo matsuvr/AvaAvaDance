@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -125,19 +125,20 @@ namespace AvaAvaDance
             Action(body,"キャンセル",true,CloseDialog);
         }
 
-        void FocusViewportPoint(Vector2 pointer)
+        void FocusViewportPoint(Vector2 pointer, bool navigate = false, Vector3? hitPosition = null)
         {
-            var hit=PickBone(pointer);
-            var view=ActiveView;
-            if(hit!=null)view.Center=CameraPose.Initial.Center+hit.Joint.position/SceneUnit;
-            else
+            var point = navigate ? hitPosition : PickBone(pointer)?.Joint.position;
+            var view = navigate ? ViewportView : ActiveView;
+            var follow = navigate ? ViewTargetFollowOffset() : Vector3.zero;
+            if (!point.HasValue)
             {
                 var ray=previewCamera.ViewportPointToRay(new Vector3(pointer.x/viewport.contentRect.width,1-pointer.y/viewport.contentRect.height,0));
-                var plane=new Plane(previewCamera.transform.forward,(view.Center-CameraPose.Initial.Center)*SceneUnit);
+                var plane=new Plane(previewCamera.transform.forward,(view.Center-CameraPose.Initial.Center)*SceneUnit + follow);
                 if(!plane.Raycast(ray,out float distance))return;
-                view.Center=CameraPose.Initial.Center+ray.GetPoint(distance)/SceneUnit;
+                point=ray.GetPoint(distance);
             }
-            PreviewView(view);
+            view.Center=CameraPose.Initial.Center+(point.Value-follow)/SceneUnit;
+            if (navigate) NavigateViewport(view); else PreviewView(view);
         }
     }
 }

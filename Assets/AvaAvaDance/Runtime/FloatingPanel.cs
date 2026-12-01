@@ -1,5 +1,4 @@
-using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -8,14 +7,13 @@ namespace AvaAvaDance
         abstract class FloatingPanel : System.IDisposable
         {
             protected readonly DanceApp app;
-            protected UIDocument document;
-            protected VisualElement root;
-            GameObject view;
-            PanelSettings settings;
-            RenderTexture output;
+            protected WorkspaceNode root;
+            WorkspacePanel panel;
+            internal int DesktopWidth { get; private set; }
+            internal int DesktopHeight { get; private set; }
             bool dispatching,dead;
             long shownDocument;
-            internal VisualElement Root=>root;
+            internal WorkspaceNode Root=>root;
             internal bool IsOpen => !dead && root != null;
             internal string DesktopTitle { get; private set; }
             internal void OpenDesktop(string title, int width, int height)
@@ -37,22 +35,17 @@ namespace AvaAvaDance
                 try { send(); }
                 finally { dispatching = previous; }
             }
-            internal RenderTexture Surface=>output;
             protected bool CanEdit=>Current && app.modal==null && app.importDialog==null && !app.importing && !app.exporting;
             protected abstract bool Current {get;}
-            protected abstract void Populate(VisualElement content);
+            protected abstract void Populate(WorkspaceNode content);
             protected abstract void Refresh();
             protected abstract void UserClosed();
             protected FloatingPanel(DanceApp app){this.app=app;shownDocument=app.documentGeneration;}
-            void Initialize(){
-                settings=UnityEngine.Object.Instantiate(app.panel);
-                settings.name="Floating panel";settings.scaleMode=PanelScaleMode.ConstantPixelSize;
-                settings.clearColor=true;settings.colorClearValue=new Color32(244,243,250,255);
-                settings.SetScreenToPanelSpaceFunction(_=>new Vector2(-100000,-100000));
-                view=new GameObject("編集パネル");view.SetActive(false);
-                document=view.AddComponent<UIDocument>();document.panelSettings=settings;
-                view.SetActive(true);root=document.rootVisualElement;root.focusable=true;
-                root.styleSheets.Add(Resources.Load<StyleSheet>("Classic"));
+            void Initialize(int width, int height)
+            {
+                panel = new WorkspacePanel(width, height);
+                root = panel.visualTree;
+                root.focusable = true;
                 root.AddToClassList("floating-editor");
                 var scroll=new ScrollView(ScrollViewMode.Vertical);
                 scroll.style.flexGrow=1;
@@ -67,15 +60,13 @@ namespace AvaAvaDance
                 root.RegisterCallback<WheelEvent>(LocalOnly,TrickleDown.TrickleDown);
                 root.RegisterCallback<KeyDownEvent>(e=>{LocalOnly(e);if(dispatching && CanEdit)app.MainMenuKey(e);},TrickleDown.TrickleDown);
             }
-            void Resize(int w,int h){
-                if(w<1 || h<1 || w>SystemInfo.maxTextureSize || h>SystemInfo.maxTextureSize)return;
-                if(root==null)Initialize();
-                settings.scale=1;
-                if(output!=null && output.width==w && output.height==h && output.IsCreated())return;
-                var next=new RenderTexture(w,h,24,RenderTextureFormat.ARGB32){name="浮動パネル",antiAliasing=1};
-                if(!next.Create()){UnityEngine.Object.Destroy(next);return;}
-                if(output!=null)UnityEngine.Object.Destroy(output);
-                output=next;settings.targetTexture=output;
+            void Resize(int width, int height)
+            {
+                if (width < 1 || height < 1 || width > 8192 || height > 8192) return;
+                if (panel == null) Initialize(width, height);
+                else if (width != DesktopWidth || height != DesktopHeight) panel.Resize(width, height);
+                DesktopWidth = width;
+                DesktopHeight = height;
             }
             public void Synchronize(){
                 if(dead || !Current)return;
@@ -83,23 +74,22 @@ namespace AvaAvaDance
                     shownDocument=app.documentGeneration;
                     ReleaseInput();
                 }
-                if(output!=null && !output.IsCreated())Resize(output.width,output.height);
+                panel?.Update();
                 if(root!=null)Refresh();
             }
             void ReleaseInput(){
-                if(root?.panel?.GetCapturingElement(PointerId.mousePointerId) is VisualElement captured)
+                if(root?.panel?.GetCapturingElement(PointerId.mousePointerId) is WorkspaceNode captured)
                     captured.ReleasePointer(PointerId.mousePointerId);
-                (root?.focusController?.focusedElement as VisualElement)?.Blur();
+                (root?.focusController?.focusedElement as WorkspaceNode)?.Blur();
             }
             public virtual void Dispose(){
                 if(dead)return;
                 dead=true;
-                if(app.contextLayer!=null && root?.Contains(app.contextLayer)==true)app.CloseTimelineMenu();
+                if (root != null && app.desktopMenu?.windowId == app.McpId(root)) app.desktopMenu = null;
                 ReleaseInput();
-                if (settings!=null)settings.targetTexture=null;
-                if(view!=null)UnityEngine.Object.Destroy(view);
-                if(settings!=null)UnityEngine.Object.Destroy(settings);
-                if(output!=null)UnityEngine.Object.Destroy(output);
+                panel?.Dispose();
+                panel = null;
+                root = null;
             }
         }
     }

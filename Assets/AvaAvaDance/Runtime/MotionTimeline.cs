@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -49,7 +49,7 @@ namespace AvaAvaDance
         readonly Stack<KeyChange[]> undo = new Stack<KeyChange[]>();
         readonly Stack<KeyChange[]> redo = new Stack<KeyChange[]>();
 
-        void BuildTimeline(VisualElement sidebar, VisualElement tools, VisualElement transportBar)
+        void BuildTimeline(WorkspaceNode sidebar, WorkspaceNode tools, WorkspaceNode transportBar)
         {
             var history = Box(tools, "history", "row");
             undoButton = Action(history, "元に戻す", false, () => ApplyHistory(false));
@@ -69,7 +69,7 @@ namespace AvaAvaDance
             BuildWaveform(sidebar);
             timeline = Box(sidebar, "timeline", "timeline");
             timeline.focusable = true;
-            BindDrawing(timeline, DrawTimeline);
+            timelinePlots.Add(timeline, () => DopeSheetState(firstFrame, firstRow, VisibleColumns, VisibleRows, FrameWidth, null));
             timeline.RegisterCallback<GeometryChangedEvent>(_ => RefreshTimelineLabels());
             timeline.RegisterCallback<PointerMoveEvent>(RibbonTimelineMove);
             timeline.RegisterCallback<PointerUpEvent>(RibbonTimelineUp);
@@ -207,13 +207,19 @@ namespace AvaAvaDance
             int index = ribbonProfile ? ribbonRows.FindIndex(row=>track!=null && row.track==track && row.layer==track.Target) : VisibleTracks.IndexOf(track);
             if (index >= 0 && (index < firstRow || index >= firstRow + VisibleRows))
                 firstRow = Mathf.Clamp(index, 0, MaxFirstRow());
-            if (viewportTitle != null)
-                viewportTitle.text = (modelMode ? "persp  ·  " + actor.avatar.name : "Camera") + (track == null ? "" : "  ·  " + track.Name);
+            RefreshViewportTitle();
             SyncControls();
             RefreshKeyButtons();
             SyncLayerSelector();
             RefreshTimelineLabels();
             RedrawOverlay();
+        }
+
+        void RefreshViewportTitle()
+        {
+            if (viewportTitle != null)
+                viewportTitle.text = (modelMode ? "persp  ·  " + actor.label : "Camera") +
+                    (selectedTrack == null ? "" : "  ·  " + selectedTrack.Name);
         }
 
         int LastFrame()
@@ -260,14 +266,14 @@ namespace AvaAvaDance
             RefreshKeyButtons();
         }
 
-        bool CanPaste()
+        bool CanPaste(int? destination = null)
         {
             if(keyClipboard.Count==0)return false;
             bool one=keyClipboard.All(k=>k.Track==keyClipboard[0].Track);
             if(one && (selectedTrack==null || selectedTrack.GetType()!=keyClipboard[0].Track.GetType()))return false;
             return keyClipboard.All(k=>{
                 var target=one?selectedTrack:k.Track;
-                return (one || VisibleTracks.Contains(target)) && target.LocalTime(frame,out int local) &&
+                return (one || VisibleTracks.Contains(target)) && target.LocalTime(destination ?? frame,out int local) &&
                     local+k.Frame-keyClipboard[0].Frame<=MaxFrame;
             });
         }
@@ -386,35 +392,42 @@ namespace AvaAvaDance
             timelineRevision++;if(ribbonProfile)BuildRibbonRows();RefreshCurveViews();
             playheadRuler?.MarkDirtyRepaint(); RefreshOutliner();
             waveform?.MarkDirtyRepaint();
-            timeline.Clear();
             if (!(timeline.contentRect.height > 0) || !(timeline.contentRect.width > 0)) return;
             firstRow = Mathf.Clamp(firstRow, 0, MaxFirstRow());
-            LayoutTimeLabels(timeline,firstFrame,firstRow,VisibleColumns,VisibleRows,FrameWidth);
+            LayoutTimeLabels(timeline, firstRow, VisibleRows);
         }
         int timelineRevision;
-        void LayoutTimeLabels(VisualElement board,int first,int top,int columns,int rows,float spacing)
+        void LayoutTimeLabels(WorkspaceNode board, int top, int rows)
         {
-            var ruler = Box(board, "ruler", "ruler");
-            ruler.pickingMode = PickingMode.Ignore;
-            int step = TimelineTickStep(spacing);
-            for (int i = 0; (board != timeline || !graphDockTab) && i < columns && first + i <= MaxFrame;
-                i += step - (first + i) % step)
+            if (board.childCount == 0)
             {
-                int n = first + i;
-                var tick = new Label(n.ToString()) { pickingMode = PickingMode.Ignore };
-                tick.style.left = NameWidth + i * spacing;
-                ruler.Add(tick);
+                var ruler = Box(board, "ruler", "ruler");
+                ruler.pickingMode = PickingMode.Ignore;
+                ruler.AddToClassList("dope-ruler");
             }
-            for (int i = top; i < Mathf.Min(TimelineRows, top + rows); ++i)
+            // WPF reports measurements asynchronously by binding ID. Keep each
+            // visible row's binding while updating the track shown in that slot.
+            int count = Mathf.Clamp(TimelineRows - top, 0, rows);
+            while (board.childCount > count + 1)
+                board[board.childCount - 1].RemoveFromHierarchy();
+            for (int row = 0; row < count; ++row)
             {
-                var line=ribbonProfile?ribbonRows[i]:null;
-                var track = line==null?VisibleTracks[i]:line.track;
-                var label = new Label(line?.label??DisplayName(track)) { tooltip = track?.Name??line?.label, pickingMode = PickingMode.Ignore };
-                label.AddToClassList("track-name");
+                int index = top + row;
+                var line = ribbonProfile ? ribbonRows[index] : null;
+                var track = line == null ? VisibleTracks[index] : line.track;
+                Label label;
+                if (row + 1 < board.childCount) label = (Label)board[row + 1];
+                else
+                {
+                    label = new Label { pickingMode = PickingMode.Ignore };
+                    label.AddToClassList("track-name");
+                    board.Add(label);
+                }
+                label.text = line?.label ?? DisplayName(track);
+                label.tooltip = track?.Name ?? line?.label;
                 label.EnableInClassList("layer-group", line?.layerGroup==true);
                 label.style.width = NameWidth;
                 label.EnableInClassList("selected-track", track!=null && selectedRows.Contains(track) && (line==null || line.layer==track.Target));
-                board.Add(label);
             }
             board.MarkDirtyRepaint();
         }
@@ -425,98 +438,6 @@ namespace AvaAvaDance
             if(track==null)return false;
             if(string.IsNullOrEmpty(track.Target?.group))return track.KeyAt(at)!=null;
             return track.LocalTime(at,out local) && track.EditKey(local)!=null;
-        }
-
-        void DrawTimeline(DesktopPainter p)
-        {
-            if (!graphDockTab) DrawTimeGrid(p, timeline, firstFrame, firstRow, VisibleColumns, VisibleRows, FrameWidth, null);
-        }
-        void DrawTimeGrid(DesktopPainter p,VisualElement board,int first,int top,int columns,int rows,float spacing,TimeWindow window)
-        {
-            float w = board.contentRect.width, h = board.contentRect.height;
-            if(ribbonProfile)h=Mathf.Min(h,(TimelineRows-top+1)*RowHeight);
-
-            var grid = new Color32(56, 60, 65, 255);
-            var majorGrid = new Color32(79, 84, 92, 255);
-            var bookmarkColor = new Color32(231, 166, 91, 255);
-            var cursorColor = new Color32(238, 100, 107, 255);
-            var keyColor = new Color32(222, 117, 96, 255);
-            var selectedKeyColor = new Color32(255, 215, 124, 255);
-            var disabledKeyColor = new Color32(143, 151, 164, 255);
-            for (int row = 0; row < rows && (row + 1) * RowHeight < h; row++)
-            {
-                var item = top + row < TimelineRows && ribbonProfile ? ribbonRows[top + row] : null;
-                p.fillColor = item?.track == selectedTrack && selectedTrack != null ? new Color32(51, 68, 83, 255) :
-                    row % 2 == 0 ? new Color32(43, 46, 51, 255) : new Color32(49, 52, 58, 255);
-                float y = (row + 1) * RowHeight;
-                p.BeginPath(); p.MoveTo(new Vector2(NameWidth, y)); p.LineTo(new Vector2(w, y));
-                p.LineTo(new Vector2(w, y + RowHeight)); p.LineTo(new Vector2(NameWidth, y + RowHeight)); p.ClosePath(); p.Fill();
-            }
-            int step = TimelineTickStep(spacing);
-            int minorStep = spacing >= 4 ? 1 : step;
-            for (int i = (minorStep - first % minorStep) % minorStep; i < columns; i += minorStep)
-            {
-                float x = NameWidth + (i + .5f) * spacing;
-                Line(p, new Vector2(x, RowHeight), new Vector2(x,h), (first+i)%step==0 ? majorGrid : grid);
-            }
-            for (int y = RowHeight; y < h; y += RowHeight)
-                Line(p, new Vector2(0,y),new Vector2(w,y),grid);
-            foreach (int mark in bookmarks.GetViewBetween(first, first + columns))
-            {
-                float x = NameWidth + (mark - first + .5f) * spacing;
-                Line(p, new Vector2(x, 0), new Vector2(x, RowHeight), bookmarkColor);
-            }
-            float cursor = NameWidth + (frame - first + .5f) * spacing;
-            if (cursor >= NameWidth && cursor < w)
-            {
-                p.strokeColor = cursorColor; p.lineWidth = 2;
-                p.BeginPath(); p.MoveTo(new Vector2(cursor, RowHeight)); p.LineTo(new Vector2(cursor, h)); p.Stroke();
-            }
-            for (int i = top; i < Mathf.Min(TimelineRows, top + rows); ++i)
-            {
-                var line=ribbonProfile?ribbonRows[i]:null;
-                var track=line==null?VisibleTracks[i]:line.track;
-                float y = (i - top + 1.5f) * RowHeight;
-                int[] selected = track != null && (line == null || line.layer == track.Target)
-                    ? selectedKeys.Where(key => key.track == track).Select(key => key.frame).ToArray() : Array.Empty<int>();
-                int end = Mathf.Min(MaxFrame, first + columns - 1);
-                var positions = TimelineRowKeys(line, track, first, end);
-                int Local(int at)
-                {
-                    if (line?.layer == null) return at;
-                    return line.layer == track.Target && track.LocalTime(at, out int local) ? local : -1;
-                }
-                float X(int at) => NameWidth + (at - first + .5f) * spacing;
-                if (selected.Length > 0)
-                {
-                    var span = line?.layer?.clips.Count > 0 ? positions.Where(at => selectedKeys.Contains((track, Local(at)))).ToArray() : selected;
-                    if (span.Length > 0) {
-                        float left = X(span.Min()) - 4, right = X(span.Max()) + 4;
-                        DrawSelectedKeySpan(p, w, y, left, right);
-                        float shift = TimeMovePreview(window) * spacing;
-                        if (shift != 0) DrawSelectedKeySpan(p, w, y, left + shift, right + shift);
-                    }
-                }
-                float previous = float.NegativeInfinity;
-                foreach (int at in positions)
-                {
-                    int local = Local(at);
-                    float x = X(at);
-                    bool picked = selectedKeys.Contains((track, local)) && (line == null || line.layer == track?.Target);
-                    if (!picked && x - previous < 3) continue;
-                    previous = x;
-                    p.fillColor = (picked || (!rangeSelected && track == selectedTrack && frame == at)) ? selectedKeyColor : keyColor;
-                    if (track?.KeyAt(at) is BonePose bp && !bp.PhysicsOff && actor.dynamicLinks.Any(d=>d.Bone.Track==track)) {
-                        Line(p,new Vector2(x-4,y-4),new Vector2(x+4,y+4),p.fillColor);
-                        Line(p,new Vector2(x-4,y+4),new Vector2(x+4,y-4),p.fillColor);
-                        continue;
-                    }
-                    if(track!=null && !track.EnabledKey(local))p.fillColor=disabledKeyColor;
-                    p.BeginPath(); p.MoveTo(new Vector2(x,y-5)); p.LineTo(new Vector2(x+5,y));
-                    p.LineTo(new Vector2(x,y+5)); p.LineTo(new Vector2(x-5,y)); p.ClosePath(); p.Fill();
-                }
-            }
-            DrawTimeDrag(p, window);
         }
 
         IEnumerable<MotionTrack> GroupTracks(bool secondary) => VisibleTracks.Where(t =>
@@ -552,7 +473,7 @@ namespace AvaAvaDance
             CommitKeys(edits);
         }
 
-        void BuildPlayback(VisualElement parent)
+        void BuildPlayback(WorkspaceNode parent)
         {
             var heading = new Label("再生"); heading.AddToClassList("header"); parent.Add(heading);
             var buttons = Box(parent, "play-actions", "row");
@@ -614,6 +535,7 @@ namespace AvaAvaDance
 
         void Update()
         {
+            mainPanel.Update();
             PumpMcp();
             PumpExtensions(); UpdateDock(); CompleteProfileSwitch();
             if (!physicsBaking)

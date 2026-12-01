@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -38,7 +38,7 @@ namespace AvaAvaDance
     {
         MotionTrack<ShadowPose> shadowTrack;
         MotionTrack<GravityPose> gravityTrack;
-        VisualElement shadowPanel, modal;
+        WorkspaceNode shadowPanel, modal;
         Button[] shadowModes = new Button[3];
         SliderInt shadowRange;
         GameObject shadowFloor;
@@ -48,15 +48,15 @@ namespace AvaAvaDance
         float groundBrightness = 1;
         Toggle modelSelfToggle;
 
-        readonly List<VisualElement> dialogDisabled=new List<VisualElement>();
-        VisualElement ShowDialog(string title, out VisualElement body)
+        readonly List<WorkspaceNode> dialogDisabled=new List<WorkspaceNode>();
+        WorkspaceNode ShowDialog(string title, out WorkspaceNode body)
         {
             CloseDialog();
             StopPlayback();
-            var root = GetComponent<UIDocument>().rootVisualElement;
+            var root = MenuRoot;
             modal = Box(root, "modal", "modal");
             var workspace=root.Q("workspace");
-            void Disable(VisualElement element){if(element.enabledSelf){dialogDisabled.Add(element);element.SetEnabled(false);}}
+            void Disable(WorkspaceNode element){if(element.enabledSelf){dialogDisabled.Add(element);element.SetEnabled(false);}}
             Disable(workspace);
             var scroll = new ScrollView(ScrollViewMode.Vertical); scroll.AddToClassList("dialog-body"); modal.Add(scroll);
             body = scroll.contentContainer; body.name = "dialog-body";
@@ -64,9 +64,9 @@ namespace AvaAvaDance
             modal.focusable = true; modal.Focus();
             return modal;
         }
-        void CloseDialog() { if(modal==null)return; modal.RemoveFromHierarchy(); modal=null; var workspace=GetComponent<UIDocument>().rootVisualElement.Q("workspace"); foreach(var child in dialogDisabled)child.SetEnabled(true);dialogDisabled.Clear();workspace?.Focus(); }
+        void CloseDialog() { if(modal==null)return; modal.RemoveFromHierarchy(); modal=null; var workspace=MenuRoot.Q("workspace"); foreach(var child in dialogDisabled)child.SetEnabled(true);dialogDisabled.Clear();workspace?.Focus(); }
 
-        void BuildShadowPanel(VisualElement parent)
+        void BuildShadowPanel(WorkspaceNode parent)
         {
             shadowPanel = Panel(parent, "self-shadow", "セルフ影操作");
             var row = Box(shadowPanel, "shadow-modes", "row");

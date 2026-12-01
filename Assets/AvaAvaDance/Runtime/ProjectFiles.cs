@@ -10,7 +10,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UniGLTF;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 using Asset = AvaAvaDance.Import.UnityPackageReader.PackageAsset;
 
 namespace AvaAvaDance
@@ -226,7 +226,7 @@ namespace AvaAvaDance
         IDisposable BeginProjectOperation()
         {
             if (importing) throw new InvalidOperationException("他の読込・保存処理が進行中です。");
-            var workspace = GetComponent<UIDocument>().rootVisualElement.Q("workspace");
+            var workspace = MenuRoot.Q("workspace");
             bool wasEnabled = workspace.enabledSelf;
             importing = true;
             workspace.SetEnabled(false);
@@ -279,7 +279,6 @@ namespace AvaAvaDance
             if(exporting){cancelExport=true;return false;}
             if(importing)return false;
             if(drainingExtensions)return shutdownTask?.IsCompleted==true;
-            if (!allowQuit && DeferMacQuitUntilEditsArrive()) return false;
             if(!allowQuit && !Environment.GetCommandLineArgs().Contains("-avaSmokeOutput")){
                 RunProjectAction(BeforeReplace(()=>{allowQuit=true;Application.Quit();return Task.CompletedTask;}));return false;
             }

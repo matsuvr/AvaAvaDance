@@ -1,8 +1,9 @@
+using Newtonsoft.Json.Linq;
 using System;
 using System.Linq;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -27,7 +28,7 @@ namespace AvaAvaDance
             return value is float weight?new MorphKey{Weight=weight,Curve=curve}:value;
         }
 
-        void BuildCurvePalette(VisualElement tools)
+        void BuildCurvePalette(WorkspaceNode tools)
         {
             for(int i=0;i<curveSlots.Length;i++){
                 string json=WorkspacePreferences.GetString("Curve.Preset."+i);
@@ -77,9 +78,25 @@ namespace AvaAvaDance
             Action(body,"キャンセル",true,CloseDialog);
         }
 
-        VisualElement graphCanvas;
+        WorkspaceNode graphCanvas;
 
-        VisualElement CreateInlineCurve(VisualElement parent,TimeWindow window=null,Func<bool> available=null)
+        IEnumerable<(int end,Rect bounds)> CurveSegments(WorkspaceNode graph, TimeWindow window){
+            if(!(selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<CameraPose> || selectedTrack is MotionTrack<float>))yield break;
+            int first=window?.First??firstFrame;
+            float spacing=window?.Spacing??FrameWidth;
+            if(selectedTrack.Target?.clips.Count>0 && selectedTrack.LocalTime(frame,out int sourceTime))first+=sourceTime-frame;
+            float width=graph.contentRect.width,height=Mathf.Max(1,graph.contentRect.height-12);
+            var keys = selectedTrack.EditFrames;
+            for (int i = Math.Max(1, keys.LowerBound(first)); i < keys.Count; i++) {
+                int previous = keys[i - 1], end = keys[i];
+                float right=(end-first+.5f)*spacing;
+                float left=(previous-first+.5f)*spacing;
+                if(left>=width)yield break;
+                yield return (end,new Rect(left,6,right-left,height));
+            }
+        }
+
+        WorkspaceNode CreateInlineCurve(WorkspaceNode parent,TimeWindow window=null,Func<bool> available=null)
         {
             var box=Box(parent,"timeline-curve","timeline-curve");
             box.Add(new Label{name="curve-interval"});
@@ -88,59 +105,40 @@ namespace AvaAvaDance
             channel.RegisterValueChangedCallback(_=>{if(channel.index>=0 && channel.index<curveChannel.choices.Count)curveChannel.index=channel.index;});
             var graph=Box(line,"segment","curve","timeline-segment");
             if (window == null) graphCanvas = graph;
-            IEnumerable<(int end,Rect bounds)> Segments(){
-                if(!(selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<CameraPose> || selectedTrack is MotionTrack<float>))yield break;
-                int first=window?.First??firstFrame;
-                float spacing=window?.Spacing??FrameWidth;
-                if(selectedTrack.Target?.clips.Count>0 && selectedTrack.LocalTime(frame,out int sourceTime))first+=sourceTime-frame;
-                float width=graph.contentRect.width,height=Mathf.Max(1,graph.contentRect.height-12);
-                var keys = selectedTrack.EditFrames;
-                for (int i = Math.Max(1, keys.LowerBound(first)); i < keys.Count; i++) {
-                    int previous = keys[i - 1], end = keys[i];
-                    float right=(end-first+.5f)*spacing;
-                    float left=(previous-first+.5f)*spacing;
-                    if(left>=width)yield break;
-                    yield return (end,new Rect(left,6,right-left,height));
-                }
-            }
             Rect active=default;
             bool Pick(Vector2 position){
                 if(playing || importing || exporting || available!=null && !available())return false;
-                foreach(var segment in Segments()){
+                foreach(var segment in CurveSegments(graph, window)){
                     var r=segment.bounds;if(position.x<r.xMin || position.x>r.xMax)continue;
                     selectedKeys.Clear();selectedKeys.Add((selectedTrack,segment.end));rangeSelected=true;active=r;
                     RefreshKeyButtons();SyncCurve();timeline.MarkDirtyRepaint();return true;
                 }
                 return false;
             }
-            void Draw(DesktopPainter p){
+            JObject Intervals()
+            {
+                var segments = new JArray();
+                foreach (var segment in CurveSegments(graph, window))
+                {
+                    var curve = draggedTrack == selectedTrack && selectedTrack != null && segment.end == CurveFrame ? draft : CurveAtFrame(segment.end);
+                    segments.Add(CurveSegment(segment.bounds, curve));
+                }
+                var data = new JObject { ["type"] = "curves", ["segments"] = segments };
                 if (window == null)
                 {
-                    float width = graph.contentRect.width, height = graph.contentRect.height;
-                    var grid = new Color32(62, 68, 76, 255);
-                    for (int i = 1; i < 4; i++)
-                        Line(p, new Vector2(0, height * i / 4), new Vector2(width, height * i / 4), grid);
-                    int step = 5;
-                    int tick = firstFrame + (step - firstFrame % step) % step;
-                    for (float x = (tick - firstFrame + .5f) * FrameWidth; x < width; x += step * FrameWidth)
-                        Line(p, new Vector2(x, 0), new Vector2(x, height), grid);
-                    float playhead = (frame - firstFrame + .5f) * FrameWidth;
-                    if (playhead >= 0 && playhead <= width)
-                        Line(p, new Vector2(playhead, 0), new Vector2(playhead, height), new Color32(233, 111, 108, 255));
+                    data["first"] = firstFrame;
+                    data["frame"] = frame;
+                    data["spacing"] = FrameWidth;
                 }
-                int selected=CurveFrame;
-                foreach(var segment in Segments()){
-                    var c=draggedTrack==selectedTrack && selectedTrack!=null && segment.end==selected?draft:CurveAtFrame(segment.end);
-                    DrawBezier(p,segment.bounds,c,true);
-                }
+                return data;
             }
-            BindCurveGraph(graph,()=>CanEditCurve && (available==null || available()),SelectedCurve,curve=>WriteCurve(curve),true,()=>active,Pick,Draw);
+            BindCurveGraph(graph,()=>CanEditCurve && (available==null || available()),SelectedCurve,curve=>WriteCurve(curve),true,()=>active,Pick,Intervals);
             box.EnableInClassList("hidden",!ribbonProfile || !showInlineCurve);return box;
         }
         void RefreshCurveViews()
         {
             curveGraph?.MarkDirtyRepaint();
-            void Refresh(VisualElement box){
+            void Refresh(WorkspaceNode box){
                 if(box==null)return;bool display = box == inlineCurve ? graphDockTab : ribbonProfile && showInlineCurve;
                 box.EnableInClassList("hidden",!display);if(!display)return;
                 int from=0;

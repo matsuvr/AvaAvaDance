@@ -18,38 +18,65 @@ internal sealed partial class WorkspaceView
     private Track? sliderTrack;
     private ToolTip? sliderToolTip;
     private Point lastPoint, lastPressPoint;
-    private int pressedButton, clickCount, lastPressId;
+    private int pressedButton, clickCount, lastPressId, lastPressButton;
     private long lastPressTime;
     private const int ShiftKey = 0x10, ControlKey = 0x11, AltKey = 0x12, LeftMouseButton = 0x01;
 
     private void ListenForInput()
     {
+        stage.MouseLeave += (_, _) => ShowHoverHint(null);
+        stage.PreviewMouseMove += (_, e) => ShowHoverHint(e.OriginalSource);
         stage.PreviewMouseDown += (_, e) =>
         {
             if (e.ChangedButton is not (MouseButton.Left or MouseButton.Right or MouseButton.Middle)) return;
+            CancelContext();
+            var item = Target(e.OriginalSource);
+            if (rightPress != null || capture != null) return;
+            keyboardTarget = item;
+            if (e.ChangedButton == MouseButton.Right && item != null)
+            {
+                // WPF owns the standard text editing menu, including the IME.
+                if (item.Element is TextBox && !item.ChannelMenu) return;
+                if (!item.ViewportInput || Keyboard.Modifiers == ModifierKeys.None)
+                {
+                    e.Handled = BeginRightPress(item, e.GetPosition(stage));
+                    return;
+                }
+            }
             int button = e.ChangedButton == MouseButton.Right ? 1 : e.ChangedButton == MouseButton.Middle ? 2 : 0;
             if (Pointer("down", e.OriginalSource, e.GetPosition(stage), button)) e.Handled = true;
         };
         stage.AddHandler(UIElement.MouseMoveEvent, new MouseEventHandler((_, e) =>
         {
+            if (rightPress != null) { MoveRightPress(e.GetPosition(stage)); e.Handled = true; return; }
             if (Pointer("move", e.OriginalSource, e.GetPosition(stage))) e.Handled = true;
         }), true);
         stage.PreviewMouseUp += (_, e) =>
         {
             if (e.ChangedButton is not (MouseButton.Left or MouseButton.Right or MouseButton.Middle)) return;
+            if (rightPress != null)
+            {
+                if (e.ChangedButton == MouseButton.Right) EndRightPress(e.GetPosition(stage));
+                e.Handled = true;
+                return;
+            }
+            if (capture != null && e.ChangedButton != (pressedButton == 1 ? MouseButton.Right :
+                pressedButton == 2 ? MouseButton.Middle : MouseButton.Left)) return;
             if (Pointer("up", e.OriginalSource, e.GetPosition(stage))) e.Handled = true;
         };
         stage.AddHandler(UIElement.LostMouseCaptureEvent, new MouseEventHandler((_, e) =>
         {
             if (ReferenceEquals(e.OriginalSource, stage))
             {
+                rightPress = null;
                 EndSlider();
                 Pointer("up", stage, e.GetPosition(stage));
             }
             else if (sliderGesture != null && Target(e.OriginalSource) == sliderGesture) EndSlider();
         }), true);
-        stage.AddHandler(UIElement.MouseWheelEvent, new MouseWheelEventHandler((_, e) =>
+        stage.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler((_, e) =>
         {
+            CancelContext();
             if (Pointer("wheel", e.OriginalSource, e.GetPosition(stage), wheelY: -e.Delta / 120d)) e.Handled = true;
         }), true);
         // WPF routes vertical wheel events only. Keep native horizontal scrolling as well.
@@ -61,6 +88,8 @@ internal sealed partial class WorkspaceView
         stage.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) => Key("keyDown", e)), true);
         stage.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, e) => Key("keyUp", e)), true);
         stage.Focusable = true;
+        stage.SizeChanged += (_, _) => CancelContext();
+        stage.Unloaded += (_, _) => CancelContext();
         stage.Loaded += (_, _) => stage.Focus();
         stage.AllowDrop = true;
         void SetDropEffect(object _, DragEventArgs e)
@@ -99,16 +128,28 @@ internal sealed partial class WorkspaceView
         {
             var el = item.Element;
             if (item.Kind == "viewport" && el.IsHitTestVisible &&
-                new Rect(Canvas.GetLeft(el), Canvas.GetTop(el), el.Width, el.Height).Contains(p)) return item;
+                new Rect(el.RenderSize).Contains(stage.TranslatePoint(p, el))) return item;
         }
         return null;
     }
 
+    private void ShowHoverHint(object? source)
+    {
+        if (hoverHint == null) return;
+        string hint = "";
+        for (var parent = source as DependencyObject; parent != null; parent = ParentOf(parent))
+            if (parent is FrameworkElement { Tag: Item item } && ToolTipService.GetToolTip(item.Element) is string tip && tip.Length > 0)
+            { hint = tip; break; }
+        if (hoverHint.Text != hint) hoverHint.Text = hint;
+    }
+
+    private static DependencyObject? ParentOf(DependencyObject source) =>
+        source is Visual or Visual3D ? VisualTreeHelper.GetParent(source) : LogicalTreeHelper.GetParent(source);
+
     private static Item? Target(object? source)
     {
-        for (var parent = source as DependencyObject; parent != null;
-            parent = parent is Visual or Visual3D ? VisualTreeHelper.GetParent(parent) : LogicalTreeHelper.GetParent(parent))
-            if (parent is FrameworkElement { Tag: Item item }) return item;
+        for (var parent = source as DependencyObject; parent != null; parent = ParentOf(parent))
+            if (parent is FrameworkElement { Tag: Item item } && item.Hit) return item;
         return null;
     }
 
@@ -118,7 +159,21 @@ internal sealed partial class WorkspaceView
         if (message != WM_MOUSEHWHEEL || !stage.IsVisible) return 0;
         var p = stage.PointFromScreen(new Point((short)(long)lParam, (short)((long)lParam >> 16)));
         double delta = (short)((long)wParam >> 16) / 120d;
-        handled = Pointer("wheel", stage.InputHitTest(p), p, wheelX: delta);
+        var source = stage.InputHitTest(p);
+        handled = Pointer("wheel", source, p, wheelX: delta);
+        if (!handled)
+        {
+            for (var element = source as DependencyObject; element != null;
+                element = element is Visual or Visual3D ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element))
+            {
+                if (element is not ScrollViewer scroll || scroll.ScrollableWidth <= 0) continue;
+                double offset = Math.Clamp(scroll.HorizontalOffset + delta * 48, 0, scroll.ScrollableWidth);
+                if (offset == scroll.HorizontalOffset) continue;
+                scroll.ScrollToHorizontalOffset(offset);
+                handled = true;
+                break;
+            }
+        }
         return 0;
     }
 
@@ -145,7 +200,8 @@ internal sealed partial class WorkspaceView
         sliderToolTip = null;
     }
 
-    private bool Pointer(string kind, object? source, Point p, int? changedButton = null, double wheelX = 0, double wheelY = 0)
+    private bool Pointer(string kind, object? source, Point p, int? changedButton = null,
+        double wheelX = 0, double wheelY = 0, bool startDrag = false)
     {
         if (applying) return false;
         if (sliderTrack != null && sliderGesture?.Element is Slider activeSlider && kind is "move" or "up")
@@ -161,9 +217,10 @@ internal sealed partial class WorkspaceView
         if (kind == "up") EndSlider();
         var item = capture ?? Target(source);
         if (item == null || item.Document != document) return false;
+        if (kind == "wheel" && !item.Wheel) return false;
         bool ctrl = Held(ControlKey), shift = Held(ShiftKey), alt = Held(AltKey);
         int button = changedButton ?? (Mouse.RightButton == MouseButtonState.Pressed ? 1 : Mouse.MiddleButton == MouseButtonState.Pressed ? 2 : 0);
-        bool custom = item.Kind is "viewport" or "panel" or "canvas" or "label";
+        bool custom = item.Kind is "viewport" or "panel" or "canvas" or "plot" or "label";
         if (kind == "down" && item.Element is Slider slider && button == 0 && !ctrl && !shift && !alt)
         {
             BeginSlider(item);
@@ -189,8 +246,9 @@ internal sealed partial class WorkspaceView
             capture = item;
             pressedButton = button;
             long now = Environment.TickCount64;
-            clickCount = lastPressId == item.Id && now - lastPressTime <= GetDoubleClickTime() &&
+            clickCount = !startDrag && lastPressButton == button && lastPressId == item.Id && now - lastPressTime <= GetDoubleClickTime() &&
                 Math.Abs(p.X - lastPressPoint.X) < 4 && Math.Abs(p.Y - lastPressPoint.Y) < 4 ? 2 : 1;
+            lastPressButton = button;
             lastPressId = item.Id; lastPressTime = now; lastPressPoint = p;
             lastPoint = p;
             stage.CaptureMouse();
@@ -206,8 +264,9 @@ internal sealed partial class WorkspaceView
             dx = wheelX;
             dy = wheelY;
         }
+        var local = stage.TranslatePoint(p, item.Layout);
         bridge.Send(new { document = item.Document, window, windowId, id = item.Id, action = "input", kind,
-            x = p.X - Canvas.GetLeft(item.Layout), y = p.Y - Canvas.GetTop(item.Layout),
+            x = local.X, y = local.Y,
             dx, dy, button, clicks = Math.Max(1, clickCount), shift, ctrl, alt },
             kind == "move" ? $"hover-{item.Id}" : null);
         if (kind == "up")
@@ -238,7 +297,26 @@ internal sealed partial class WorkspaceView
     private void Key(string kind, KeyEventArgs e)
     {
         var target = Target(e.OriginalSource);
-        if (target?.Element is TextBox { IsReadOnly: false }) return;
+        bool contextKey = e.Key == WpfKey.Apps || e.Key == WpfKey.F10 && Keyboard.Modifiers == ModifierKeys.Shift;
+        if (contextKey)
+        {
+            target ??= keyboardTarget;
+            if (target == null || target.Element is TextBox && !target.ChannelMenu) return;
+            if (kind == "keyDown" && !e.IsRepeat)
+            {
+                var position = target.Layout.TranslatePoint(new Point(target.Layout.ActualWidth / 2, target.Layout.ActualHeight / 2), stage);
+                RequestContext(target, position);
+            }
+            e.Handled = true;
+            return;
+        }
+        if (kind == "keyDown" && contextRequest != 0)
+        {
+            bool wasOpen = popup?.IsOpen == true;
+            CancelContext();
+            if (wasOpen && e.Key == WpfKey.Escape) { e.Handled = true; return; }
+        }
+        if (e.OriginalSource is TextBox { IsReadOnly: false } || target?.Element is TextBox { IsReadOnly: false }) return;
         string? name = KeyName(e.Key == WpfKey.System ? e.SystemKey : e.Key);
         if (name == null) return;
         bridge.Send(new { document, window, windowId, id = target?.Id ?? 0, action = "input", kind, key = name,

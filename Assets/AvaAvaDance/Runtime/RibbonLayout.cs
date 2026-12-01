@@ -1,20 +1,20 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        VisualElement transport,sharedBottom;
+        WorkspaceNode transport,sharedBottom;
         Toggle ribbonRepeat;
         SliderInt ribbonSeek;
         MinMaxSlider playbackLimits;
         Label playbackLastLabel;
         int playbackLimitMaximum = 100;
         Button transportPlayButton;
-        VisualElement playheadRuler;
+        WorkspaceNode playheadRuler;
         string transportStart="",transportEnd="";
         bool transportRepeat,showRibbonCurve;
 
@@ -33,11 +33,11 @@ namespace AvaAvaDance
         void ConfigureTransport()
         {
             ShowDialog("コマンドバーの設定",out var body);
-            var order=transportOrder.ToList();var hidden=new HashSet<string>(hiddenTransport);var list=new VisualElement();body.Add(list);
+            var order=transportOrder.ToList();var hidden=new HashSet<string>(hiddenTransport);var list=new WorkspaceNode();body.Add(list);
             void Draw(){
                 list.Clear();
                 foreach(var key in order.ToArray()){
-                    var row=new VisualElement();row.style.flexDirection=FlexDirection.Row;list.Add(row);
+                    var row=new WorkspaceNode();row.style.flexDirection=FlexDirection.Row;list.Add(row);
                     var check=new Toggle(transportDefaults.First(b=>b.id==key).label){value=!hidden.Contains(key)};check.style.flexGrow=1;row.Add(check);
                     check.RegisterValueChangedCallback(e=>{if(e.newValue)hidden.Remove(key);else hidden.Add(key);});
                     void Move(int step){int index=order.IndexOf(key);order.RemoveAt(index);order.Insert(index+step,key);Draw();}
@@ -60,7 +60,7 @@ namespace AvaAvaDance
             ribbonCollapsed=false;showRibbonCurve=true;ribbonFrameWidth=9;dopeFitSpacing=0;firstRow=0;firstFrame=Mathf.Max(0,frame-VisibleColumns+1);
             SelectRibbonTab(0);ResetAnimationLayout();PresentRibbonLayout(true);PresentTimeWindows();PresentOperationWindow();RefreshTimelineLabels();
         }
-        void BuildTransport(VisualElement workspace)
+        void BuildTransport(WorkspaceNode workspace)
         {
             transport=Box(workspace,"transport","command-bar");
             void Tool(string id,string label,System.Action action,System.Func<bool> enabled=null)=>
@@ -82,7 +82,7 @@ namespace AvaAvaDance
             ribbonSeek=new SliderInt(0,100){tooltip="現在フレーム"};seek.Add(ribbonSeek);
             playheadRuler = Box(seek, "time-ruler-ticks", "time-ruler-ticks");
             playheadRuler.pickingMode = PickingMode.Ignore;
-            BindDrawing(playheadRuler, DrawTimeRuler);
+            timelinePlots.Add(playheadRuler, TransportRulerState);
             ribbonSeek.RegisterValueChangedCallback(e=>SetFrame(e.newValue));
             ribbonRepeat = new Toggle("Loop") { name = "transport-loop" }; transport.Add(ribbonRepeat);
             var autoKeyToggle = new Toggle("Auto Key") { name = "auto-key",
@@ -143,31 +143,5 @@ namespace AvaAvaDance
             playbackLastLabel.text = last.ToString();
         }
 
-        void DrawTimeRuler(DesktopPainter pen)
-        {
-            float width = playheadRuler.contentRect.width;
-            if (width <= 0) return;
-            int end = Mathf.Max(1, ribbonSeek.highValue);
-            float X(int at) => 6 + Mathf.Max(0, width - 12) * at / end;
-            var tickColor = new Color32(136, 149, 163, 255);
-            for (int i = 0; i <= 20; i++)
-            {
-                float x = X(end * i / 20);
-                Line(pen, new Vector2(x, i % 5 == 0 ? 0 : 3), new Vector2(x, 7), tickColor);
-            }
-            if (selectedTrack != null)
-            {
-                float previous = float.NegativeInfinity;
-                foreach (int key in TransportKeyFrames())
-                {
-                    float x = X(key);
-                    if (x - previous < 1) continue;
-                    previous = x;
-                    Line(pen, new Vector2(x, 0), new Vector2(x, 8), new Color32(232, 129, 109, 255));
-                }
-            }
-            float cursor = X(frame);
-            Line(pen, new Vector2(cursor, 0), new Vector2(cursor, 10), new Color32(255, 219, 144, 255));
-        }
     }
 }

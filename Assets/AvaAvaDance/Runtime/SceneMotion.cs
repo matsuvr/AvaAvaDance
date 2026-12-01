@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -22,7 +22,7 @@ namespace AvaAvaDance
         Mesh floorMesh;
         Material floorMaterial;
 
-        void BuildTransformBar(VisualElement parent)
+        void BuildTransformBar(WorkspaceNode parent)
         {
             var bar = Box(parent, "transform-bar", "row", "transform-bar");
             channelStatus = Box(parent, "", "row", "channel-legend");
@@ -43,14 +43,14 @@ namespace AvaAvaDance
             }
         }
 
-        void BuildFrameBookmark(VisualElement bar)
+        void BuildFrameBookmark(WorkspaceNode bar)
         {
             Action(bar,"現在位置を記憶",true,()=>bookmark.value=frame).tooltip="現在フレームを右の移動先欄にコピーします。";
             bookmark=new IntegerField {tooltip="移動先フレーム",isDelayed=true}; bar.Add(bookmark);
             Action(bar,"移動",true,()=>SetFrame(bookmark.value)).tooltip="移動先欄のフレームを表示します（G）。";
         }
 
-        void BuildSceneControls(VisualElement bottom)
+        void BuildSceneControls(WorkspaceNode bottom)
         {
             camera = Panel(bottom, "camera", "カメラ操作");
             var options = Box(camera, "camera-options", "row");
@@ -98,7 +98,7 @@ namespace AvaAvaDance
             Action(actions, "登録", true, () => RegisterKey(EditingLight));
         }
 
-        void BuildViewControls(VisualElement parent)
+        void BuildViewControls(WorkspaceNode parent)
         {
             var views = Box(parent, "views", "view-buttons");
             string[] names = { "正面", "背面", "上面", "左面", "右面", "下面" };

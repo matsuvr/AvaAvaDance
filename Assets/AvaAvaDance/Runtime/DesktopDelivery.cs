@@ -11,8 +11,11 @@ namespace AvaAvaDance
         internal bool AcceptInput(long? displayed, long current) => Open && displayed == current;
         internal bool AcceptFrame(long layout, long document, long current) =>
             layout == Layout && AcceptInput(document, current);
+        internal bool AcceptMeasurement(long? layout, long? document, long current) =>
+            layout == Layout && AcceptInput(document, current);
         internal static bool AcceptWindow(int? displayed, int current) =>
             current > 0 && displayed == current;
         internal static bool AcceptRevision(long displayed, long current) => displayed == current;
+        internal static bool AcceptMenu(long? displayed, long current) => current > 0 && displayed == current;
     }
 }

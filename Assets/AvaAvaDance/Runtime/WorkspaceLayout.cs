@@ -1,7 +1,8 @@
+using Newtonsoft.Json.Linq;
 using System;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -12,21 +13,21 @@ namespace AvaAvaDance
         const float CompactWorkspaceWidth = WindowPlacement.CompactWorkspaceWidth;
         const int DefaultInspectorWidth = 270;
         const int DefaultViewportPercent = 58;
-        VisualElement workspaceBody, workspaceStage, viewportPane, keyframeEditor, inspectorSplitter;
-        VisualElement rightDock, dockContent, inlineCurvePane, graphPane, layerEditor, layerList;
-        VisualElement channelDetails, sceneAttributes, sceneKeyActions;
-        VisualElement[] inspectorPages;
+        WorkspaceNode workspaceBody, workspaceStage, viewportPane, keyframeEditor, inspectorSplitter;
+        WorkspaceNode rightDock, dockContent, inlineCurvePane, graphPane, layerEditor, layerList;
+        WorkspaceNode channelDetails, sceneAttributes, sceneKeyActions;
+        WorkspaceNode[] inspectorPages;
         Button[] inspectorTabs;
         DropdownField workspaceChoice;
         Label channelTarget;
-        VisualElement orientationAxes;
+        WorkspaceNode orientationAxes;
         WorkspacePreset workspacePreset;
         InspectorTab inspectorTab;
         bool inspectorCollapsed;
         float workspaceWidth = 1280;
         int inspectorWidth, viewportPercent;
 
-        void BuildAnimationWorkspace(VisualElement workspace)
+        void BuildAnimationWorkspace(WorkspaceNode workspace)
         {
             var menu = Box(workspace, "menu", "row", "menu");
             LoadExtensions();
@@ -47,7 +48,7 @@ namespace AvaAvaDance
             viewportNote.AddToClassList("viewport-note"); viewport.Add(viewportNote);
             orientationAxes = Box(viewport, "orientation", "orientation");
             orientationAxes.pickingMode = PickingMode.Ignore;
-            BindDrawing(orientationAxes, DrawOrientationAxes);
+            plotData.Add(orientationAxes, ViewOrientation);
             var vertical = Box(center, "viewport-splitter", "workspace-splitter", "horizontal-splitter");
 
             keyframeEditor = Box(center, "keyframe-editor", "keyframe-editor");
@@ -112,7 +113,7 @@ namespace AvaAvaDance
             ApplyWorkspaceSizing();
         }
 
-        void BuildInspector(VisualElement parent)
+        void BuildInspector(WorkspaceNode parent)
         {
             rightDock = Box(parent, "right-dock", "right-dock");
             dockContent = Box(rightDock, "dock-content", "dock-content");
@@ -123,7 +124,7 @@ namespace AvaAvaDance
             var rail = Box(rightDock, "dock-tabs-rail", "dock-tabs-rail");
             string[] labels = { "Channel Box", "Expressions", "Scene / Render", "Interpolation Curves" };
             string[] ids = { "channel", "expressions", "scene", "curve" };
-            inspectorPages = new VisualElement[labels.Length];
+            inspectorPages = new WorkspaceNode[labels.Length];
             inspectorTabs = new Button[labels.Length];
             for (int i = 0; i < labels.Length; i++)
             {
@@ -193,7 +194,7 @@ namespace AvaAvaDance
             MakeCollapsible(view, false);
         }
 
-        static void MakeCollapsible(VisualElement panel, bool open)
+        static void MakeCollapsible(WorkspaceNode panel, bool open)
         {
             var heading = (Label)panel[0];
             var children = panel.Children().Skip(1).ToArray();
@@ -228,6 +229,7 @@ namespace AvaAvaDance
             void Row(string name, MotionLayer layer)
             {
                 var row = Box(layerList, "", "row", "animation-layer");
+                row.userData = layer;
                 var button = Action(row, name, true, () => {
                     track.ActiveLayer = layer?.id;
                     if (layer == null || !layer.clips.Any(clip => clip.id == track.ActiveClip))
@@ -237,13 +239,7 @@ namespace AvaAvaDance
                 button.AddToClassList("layer-name");
                 button.EnableInClassList("active-tool", track.Target == layer);
                 if (layer == null) return;
-                var mute = Action(row, layer.muted ? "M" : "●", true, () => {
-                    var updated = track.Layers.ToList();
-                    var replacement = JsonUtility.FromJson<MotionLayer>(JsonUtility.ToJson(layer));
-                    replacement.muted = !layer.muted;
-                    updated[updated.IndexOf(layer)] = replacement;
-                    ApplyLayerEdit(track, updated, track.ActiveLayer, track.ActiveClip);
-                });
+                var mute = Action(row, layer.muted ? "M" : "●", true, () => ToggleLayerMute(track, layer));
                 mute.tooltip = layer.muted ? "レイヤーのミュートを解除" : "レイヤーをミュート";
             }
             Row("Base Animation", null);
@@ -258,7 +254,7 @@ namespace AvaAvaDance
 
         void PresentChannelTarget()
         {
-            VisualElement details = selectedTrack switch {
+            WorkspaceNode details = selectedTrack switch {
                 MotionTrack<CameraPose> => camera,
                 MotionTrack<LightPose> => light,
                 MotionTrack<AccessoryPose> => accessory,
@@ -339,7 +335,7 @@ namespace AvaAvaDance
             ChooseWorkspace(WorkspacePreset.Animation);
         }
 
-        void ResizeAnimationWorkspace(VisualElement workspace, float width, float height)
+        void ResizeAnimationWorkspace(WorkspaceNode workspace, float width, float height)
         {
             if (workspaceStage == null || !float.IsFinite(width) || !float.IsFinite(height)) return;
             workspaceWidth = width;
@@ -365,7 +361,7 @@ namespace AvaAvaDance
             keyframeEditor.style.flexGrow = 1 - ratio;
         }
 
-        static void BindSplitter(VisualElement splitter, bool horizontal, Func<float> initial, Action<float> resize, Action save)
+        static void BindSplitter(WorkspaceNode splitter, bool horizontal, Func<float> initial, Action<float> resize, Action save)
         {
             Vector2 origin = default;
             float size = 0;
@@ -385,7 +381,7 @@ namespace AvaAvaDance
             splitter.RegisterCallback<PointerCaptureOutEvent>(_ => save());
         }
 
-        void BuildToolbox(VisualElement parent)
+        void BuildToolbox(WorkspaceNode parent)
         {
             var tools = bone.Q("bone-tools");
             tools.RemoveFromHierarchy(); parent.Add(tools);
@@ -427,7 +423,7 @@ namespace AvaAvaDance
             ? "Open Create → Import model, or drop a model file here."
             : "「作成」メニューからモデルを読み込むか、ファイルをここへドロップしてください。";
 
-        void BuildViewportChrome(VisualElement parent)
+        void BuildViewportChrome(WorkspaceNode parent)
         {
             var menus = Box(parent, "viewport-menu", "row", "viewport-menu");
             var toolbar = Box(parent, "viewport-toolbar", "row", "viewport-toolbar");
@@ -440,7 +436,7 @@ namespace AvaAvaDance
             {
                 var button = Action(menus, title, true);
                 button.clicked += () => {
-                    var menu = new GenericDropdownMenu();
+                    var menu = new CommandMenuBuilder();
                     foreach (var id in ids)
                     {
                         bool marked = commands.TryGetValue(id, out var binding) && binding.Checked?.Invoke() == true;
@@ -467,27 +463,23 @@ namespace AvaAvaDance
 
         static void ShowViewportMenu(Button anchor, (string name, Action invoke)[] items)
         {
-            var menu = new GenericDropdownMenu();
+            var menu = new CommandMenuBuilder();
             foreach (var item in items) menu.AddItem(item.name, false, item.invoke);
             menu.DropDown(anchor.worldBound, anchor, false);
         }
 
-        void DrawOrientationAxes(DesktopPainter painter)
+        JObject ViewOrientation()
         {
-            if (previewCamera == null) return;
-            var origin = new Vector2(24, 24);
-            var axes = new[] { Vector3.right, Vector3.up, Vector3.forward };
-            var colors = new[] { new Color32(245, 112, 110, 255), new Color32(147, 222, 139, 255), new Color32(119, 180, 242, 255) };
-            for (int i = 0; i < axes.Length; i++)
+            var directions = new JArray();
+            if (previewCamera != null)
             {
-                Vector3 direction = previewCamera.transform.InverseTransformDirection(axes[i]);
-                var end = origin + 17 * new Vector2(direction.x, -direction.y);
-                Line(painter, origin, end, colors[i]);
-                painter.fillColor = colors[i];
-                painter.BeginPath();
-                painter.Circle(end, 2.5f);
-                painter.Fill();
+                foreach (var axis in new[] { Vector3.right, Vector3.up, Vector3.forward })
+                {
+                    var direction = previewCamera.transform.InverseTransformDirection(axis);
+                    directions.Add(new JArray(direction.x, -direction.y));
+                }
             }
+            return new JObject { ["type"] = "orientation", ["axes"] = directions };
         }
     }
 }

@@ -26,6 +26,8 @@ VIAddVersionKey /LANG=1033 "CompanyName" "${PUBLISHER}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) matsuvr and AvaAvaDance contributors"
 
 !define MUI_ABORTWARNING
+!define MUI_ICON "..\..\..\Icons\AvaAvaDance.ico"
+!define MUI_UNICON "..\..\..\Icons\AvaAvaDance.ico"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH

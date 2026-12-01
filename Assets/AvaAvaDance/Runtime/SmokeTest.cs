@@ -6,7 +6,7 @@ using System.Text;
 using System.Linq;
 using AvaAvaDance.Import;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 namespace AvaAvaDance
 {
     public sealed partial class DanceApp
@@ -195,7 +195,7 @@ namespace AvaAvaDance
                 if(args.Contains("-avaPhysBoneSmoke"))CheckPhysBones();
                 if(args.Contains("-avaPhysicsBakeSmoke"))CheckPhysicsBaking(directory);
                 if(args.Contains("-avaProjectTransportSmoke"))CheckProjectTransportRestore(directory);
-                Debug.Log("AVA_ROOT_RECT " + GetComponent<UnityEngine.UIElements.UIDocument>().rootVisualElement.worldBound + " VIEW=" + viewport.worldBound);
+                Debug.Log("AVA_ROOT_RECT " + MenuRoot.worldBound + " VIEW=" + viewport.worldBound);
                 Debug.Log("AVA_MOTION_TRACKS bones=" + actor.bones.Count + " morphs=" + morphGroups.Sum(g => g.Tracks.Count) +
                     " skippedShapes=" + actor.avatar.GetComponent<FbxOwnedResources>().SkippedShapes);
                 int expected=Array.IndexOf(args,"-avaExpectedShader");
@@ -281,17 +281,29 @@ namespace AvaAvaDance
                 if(result.StartsWith("PASS"))yield return CheckCurveDefaults(directory,error=>result=error);
                 if(!result.StartsWith("PASS")){SaveSmokeVerdict(directory,"-avaCurveSmoke",args[input+1],result);Application.Quit(1);yield break;}
             }
-            for(int i=0;i<20;i++) yield return null;
+            bool TimelineLabelsArranged()
+            {
+                if (timeline.worldBound.width <= 0 || timeline.worldBound.height <= 0) return false;
+                var labels = timeline.Children().OfType<Label>().ToList();
+                return labels.Count == Mathf.Min(TimelineRows - firstRow, VisibleRows) &&
+                    labels.All(label => label.worldBound.width > 0 && label.worldBound.height > 0);
+            }
+            if (NativeDesktopActive) yield return WaitForWpfLayout(TimelineLabelsArranged);
             yield return new WaitForEndOfFrame();
             bool captureBack = Array.IndexOf(args,"-avaSmokeBack")>=0;
             try
             {
-                var labels = timeline.Query<Label>(className: "track-name").ToList();
-                for (int i = 0; i < labels.Count; i++)
+                if (NativeDesktopActive)
                 {
-                    float center = timeline.WorldToLocal(labels[i].worldBound.center).y;
-                    if (Mathf.Abs(center - (i + 1.5f) * RowHeight) > 1)
-                        throw new Exception("Timeline row label is offset from its keys at row " + i + ": " + center);
+                    if (mainMeasuredLayout != desktopDelivery.Layout || !TimelineLabelsArranged())
+                        throw new Exception("WPF did not measure the visible timeline rows before capture.");
+                    var labels = timeline.Query<Label>(className: "track-name").ToList();
+                    for (int i = 0; i < labels.Count; i++)
+                    {
+                        float center = timeline.WorldToLocal(labels[i].worldBound.center).y;
+                        if (Mathf.Abs(center - (i + 1.5f) * RowHeight) > 1)
+                            throw new Exception("Timeline row label is offset from its keys at row " + i + ": " + center);
+                    }
                 }
                 WritePreview(Path.Combine(directory,"preview.png"));
                 if (captureBack) SetViewYaw(180);
@@ -312,20 +324,13 @@ namespace AvaAvaDance
                 if(captureBoneLayers)SelectRibbonTab(5);
                 else if(captureRibbon){ApplyProfile(true);SelectRibbonTab(1);if(drawOrder.Count>1)ChooseMode(drawOrder[0].label);}
                 else OpenGroup(MmdMenu.Bar[1]);
-                var rt=new RenderTexture(panel.targetTexture.width,panel.targetTexture.height,24,RenderTextureFormat.ARGB32);
-                var prior=panel.targetTexture;rt.Create();panel.targetTexture=rt;
                 try {
                     for(int i=0;i<4;i++)yield return null;
                     yield return new WaitForEndOfFrame();
-                    var previous=RenderTexture.active;var image=new Texture2D(rt.width,rt.height,TextureFormat.RGBA32,false);
-                    try {
-                        RenderTexture.active=rt;image.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);image.Apply();
-                        if(!image.GetPixels32().Any(c=>c.r>120 && c.a>240))throw new IOException("Blank menu panel.");
-                        string file=captureBoneLayers?"bone-layers.png":captureRibbon?"ribbon.png":"mmd-menu.png";
-                        File.WriteAllBytes(Path.Combine(directory,file),image.EncodeToPNG());
-                    } catch(Exception ex){result="FAIL "+ex;} finally {RenderTexture.active=previous;Destroy(image);}
+                    string file=captureBoneLayers?"bone-layers.png":captureRibbon?"ribbon.png":"mmd-menu.png";
+                    yield return CaptureLayout(Path.Combine(directory,file), reason => result = reason);
                 } finally {
-                    CloseMenu();panel.targetTexture=prior;rt.Release();Destroy(rt);
+                    CloseMenu();
                     if(captureBoneLayers)SelectRibbonTab(priorTab);
                     else if(captureRibbon)ApplyProfile(priorProfile);
                 }

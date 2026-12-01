@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AvaAvaDance.Import;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -16,7 +16,7 @@ namespace AvaAvaDance
         bool shaderInstalling;
         CancellationTokenSource shaderDownloadCancellation;
         const string ShaderButtonHint = "シェーダー、追加マテリアル・テクスチャを読み込み";
-        VisualElement dependencyNotice;
+        WorkspaceNode dependencyNotice;
         Label dependencyMessage;
         Actor noticeOwner;
 
@@ -28,12 +28,12 @@ namespace AvaAvaDance
             foreach (var request in target.missingAssets) yield return request;
         }
 
-        void SetupDependencyNotice(VisualElement bar)
+        void SetupDependencyNotice(WorkspaceNode bar)
         {
-            dependencyNotice = new VisualElement { name="dependency-notice" };
+            dependencyNotice = new WorkspaceNode { name="dependency-notice" };
             dependencyNotice.AddToClassList("row");
             bar.parent.Insert(bar.parent.IndexOf(bar)+1,dependencyNotice);
-            dependencyMessage = new Label { enableRichText=false };
+            dependencyMessage = new Label();
             dependencyNotice.Add(dependencyMessage);
             Action(dependencyNotice,"不足の詳細",true,ShowMissingShaderMaterials);
             Action(dependencyNotice,"閉じる",true,()=>ShowImportDependencies(null));
@@ -74,7 +74,7 @@ namespace AvaAvaDance
         {
             if (shaderInstalling || importing || exporting || modal != null || importDialog != null) return;
             CloseMenu();
-            var menu = new GenericDropdownMenu();
+            var menu = new CommandMenuBuilder();
             if (drawOrder.Any(model => Dependencies(model).Any()))
             {
                 menu.AddItem("不足しているシェーダー・素材を確認…", false, ShowMissingShaderMaterials);
@@ -96,7 +96,7 @@ namespace AvaAvaDance
                 .GroupBy(row=>(row.dep.Kind,identity:row.dep.Guid??row.dep.Name)).ToArray();
             Label Line(string text)
             {
-                var label=new Label(text) { enableRichText=false };
+                var label=new Label(text);
                 label.AddToClassList("shader-license-description"); body.Add(label);
                 return label;
             }
@@ -124,7 +124,7 @@ namespace AvaAvaDance
                 }
                 string url=dep.SearchUrl;
                 var link=Action(body,dep.Name==null ? "GUID で Google 検索" : "「"+dep.Name+"」を Google 検索",true,()=>Application.OpenURL(url));
-                link.enableRichText=false; link.tooltip=url;
+                link.tooltip=url;
                 var address=new TextField {value=url,isReadOnly=true};
                 address.AddToClassList("dependency-url");body.Add(address);
             }

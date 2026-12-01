@@ -2,22 +2,80 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
+        void CheckTimeRulerContext(MotionTrack track)
+        {
+            var original = keyClipboard.ToArray();
+            try
+            {
+                DesktopContext At(int at)
+                {
+                    float width = playheadRuler.contentRect.width;
+                    if (width <= 12) throw new InvalidOperationException("Time ruler has no usable width");
+                    var tick = new Vector2(6 + (width - 12) * at / ribbonSeek.highValue, 0);
+                    var menu = new DesktopContext { element = ribbonSeek, local = playheadRuler.ChangeCoordinatesTo(ribbonSeek, tick) };
+                    AddAnimationContext(menu);
+                    if (!menu.Valid()) throw new InvalidOperationException("Right-click failed to bind time ruler");
+                    return menu;
+                }
+                Action Entry(DesktopContext menu, string ja, string en)
+                {
+                    var item = menu.entries.Single(entry => (string)entry["label"] == AnimationLabel(ja, en));
+                    return menu.actions[(int)item["command"]];
+                }
+                int originalFirst = firstFrame;
+                UpdateTimeSelectionMap();
+                var map = TimeHitMapVersion(timeline, Vector2.zero);
+                if (!map.HasValue || !AcceptTimeHitMap(timeline, Vector2.zero, map))
+                    throw new InvalidOperationException("Displayed timeline map was rejected");
+                SetFirstFrame(originalFirst + 1);
+                if (AcceptTimeHitMap(timeline, Vector2.zero, map))
+                    throw new InvalidOperationException("Accepted right-click from before a timeline scroll");
+                SetFirstFrame(originalFirst);
+                SelectTrack(track); SetFrame(3); SelectKeys(19, 26, false);
+                var overSelection = At(19);
+                Entry(overSelection, "キーをコピー", "Copy keys")();
+                if (!keyClipboard.Select(k => k.Frame).SequenceEqual(new[] { 19, 26 }) || frame != 3)
+                    throw new InvalidOperationException("Right-click lost the key selection or moved the playhead");
+
+                var blank = At(51);
+                if (Entry(blank, "キーを削除", "Delete keys") != null)
+                    throw new InvalidOperationException("An empty cell retained a destructive key action");
+                Entry(blank, "キーを貼り付け", "Paste keys")();
+                if (track.EditKey(51) == null || track.EditKey(58) == null || track.EditKey(3) != null)
+                    throw new InvalidOperationException("Context paste did not use the pointed frame and key spacing");
+                var stale = At(51);
+                ApplyHistory(false);
+                if (track.EditKey(51) != null || track.EditKey(58) != null || stale.Valid())
+                    throw new InvalidOperationException("Undo did not restore the key group and invalidate its menu");
+                if (Entry(At(0), "キーを削除", "Delete keys") != null)
+                    throw new InvalidOperationException("Context menu allowed deletion of a base zero key");
+            }
+            finally
+            {
+                keyClipboard.Clear(); keyClipboard.AddRange(original);
+                RefreshKeyButtons();
+            }
+        }
+
         System.Collections.IEnumerator CheckWorkspaceEditing(string directory, Action<string> complete)
         {
-            var surface = new RenderTexture(1440, 960, 24, RenderTextureFormat.ARGB32);
-            surface.Create();
-            var previousTarget = panel.targetTexture;
-            panel.targetTexture = surface;
+            if (!NativeDesktopActive)
+            {
+                complete("FAIL workspace editing requires the WPF desktop executable.");
+                yield break;
+            }
+            smokeWorkspaceSize = new Vector2(1440, 960);
             try
             {
                 outlinerOpen = true; ApplyWorkspaceSizing();
-                for (int i = 0; i < 6; i++) yield return null;
+                yield return WaitForWpfLayout(() => MenuRoot.Q<Toggle>("auto-key").worldBound.width >= 14
+                    && playheadRuler.worldBound.width > 12);
                 string error = null;
                 try
                 {
@@ -28,14 +86,38 @@ namespace AvaAvaDance
                     var owner = actor;
                     var bones = owner.bones.Take(2).ToArray();
                     Check(bones.Length == 2, "Fixture must contain two selectable bones");
+                    DesktopContext ContextFor(WorkspaceNode element)
+                    {
+                        var result = new DesktopContext { element = element, local = element.contentRect.center };
+                        AddSceneContext(result);
+                        Check(result.Valid(), "Context guards accept the displayed target");
+                        return result;
+                    }
+                    void Invoke(DesktopContext menu, string label)
+                    {
+                        var entry = menu.entries.First(node => (string)node["label"] == label);
+                        Check(menu.Valid() && (bool)entry["enabled"], "Enabled context action: " + label);
+                        menu.actions[(int)entry["command"]]();
+                    }
                     outlinerSearch.value = bones[1].Track.Name;
                     var item = outlinerRows.First(row => row.item.Track == bones[1].Track);
+                    SelectTrack(bones[0].Track);
+                    var objectMenu = ContextFor(item.name);
+                    Invoke(objectMenu, SceneLabel("選択", "Select") + "  " + bones[1].Track.Name);
+                    Check(selectedTrack == bones[1].Track && !objectMenu.Valid(), "Outliner context uses the clicked row and rejects stale selection");
                     ClickSmokeButton(item.name);
                     Check(modelMode && selectedTrack == bones[1].Track, "Outliner search and click");
                     outlinerSearch.value = "";
                     var root = outlinerRoots.First(node => node.Owner == owner);
                     SelectOutlinerItem(root, true, false);
                     Check(selectedRows.Contains(root.Track) && selectedRows.Contains(bones[1].Track), "Outliner multi-selection");
+                    var originalLabel = owner.label;
+                    string renamed = originalLabel + " test";
+                    Check(RenameSceneObject(root.Track, renamed) && CaptureProject().label == renamed &&
+                        modeField.value == renamed && selectedRows.Contains(bones[1].Track),
+                        "Model rename reaches the project and keeps selected bone identities");
+                    ApplyHistory(false);
+                    Check(owner.label == originalLabel, "Model rename undo");
                     var scale = owner.placementScale;
                     modelScaleField.value = 1.5f;
                     Check(Mathf.Abs(owner.placementRoot.localScale.x - 1.5f) < .001f &&
@@ -50,14 +132,14 @@ namespace AvaAvaDance
                     var original = track.Current;
                     var toggle = MenuRoot.Q<Toggle>("auto-key");
                     Check(!toggle.value && track.KeyAt(17) == null, "Auto Key starts disabled");
-                    var checkmark = toggle.Q(className: "unity-toggle__checkmark");
-                    Check(checkmark != null && checkmark.worldBound.width >= 14 &&
-                        toggle.worldBound.Contains(checkmark.worldBound.center), "Auto Key checkbox is visible");
+                    Check(toggle.worldBound.width >= 14 && toggle.worldBound.height >= 14,
+                        "Auto Key checkbox is visible: " + toggle.worldBound + ", viewport: " + viewport.worldBound + ", workspace: " + MenuRoot.worldBound);
                     transformFields[0].value += .25f;
                     transformFields[1].value += .5f;
                     Check(transformFields[0].ClassListContains("channel-draft") && track.KeyAt(17) == null,
                         "Edited channels remain draft with Auto Key disabled");
-                    RegisterChannels(track, new[] { 0 });
+                    var channelMenu = ContextFor(transformFields[0]);
+                    Invoke(channelMenu, SceneLabel("選択チャネルを登録", "Key selected channels"));
                     Check(track.KeyAt(17) is BonePose registered &&
                         registered.Position.x != original.Position.x && registered.Position.y == original.Position.y &&
                         track.Current.Position.y != original.Position.y &&
@@ -92,8 +174,13 @@ namespace AvaAvaDance
                         "Move selected keys as a group");
                     FrameDopeSheet(false);
                     Check(firstFrame == 0 && firstFrame + VisibleColumns > 26, "Frame all keys");
+                    CheckTimeRulerContext(track);
 
                     var camera = cameraTrack.Current;
+                    Check(SceneTriangleHit(new Vector3(.2f, .2f, -1), Vector3.forward, Vector3.zero,
+                        Vector3.right, Vector3.up, out float depth) && Mathf.Approximately(depth, 1) &&
+                        !SceneTriangleHit(new Vector3(.9f, .9f, -1), Vector3.forward, Vector3.zero,
+                            Vector3.right, Vector3.up, out _), "Viewport picking distinguishes a mesh from the blank half of its bounds");
                     FrameViewport(true);
                     var orbit = ViewportView;
                     DragViewportCamera(new Vector2(16, 5), 0, true, false, false);
@@ -111,14 +198,14 @@ namespace AvaAvaDance
                 catch (Exception ex) { error = "FAIL workspace editing: " + ex; }
                 if (error != null) { complete(error); yield break; }
 
-                for (int i = 0; i < 5; i++) yield return null;
-                yield return new WaitForEndOfFrame();
-                CaptureLayout(surface, Path.Combine(directory, "editing-workspace.png"));
+                yield return WaitForWpfLayout();
+                yield return CaptureLayout(Path.Combine(directory, "editing-workspace.png"), reason => error = reason);
+                if (error != null) { complete(error); yield break; }
                 SetKeyframeTab(1);
                 SelectInspector(InspectorTab.Curve);
-                for (int i = 0; i < 5; i++) yield return null;
-                yield return new WaitForEndOfFrame();
-                CaptureLayout(surface, Path.Combine(directory, "interpolation-curves.png"));
+                yield return WaitForWpfLayout();
+                yield return CaptureLayout(Path.Combine(directory, "interpolation-curves.png"), reason => error = reason);
+                if (error != null) { complete(error); yield break; }
 
                 try
                 {
@@ -133,16 +220,18 @@ namespace AvaAvaDance
             }
             finally
             {
-                panel.targetTexture = previousTarget;
-                surface.Release(); Destroy(surface);
+                smokeWorkspaceSize = null;
             }
         }
 
         System.Collections.IEnumerator CheckWorkspaceLayout(string directory,Action<string> complete)
         {
             bool priorMode = modelMode;
-            float priorScale = panel.scale;
-            var priorTarget = panel.targetTexture;
+            if (!NativeDesktopActive)
+            {
+                complete("FAIL workspace layout requires the WPF desktop executable.");
+                yield break;
+            }
             var scroll = MenuRoot.Q<ScrollView>();
             var priorOffset = scroll.scrollOffset;
             var priorInspector = inspectorTab;
@@ -156,9 +245,8 @@ namespace AvaAvaDance
                     (2160, 1420, 1.5f), (2100, 700, 1f), (900, 1400, 1f), (900, 900, 1f), (640, 480, 1f),
                     (1280, 900, 2f), (360, 640, 1f), (1575, 800, 1.5f), (256, 240, 1f), (1024, 720, 1f) })
                 {
-                    var target = new RenderTexture(size.Item1, size.Item2, 24, RenderTextureFormat.ARGB32);
-                    target.Create(); panel.targetTexture = target; panel.scale = size.Item3;
-                    try
+                    smokeWorkspaceSize = new Vector2(size.Item1 / size.Item3, size.Item2 / size.Item3);
+                    yield return WaitForWpfLayout();
                     {
                         foreach (bool model in new[] { false, true })
                         foreach (InspectorTab tab in Enum.GetValues(typeof(InspectorTab)))
@@ -166,14 +254,18 @@ namespace AvaAvaDance
                             if (error != null) break;
                             ChangeMode(model); SelectInspector(tab);
                             scroll.scrollOffset = Vector2.zero;
-                            for (int i = 0; i < 5; i++) yield return null;
-                            yield return new WaitForEndOfFrame();
+                            yield return WaitForWpfLayout();
+                            bool fullSize = size == (1280, 900, 1f) || size == (1920, 1080, 1f);
+                            bool saveImage = model && (size == (1280, 900, 1f) || size == (360, 640, 1f) && tab == InspectorTab.Channels);
+                            var image = saveImage || fullSize && shaderAddButton.ClassListContains("missing-shaders")
+                                ? CaptureNativeWorkspace(1600, 0) : null;
+                            while (image != null && !image.IsCompleted) yield return null;
                             try
                             {
                                 void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
                                 var root = MenuRoot.worldBound;
                                 Check(status.worldBound.yMin >= root.yMin - 1 && status.worldBound.yMax <= root.yMax + 1,
-                                    "The status line must remain visible at every window size and DPI");
+                                    "The status line must remain visible: " + status.worldBound + ", root: " + root);
                                 var view = viewport.worldBound;
                                 var sheet = timeline.worldBound;
                                 var stage = workspaceStage.worldBound;
@@ -181,7 +273,7 @@ namespace AvaAvaDance
                                 bool wide = !workspaceBody.ClassListContains("stacked-workspace");
                                 Check(Mathf.Abs(root.width - size.Item1 / size.Item3) < 1 &&
                                       Mathf.Abs(root.height - size.Item2 / size.Item3) < 1, "Unexpected panel size " + root);
-                                Check(view.height >= 100 && sheet.height > 0 && view.yMax <= sheet.yMin, "Viewport/Dope Sheet overlap or zero height");
+                                Check(view.height >= 100 && sheet.height > 0 && view.yMax <= sheet.yMin, "Viewport/Dope Sheet overlap or zero height: " + view + ", " + sheet);
                                 Check(wide ? stage.xMax <= dock.xMin + 1 : stage.yMax <= dock.yMin + 1, "Dock overlaps editing region");
                                 Check(dock.width > 0 && dock.yMax <= scroll.contentContainer.worldBound.yMax + 1 &&
                                       scroll.contentViewport.worldBound.yMax <= status.worldBound.yMin + 1,
@@ -190,14 +282,13 @@ namespace AvaAvaDance
                                     inspectorPages[(int)tab].worldBound.height > 0, "Inspector selection or model context lost");
                                 foreach (var button in inspectorTabs)
                                     Check(button.worldBound.height > 0 && button.worldBound.xMax <= dock.xMax + 1, "Inspector tab unreachable");
-                                if (size == (1280, 900, 1f) || size == (1920, 1080, 1f))
+                                if (fullSize)
                                 {
                                     Check(sheet.yMax <= root.yMax && view.yMin >= root.yMin && Mathf.Abs(status.worldBound.yMax - root.yMax) <= 3,
                                         "Initial viewport, timeline, and status must fill the workspace");
                                     if (shaderAddButton.ClassListContains("missing-shaders"))
                                     {
-                                        Color32 color = shaderAddButton.resolvedStyle.backgroundColor;
-                                        Check(color.r == 255 && color.g == 213 && color.b == 111 &&
+                                        Check(WpfContainsColor(image.GetAwaiter().GetResult(), shaderAddButton, new Color32(255, 213, 111, 255)) &&
                                             shaderAddButton.worldBound.xMax <= root.xMax + 1, "Missing shader warning must stay visible");
                                     }
                                 }
@@ -205,8 +296,8 @@ namespace AvaAvaDance
                                     MenuRoot.Q("viewport-menu"), MenuRoot.Q("viewport-toolbar"), MenuRoot.Q("range-slider-bar") })
                                     CheckLayoutChildren(row);
                                 report.AppendLine($"{size} model={model} tab={tab} viewport={view} timeline={sheet} dock={dock} status={status.worldBound}");
-                                if ((size == (1280, 900, 1f) && model) || (size == (360, 640, 1f) && model && tab == InspectorTab.Channels))
-                                    CaptureLayout(target, Path.Combine(directory, $"{size.Item1}x{size.Item2}-{tab}.png"));
+                                if (saveImage)
+                                    SaveLayout(image.GetAwaiter().GetResult(), Path.Combine(directory, $"{size.Item1}x{size.Item2}-{tab}.png"));
                                 cases++;
                             }
                             catch (Exception ex) { error = $"FAIL {size} model={model} tab={tab}: {ex}"; }
@@ -214,7 +305,7 @@ namespace AvaAvaDance
                             if (workspaceBody.ClassListContains("stacked-workspace"))
                             {
                                 scroll.ScrollTo(rightDock);
-                                yield return null;
+                                yield return WaitForWpfLayout(() => rightDock.worldBound.Overlaps(scroll.contentViewport.worldBound));
                                 if (!rightDock.worldBound.Overlaps(scroll.contentViewport.worldBound))
                                     error = "FAIL: compact inspector cannot be scrolled into view";
                             }
@@ -223,47 +314,89 @@ namespace AvaAvaDance
                         {
                             SelectInspector(InspectorTab.Scene);
                             SetKeyframeTab(1);
-                            for (int i = 0; i < 3; i++) yield return null;
+                            yield return WaitForWpfLayout(() => graphCanvas.worldBound.height > 0);
                             yield return new WaitForEndOfFrame();
                             if (!graphDockTab || graphCanvas.worldBound.height <= 0 || VisibleColumns <= 1)
-                                error = "FAIL: Graph Editor is not visible";
-                            else CaptureLayout(target, Path.Combine(directory, "1280x900-Graph.png"));
+                                error = "FAIL: Graph Editor is not visible: " + graphCanvas.worldBound;
+                            else yield return CaptureLayout(Path.Combine(directory, "1280x900-Graph.png"), reason => error = reason);
                             SetKeyframeTab(2);
-                            for (int i = 0; i < 3; i++) yield return null;
+                            yield return WaitForWpfLayout(() => waveform.worldBound.height >= 60);
                             if (!audioDockTab || waveform.worldBound.height < 60 || !timeline.ClassListContains("hidden"))
-                                error = "FAIL: Audio editor is not visible";
+                                error = "FAIL: Audio editor is not visible: " + waveform.worldBound;
                             SetKeyframeTab(0);
                         }
                     }
-                    finally { panel.targetTexture = priorTarget; target.Release(); Destroy(target); }
                     if (error != null) break;
                 }
             }
             finally
             {
-                panel.targetTexture = priorTarget; panel.scale = priorScale;
+                smokeWorkspaceSize = null;
                 SelectInspector(priorInspector); ChangeMode(priorMode); scroll.scrollOffset = priorOffset;
                 File.WriteAllText(Path.Combine(directory, "layout.txt"), report.ToString());
             }
             complete(error ?? $"PASS workspace layout: {cases} inspector, scene/model, size and DPI combinations");
         }
 
-        static void CaptureLayout(RenderTexture target,string path)
+        Vector2? smokeWorkspaceSize;
+
+        System.Collections.IEnumerator WaitForWpfLayout(Func<bool> arranged = null)
         {
-            var previous=RenderTexture.active;
-            var image=new Texture2D(target.width,target.height,TextureFormat.RGBA32,false);
-            try{
-                RenderTexture.active=target;
-                image.ReadPixels(new Rect(0,0,target.width,target.height),0,0);
-                image.Apply();
-                File.WriteAllBytes(path,image.EncodeToPNG());
-            }finally{RenderTexture.active=previous;Destroy(image);}
+            // Exercise the same generation handshake as a resize. Old geometry
+            // cannot satisfy the wait when the next inspector page has just opened.
+            desktopDelivery.Resize();
+            double deadline = Time.realtimeSinceStartupAsDouble + 35;
+            while ((mainMeasuredLayout != desktopDelivery.Layout || viewport.worldBound.width <= 0 ||
+                    arranged != null && !arranged() ||
+                    smokeWorkspaceSize is Vector2 size && Vector2.Distance(MenuRoot.worldBound.size, size) > 1) &&
+                Time.realtimeSinceStartupAsDouble < deadline) yield return null;
         }
 
-        static void CheckLayoutChildren(VisualElement parent)
+        System.Collections.IEnumerator CaptureLayout(string path, Action<string> failed)
+        {
+            var capture = CaptureNativeWorkspace(1600, 0);
+            while (!capture.IsCompleted) yield return null;
+            try { SaveLayout(capture.GetAwaiter().GetResult(), path); }
+            catch (Exception ex) { failed("FAIL WPF capture: " + ex); }
+        }
+
+        void SaveLayout(byte[] png, string path)
+        {
+            var image = new Texture2D(2, 2);
+            try
+            {
+                if (!image.LoadImage(png) || !image.GetPixels32().Any(c => c.r > 120 && c.a > 240))
+                    throw new IOException("Blank WPF workspace capture.");
+                File.WriteAllBytes(path, png);
+            }
+            finally { Destroy(image); }
+        }
+
+        bool WpfContainsColor(byte[] png, WorkspaceNode control, Color32 color)
+        {
+            var image = new Texture2D(2, 2);
+            try
+            {
+                if (!image.LoadImage(png)) return false;
+                var bounds = control.worldBound;
+                var root = MenuRoot.worldBound;
+                float sx = image.width / root.width, sy = image.height / root.height;
+                var pixels = image.GetPixels32();
+                for (int y = Math.Max(0, Mathf.CeilToInt(bounds.yMin * sy)); y < Math.Min(image.height, bounds.yMax * sy); y++)
+                for (int x = Math.Max(0, Mathf.CeilToInt(bounds.xMin * sx)); x < Math.Min(image.width, bounds.xMax * sx); x++)
+                {
+                    var value = pixels[(image.height - 1 - y) * image.width + x];
+                    if (value.r == color.r && value.g == color.g && value.b == color.b) return true;
+                }
+                return false;
+            }
+            finally { Destroy(image); }
+        }
+
+        static void CheckLayoutChildren(WorkspaceNode parent)
         {
             var bounds=parent.worldBound;
-            var children=parent.Children().Where(e=>e.resolvedStyle.display!=DisplayStyle.None && e.worldBound.width>0).ToArray();
+            var children=parent.Children().Where(e=>!e.Hidden && e.worldBound.width>0).ToArray();
             for(int i=0;i<children.Length;i++){
                 var child=children[i];var rect=child.worldBound;
                 if(rect.xMin<bounds.xMin-1 || rect.xMax>bounds.xMax+1 || rect.yMin<bounds.yMin-1 || rect.yMax>bounds.yMax+1)
@@ -370,15 +503,14 @@ namespace AvaAvaDance
                 {
                     SelectRibbonTab(6);
                     var button=ribbonTools.Query<Button>().ToList().Single(b=>b.tooltip==effects.Japanese);
-                    using(var open=NavigationSubmitEvent.GetPooled()) { open.target=button;button.SendEvent(open); }
-                    var popup=MenuRoot.panel.visualTree.Q(className:GenericDropdownMenu.ussClassName);
-                    var labels=popup.Query<Label>(className:GenericDropdownMenu.labelUssClassName).ToList();
+                    button.SendEvent(new NavigationSubmitEvent());
+                    var popup=MenuRoot.panel.visualTree.Q(className:CommandMenuBuilder.PopupClass);
+                    var labels=popup.Query<Label>(className:CommandMenuBuilder.LabelClass).ToList();
                     if(!labels.Select(l=>l.text).SequenceEqual(effects.Children.Select(e=>e.Label(false))))
                         throw new Exception("Ribbon effect menu commands");
                     var target=labels.Last();
-                    using(var end=KeyDownEvent.GetPooled(new Event{type=EventType.KeyDown,keyCode=KeyCode.End}))
-                    { end.target=target;target.SendEvent(end); }
-                    using(var submit=NavigationSubmitEvent.GetPooled()) { submit.target=target;target.SendEvent(submit); }
+                    target.SendEvent(new KeyDownEvent { keyCode=KeyCode.End});
+                    target.SendEvent(new NavigationSubmitEvent());
                     if(!status.text.StartsWith("AvaAvaEffect ",StringComparison.Ordinal) || popup.panel!=null)
                         throw new Exception("Ribbon effect menu selection");
                 }
@@ -449,10 +581,9 @@ namespace AvaAvaDance
 
         void ClickSmokeButton(Button button)
         {
-            MenuRoot.panel.Pick(Vector2.zero);
-            var at=button.worldBound.center;
-            using(var down=PointerDownEvent.GetPooled(new Event{type=EventType.MouseDown,mousePosition=at,button=0})){down.target=button;button.SendEvent(down);}
-            using(var up=PointerUpEvent.GetPooled(new Event{type=EventType.MouseUp,mousePosition=at,button=0})){up.target=button;button.SendEvent(up);}
+            var submit = new NavigationSubmitEvent();
+            submit.target = button;
+            button.SendEvent(submit);
         }
 
         System.Collections.IEnumerator CheckCurveTools(string directory,Action<string> fail)
@@ -475,12 +606,12 @@ namespace AvaAvaDance
                 var pose=(BonePose)track.KeyAt(at);var actual=CurveSet.Get(pose.Curves,axis);
                 Check(Vector2.Distance(actual.First,expected.First)<.0001f && Vector2.Distance(actual.Second,expected.Second)<.0001f,"Curve mismatch at "+at+" / "+axis);
             }
-            void Drag(VisualElement graph,Rect area,EaseCurve from,EaseCurve to){
+            void Drag(WorkspaceNode graph,Rect area,EaseCurve from,EaseCurve to){
                 Vector2 At(Vector2 v)=>graph.LocalToWorld(new Vector2(area.xMin+area.width*v.x,area.yMax-area.height*v.y));
                 var first=At(from.First);var last=At(to.First);
-                using(var down=PointerDownEvent.GetPooled(new Event{type=EventType.MouseDown,mousePosition=first,button=0})){down.target=graph;graph.SendEvent(down);}
-                using(var move=PointerMoveEvent.GetPooled(new Event{type=EventType.MouseDrag,mousePosition=last,button=0})){move.target=graph;graph.SendEvent(move);}
-                using(var up=PointerUpEvent.GetPooled(new Event{type=EventType.MouseUp,mousePosition=last,button=0})){up.target=graph;graph.SendEvent(up);}
+                graph.SendEvent(new PointerDownEvent { position=first,button=0});
+                graph.SendEvent(new PointerMoveEvent { position=last,button=0});
+                graph.SendEvent(new PointerUpEvent { position=last,button=0});
             }
             try{
                 File.WriteAllText(Path.Combine(directory,"curve-track.txt"),track.Name);
@@ -594,12 +725,12 @@ namespace AvaAvaDance
 
         void CheckWorkspaceInput()
         {
-            void Press(KeyCode key,EventModifiers modifiers,VisualElement target=null)
+            void Press(KeyCode key,InputModifiers modifiers,WorkspaceNode target=null)
             {
                 var shell = MenuRoot.Q("workspace"); shell.Focus();
                 target ??= shell; target.Focus();
-                using(var down=KeyDownEvent.GetPooled(new Event{type=EventType.KeyDown,keyCode=key,modifiers=modifiers})){down.target=target;target.SendEvent(down);}
-                using(var up=KeyUpEvent.GetPooled(new Event{type=EventType.KeyUp,keyCode=key,modifiers=modifiers})){up.target=target;target.SendEvent(up);}
+                target.SendEvent(new KeyDownEvent { keyCode=key,modifiers=modifiers});
+                target.SendEvent(new KeyUpEvent { keyCode=key,modifiers=modifiers});
             }
             void Click(Button button)=>ClickSmokeButton(button);
             ApplyProfile(true); Click(graphTab);
@@ -611,11 +742,11 @@ namespace AvaAvaDance
             Click(timeTab);if(audioDockTab || timeline.ClassListContains("hidden"))throw new Exception("Timeline panel activation");
             MenuRoot.panel.Pick(Vector2.zero);
             int before=frame;
-            Press(KeyCode.RightArrow,EventModifiers.None,transformFields[0]);
+            Press(KeyCode.RightArrow,InputModifiers.None,transformFields[0]);
             if(before!=frame)throw new Exception("Field input leaked to timeline");
-            Press(KeyCode.M,EventModifiers.Control);
+            Press(KeyCode.M,InputModifiers.Control);
             if(!bookmarks.Contains(frame))throw new Exception("Bookmark shortcut");
-            Press(KeyCode.Z,EventModifiers.Control);
+            Press(KeyCode.Z,InputModifiers.Control);
             if(bookmarks.Contains(frame))throw new Exception("Bookmark undo");
             var scoped=keyOverrides;const string timelineKey="タイムライン|F11",viewKey="ビューポート|F11";
             bool initialAxes=localAxes;
@@ -623,19 +754,19 @@ namespace AvaAvaDance
             try{
                 scoped[timelineKey]="transform.space.toggle";scoped[viewKey]="timeline.bookmark.toggleAtCurrent";
                 MenuRoot.Q("workspace").Focus();
-                using (var probe = KeyDownEvent.GetPooled(new Event{type=EventType.KeyDown,keyCode=KeyCode.F11}))
                 {
+                    var probe = new KeyDownEvent { keyCode=KeyCode.F11};
                     probe.target = timeline;
                     if (!RouteNamedKey(probe))
                         throw new Exception("Timeline shortcut routing: area="+CurrentKeyArea(timeline)+", key="+Chord(probe)+
                             ", input="+EditingField(timeline,probe.keyCode)+", focus="+MenuRoot.focusController.focusedElement);
                 }
                 if(localAxes==initialAxes || bookmarks.Contains(frame))throw new Exception("Timeline shortcut scope: axes changed="+(localAxes!=initialAxes)+" bookmark="+bookmarks.Contains(frame));
-                Press(KeyCode.F11,EventModifiers.None,viewport);
+                Press(KeyCode.F11,InputModifiers.None,viewport);
                 if(!bookmarks.Contains(frame))throw new Exception("Viewport shortcut scope");
                 ApplyHistory(false);
                 MenuRoot.panel.Pick(Vector2.zero);
-                Press(KeyCode.F11,EventModifiers.None,timeline);
+                Press(KeyCode.F11,InputModifiers.None,timeline);
                 if(localAxes!=initialAxes || bookmarks.Contains(frame))throw new Exception("Scoped shortcut restoration");
             }finally{
                 if(oldTimeline)scoped[timelineKey]=savedTimeline;else scoped.Remove(timelineKey);
@@ -645,7 +776,7 @@ namespace AvaAvaDance
                 (0xe2,(char)92,KeyCode.Backslash),(0xdc,(char)92,KeyCode.None)}){
                 symbol=new SymbolKey{vk=pair.Item1,glyph=pair.Item2};
                 var hand=MenuRoot.Q("workspace");hand.Focus();var label=symbol.Label;
-                using(var down=KeyDownEvent.GetPooled(new Event{type=EventType.KeyDown,keyCode=label})){down.target=hand;hand.SendEvent(down);}
+                hand.SendEvent(new KeyDownEvent { keyCode=label});
                 if(transformKey!=pair.Item3)throw new Exception("Symbol routing "+symbol.Id);
                 if(transformKey!=KeyCode.None){
                     var original=actor.selectedBone.Track.Current;
@@ -653,7 +784,7 @@ namespace AvaAvaDance
                     var after=actor.selectedBone.Track.Current;
                     if(original.Position!=after.Position || original.Rotation!=after.Rotation)throw new Exception("Horizontal held gesture");
                 }
-                using(var up=KeyUpEvent.GetPooled(new Event{type=EventType.KeyUp,keyCode=label})){up.target=hand;hand.SendEvent(up);}
+                hand.SendEvent(new KeyUpEvent { keyCode=label});
                 if(transformKey!=KeyCode.None)throw new Exception("Symbol release");
                 symbol=default;
             }

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -14,13 +14,11 @@ namespace AvaAvaDance
         int scrollOrigin,rowOrigin,clickFrame;
         MotionTrack clickTrack;
         bool extendSelection;
-        VisualElement contextLayer;
 
         TimeWindow dragWindow;
         int TimeAt(float x,TimeWindow window)=>Mathf.Clamp((window?.First??firstFrame)+Mathf.FloorToInt((x-NameWidth)/(window?.Spacing??FrameWidth)),0,MaxFrame);
         int RowAt(float y,TimeWindow window)=>(window?.Top??firstRow)+Mathf.FloorToInt(y/RowHeight)-1;
         void CancelTimelineDrag(TimeWindow window){if(dragWindow==window){timeDrag=TimeDrag.None;dragWindow=null;}}
-        void CloseTimelineMenu(){contextLayer?.RemoveFromHierarchy();contextLayer=null;}
         static bool SetRibbonLayer(MotionTrack track,MotionLayer layer,bool name,int at)
         {
             var active=layer?.clips.Find(c=>c.id==track.ActiveClip);
@@ -31,44 +29,10 @@ namespace AvaAvaDance
             track.ActiveLayer=layer?.id;track.ActiveClip=active?.id;
             return true;
         }
-        void TimelineMenu(Vector2 world,bool row,VisualElement host=null)
-        {
-            CloseTimelineMenu();
-            host??=MenuRoot;contextLayer=Box(host,"timeline-commands","mmd-menu-overlay");
-            contextLayer.focusable=true;
-            var list=new ScrollView(ScrollViewMode.Vertical){name="commands"};
-            list.AddToClassList("mmd-dropdown");
-            contextLayer.Add(list);
-            list.style.width=200;
-            list.style.maxWidth=Length.Percent(100);
-            list.style.maxHeight=Length.Percent(100);
-            var anchor=host.WorldToLocal(world);
-            void Place(GeometryChangedEvent _){
-                list.style.left=Mathf.Clamp(anchor.x,0,Mathf.Max(0,host.contentRect.width-list.layout.width));
-                list.style.top=Mathf.Clamp(anchor.y,0,Mathf.Max(0,host.contentRect.height-list.layout.height));
-            }
-            list.RegisterCallback<GeometryChangedEvent>(Place);
-            contextLayer.RegisterCallback<GeometryChangedEvent>(Place);
-            void Add(string label,Action action,bool enabled=true)=>Action(list,label,enabled,()=>{CloseTimelineMenu();action();});
-            if(row && selectedTrack?.SupportsLayers==true){Add("レイヤー追加",()=>EditLayer(true));Add("レイヤー設定",()=>EditLayer(false),selectedTrack.Target!=null);}
-            Add("登録",RegisterSelection);Add("切り取り",CutKeys,EditKeys().Any());Add("コピー",CopyKey,EditKeys().Any());
-            Add("貼り付け",()=>PasteOriginalKeys(false),CanPasteOriginal());Add("削除",DeleteKeys,EditKeys().Any());
-            Add("反転貼り付け", () => Execute(Command.PasteMirroredKeys), Available(Command.PasteMirroredKeys));
-            Add("時間伸縮…", () => Execute(Command.ScaleKeyframes), Available(Command.ScaleKeyframes));
-            Add("列挿入", () => ShiftRibbonColumn(true)); Add("列削除", () => ShiftRibbonColumn(false));
-            var timeWindow = floatingTime?.Root == host ? floatingTime : null;
-            Add("全キーを表示 (A)", () => FrameDopeSheet(false, timeWindow));
-            Add("選択キーを表示 (F)", () => FrameDopeSheet(true, timeWindow), EditKeys().Any());
-            Add("ブックマーク",ToggleBookmark);
-            Add("ブックマークをすべて削除…",ConfirmClearBookmarks,bookmarks.Count>0);
-            contextLayer.RegisterCallback<PointerDownEvent>(e=>{if(e.target==contextLayer){CloseTimelineMenu();e.StopImmediatePropagation();}});
-            contextLayer.Focus();
-        }
-
         void RibbonTimelineDown(PointerDownEvent e,TimeWindow window=null)
         {
             if(timeDrag!=TimeDrag.None || importing || exporting || modal != null || dragging) return;
-            bool toggle = e.ctrlKey || e.commandKey;
+            bool toggle = e.ctrlKey;
             var board=window?.Board??timeline;
             if(e.button==3 || e.button==4){JumpKey(e.button==4);e.StopPropagation();return;}
             timeOrigin=timePoint=e.localPosition;scrollOrigin=window?.First??firstFrame;rowOrigin=window?.Top??firstRow;
@@ -76,12 +40,8 @@ namespace AvaAvaDance
             var track=line?.track;
             var at=TimeAt(timePoint.x,window); bool name=timePoint.x<NameWidth;
             if(line?.members!=null && e.button==0){ChooseGroup(line,name,at,name && timePoint.x<17);e.StopPropagation();return;}
-            if(track!=null && (e.button==0 || e.button==1) && SetRibbonLayer(track,line.layer,name,at))ChangeLayerContext();
-            if(e.button==1)
-            {
-                if(track!=null && selectedTrack!=track)SelectTrack(track);
-                TimelineMenu(e.position,name,window?.Root);e.StopPropagation();return;
-            }
+            if(e.button==1)return;
+            if(track!=null && e.button==0 && SetRibbonLayer(track,line.layer,name,at))ChangeLayerContext();
             board.Focus();
             if(e.button==2)timeDrag=TimeDrag.Pan;
             else if(e.button!=0)return;
@@ -212,12 +172,5 @@ namespace AvaAvaDance
                 Mathf.Abs(timePoint.x - timeOrigin.x) >= Mathf.Abs(timePoint.y - timeOrigin.y)) && window == dragWindow
                 ? TimeAt(timePoint.x, window) - TimeAt(timeOrigin.x, window) : 0;
 
-        void DrawTimeDrag(DesktopPainter p,TimeWindow window)
-        {
-            if(timeDrag!=TimeDrag.Select || dragWindow!=window)return;
-            var a=timeOrigin;var b=timePoint;var c=new Vector2(a.x,b.y);var d=new Vector2(b.x,a.y);
-            var selection = new Color32(63, 90, 169, 255);
-            Line(p,a,c,selection);Line(p,c,b,selection);Line(p,b,d,selection);Line(p,d,a,selection);
-        }
     }
 }

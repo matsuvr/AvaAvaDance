@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -69,19 +69,19 @@ namespace AvaAvaDance
             return matches.Length==1?matches[0].Track:null;
         }
 
-        bool PreparePaste(bool mirror,List<KeyChange> edits=null,List<string> missing=null)
+        bool PreparePaste(bool mirror,List<KeyChange> edits=null,List<string> missing=null, int? destination=null)
         {
             if(keyClipboard.Count==0)return false;
             int first=keyClipboard[0].Frame;bool found=false;
             foreach(var group in keyClipboard.GroupBy(k=>k.Track)){
                 var track=OriginalTarget(group.Key);
                 if(mirror && track is MotionTrack<BonePose>)track=MirroredTrack(track);
-                if(track==null || !track.LocalTime(frame,out int local)){missing?.Add(group.Key.Name);continue;}
+                if(track==null || !track.LocalTime(destination ?? frame,out int local)){missing?.Add(group.Key.Name);continue;}
                 foreach(var key in group){
                     int at=local+key.Frame-first;if(at<0 || at>MaxFrame)return false;
                     if(edits!=null){
                         var value=mirror && key.After is BonePose pose?(object)MirrorPose(pose):key.After;
-                        edits.Add(new KeyChange{Track=track,Layer=track.ActiveLayer,Frame=at,DocumentFrame=frame,After=value});
+                        edits.Add(new KeyChange{Track=track,Layer=track.ActiveLayer,Frame=at,DocumentFrame=destination ?? frame,After=value});
                     }
                     found=true;
                 }
@@ -130,7 +130,7 @@ namespace AvaAvaDance
             CommitKeys(edits); status.text = edits.Count + " 個の不要フレームを削除";
         }
 
-        static FloatField[] VectorFields(VisualElement body, string name, float initial)
+        static FloatField[] VectorFields(WorkspaceNode body, string name, float initial)
         {
             var fields = new FloatField[3];
             for (int i = 0; i < 3; i++) {

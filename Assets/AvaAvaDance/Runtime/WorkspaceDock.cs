@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -15,13 +15,9 @@ namespace AvaAvaDance
         readonly uint processId=(uint)System.Diagnostics.Process.GetCurrentProcess().Id;
         OperationWindow operations;
 
-        static bool WindowsRuntime =>
-            Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor;
-
-
         bool ToolFocused()
         {
-            if (!NativeDesktopActive || !WindowsRuntime) return false;
+            if (!NativeDesktopActive) return false;
             GetWindowThreadProcessId(GetForegroundWindow(),out var pid);return pid==processId;
         }
         void UpdateDock()
@@ -54,14 +50,14 @@ namespace AvaAvaDance
             int previousFrame=-1;
             protected override bool Current=>app.ribbonProfile && app.operations==this;
             public OperationWindow(DanceApp app):base(app){}
-            protected override void Populate(VisualElement content)
+            protected override void Populate(WorkspaceNode content)
             {
                 title=new Label();title.AddToClassList("floating-heading");content.Add(title);
                 var nav=Box(content,"frame-tools","row");position=new TextField("フレーム"){name="float-frame"};nav.Add(position);
-                Button Tool(VisualElement group,string name,System.Action run)=>Action(group,name,true,()=>{if(CanEdit)run();});
+                Button Tool(WorkspaceNode group,string name,System.Action run)=>Action(group,name,true,()=>{if(CanEdit)run();});
                 Tool(nav,"移動",()=>{if(int.TryParse(position.value,out int frame))app.SetFrame(frame);});
                 Tool(nav,"前のキー",()=>app.JumpKey(false));Tool(nav,"次のキー",()=>app.JumpKey(true));
-                string[] axes={"X","Y","Z","Rx","Ry","Rz"};VisualElement row=null;
+                string[] axes={"X","Y","Z","Rx","Ry","Rz"};WorkspaceNode row=null;
                 for(int i=0;i<6;i++){
                     if(i%3==0)row=Box(content,"pose-"+i,"row");
                     values[i]=new TextField(axes[i]){name="float-axis-"+i};row.Add(values[i]);

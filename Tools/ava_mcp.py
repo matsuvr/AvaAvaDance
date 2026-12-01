@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10,<3.15"
-# dependencies = ["mcp==1.30.0", "pywinauto==0.6.9; sys_platform == 'win32'", "pillow>=11,<13; sys_platform == 'win32'"]
+# dependencies = ["mcp==1.30.0", "pywinauto==0.6.9", "pillow>=11,<13"]
 # ///
 """AvaAvaDance MCP server. Start with uv run --script ava_mcp.py."""
 
@@ -8,7 +8,6 @@ import asyncio
 import base64
 import json
 import os
-import plistlib
 import socket
 import struct
 import subprocess
@@ -61,15 +60,8 @@ def rpc(instance, tool, args, timeout=55):
 
 
 def instances(pid=None):
-    if sys.platform == "darwin":
-        # Mono's LocalApplicationData may use XDG or Application Support.
-        roots = [Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")),
-                 Path.home() / "Library/Application Support"]
-    else:
-        roots = [Path(os.environ["LOCALAPPDATA"])]
-    directories = [root / "AvaAvaDance/Mcp" for root in dict.fromkeys(roots)]
     pattern = f"{pid}-*.json" if pid is not None else "*.json"
-    paths = [p for directory in directories for p in directory.glob(pattern)]
+    paths = list((Path(os.environ["LOCALAPPDATA"]) / "AvaAvaDance/Mcp").glob(pattern))
 
     def identify(path):
         try:
@@ -135,20 +127,13 @@ async def ava_launch() -> dict:
     """Open the bundled desktop application and connect to its new session."""
     global selected
     root = Path(__file__).resolve().parent.parent
-    if sys.platform == "darwin":
-        contents = root.parent if root.name == "Resources" else root / "Builds/macOS/AvaAvaDance.app/Contents"
-        with (contents / "Info.plist").open("rb") as stream:
-            exe = contents / "MacOS" / plistlib.load(stream)["CFBundleExecutable"]
-        process_options = {"start_new_session": True}
-    else:
-        exe = root / "AvaAvaDance.exe"
-        if not exe.is_file():
-            exe = root / "Builds" / "Windows" / "AvaAvaDance.exe"
-        process_options = {"creationflags": subprocess.DETACHED_PROCESS}
+    exe = root / "AvaAvaDance.exe"
+    if not exe.is_file():
+        exe = root / "Builds" / "Windows" / "AvaAvaDance.exe"
     if not exe.is_file():
         raise FileNotFoundError("Build the desktop application first.")
     player = subprocess.Popen([str(exe)], cwd=exe.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, **process_options)
+                              stderr=subprocess.DEVNULL, creationflags=subprocess.DETACHED_PROCESS)
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
         for item in await asyncio.to_thread(instances, player.pid):
@@ -283,11 +268,7 @@ def native_target():
     return item["pid"]
 
 
-def windows_tool(function):
-    return server.tool()(function) if sys.platform == "win32" else function
-
-
-@windows_tool
+@server.tool()
 def ava_native_ui(window: int | None = None, offset: Offset = 0, limit: Limit = 64) -> dict:
     """List this instance's native windows. Supply a window handle to inspect its Windows UI Automation
     controls, IDs, bounds and supported actions (extension windows, file pickers and detached panels)."""
@@ -295,7 +276,7 @@ def ava_native_ui(window: int | None = None, offset: Offset = 0, limit: Limit = 
     return inspect(native_target(), window, offset, limit)
 
 
-@windows_tool
+@server.tool()
 def ava_native_control(window: int, control: str, action: Literal["invoke", "set", "select", "toggle", "expand", "collapse",
                                                                   "click", "doubleClick", "close"],
                        value: str = "", x: int | None = None, y: int | None = None) -> dict:
@@ -305,7 +286,7 @@ def ava_native_control(window: int, control: str, action: Literal["invoke", "set
     return operate(native_target(), window, control, action, value, x, y)
 
 
-@windows_tool
+@server.tool()
 def ava_native_input(window: int, control: str, kind: Literal["up", "down", "move", "drag", "wheel", "keyDown", "keyUp", "text"],
                      x: int = 0, y: int = 0, button: Literal["left", "right", "middle"] = "left",
                      wheel: Annotated[int, Field(ge=-32768, le=32767)] = 120, virtual_key: int = 0, text: str = "",
@@ -316,7 +297,7 @@ def ava_native_input(window: int, control: str, kind: Literal["up", "down", "mov
     return send_input(native_target(), window, control, kind, x, y, button, wheel, virtual_key, text, ctrl, shift)
 
 
-@windows_tool
+@server.tool()
 def ava_native_image(window: int) -> Image:
     """Capture a selected native app window into a PNG (for native extension layouts)."""
     from ava_mcp_windows import picture

@@ -4,7 +4,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -225,12 +225,11 @@ namespace AvaAvaDance
         void CheckMenuCompatibility(string dir)
         {
             void Check(bool ok,string what) {if(!ok)throw new InvalidOperationException("MMD: "+what);}
-            void Key(KeyCode key,EventModifiers modifiers=0,VisualElement target=null) {
-                var raw=new Event {type=EventType.KeyDown,keyCode=key,modifiers=modifiers};
-                var destination=target??menuLayer??MenuRoot.Q("workspace"); destination.Focus();
-                using (var down = KeyDownEvent.GetPooled(raw)) { down.target = destination; destination.SendEvent(down); }
-                raw.type = EventType.KeyUp;
-                using var up = KeyUpEvent.GetPooled(raw); up.target = destination; destination.SendEvent(up);
+            void Key(KeyCode key,InputModifiers modifiers=0,WorkspaceNode target=null) {
+                var destination = target ?? menuLayer ?? MenuRoot.Q("workspace");
+                destination.Focus();
+                destination.SendEvent(new KeyDownEvent { keyCode = key, modifiers = modifiers });
+                destination.SendEvent(new KeyUpEvent { keyCode = key, modifiers = modifiers });
             }
             bool lang=englishMenus; if(lang)SwitchLanguage();
             string motionFilter=null;
@@ -255,15 +254,15 @@ namespace AvaAvaDance
             ApplyProfile(false);
             Check(combinedMenus.Length>=11 && menuButtons.Count==combinedMenus.Length,"menu count");
             foreach(var group in combinedMenus) {
-                Key((KeyCode)group.Access(false),EventModifiers.Alt);
+                Key((KeyCode)group.Access(false),InputModifiers.Alt);
                 Check(menuGroup?.Id==group.Id,"Alt+"+group.Access(false));Key(KeyCode.Escape);
             }
-            Key(KeyCode.V,EventModifiers.Alt); Key(KeyCode.G); Check(!gridToggle.value && menuLayer==null,"View/G");
-            Key(KeyCode.V,EventModifiers.Alt); Key(KeyCode.G); Check(gridToggle.value,"View/G repeat");
-            Key(KeyCode.H,EventModifiers.Alt); Key(KeyCode.M);
+            Key(KeyCode.V,InputModifiers.Alt); Key(KeyCode.G); Check(!gridToggle.value && menuLayer==null,"View/G");
+            Key(KeyCode.V,InputModifiers.Alt); Key(KeyCode.G); Check(gridToggle.value,"View/G repeat");
+            Key(KeyCode.H,InputModifiers.Alt); Key(KeyCode.M);
             Check(submenu?.Id==Command.Enhance && subList.Q<Button>("ModelNames")!=null,"nested access");
             Key(KeyCode.Escape); Check(submenu==null && menuGroup?.Id==Command.Help,"close submenu");Key(KeyCode.Escape);
-            Key(KeyCode.B,EventModifiers.Alt); Key(KeyCode.D); Check(viewOptions.black,"background mnemonic");
+            Key(KeyCode.B,InputModifiers.Alt); Key(KeyCode.D); Check(viewOptions.black,"background mnemonic");
             Key(KeyCode.B);Check(!viewOptions.black,"B");
             if(NativeDesktopActive) {
                 Execute(Command.SeparateWindow);Check(previewWindowId!=0,"preview window opens");
@@ -273,13 +272,13 @@ namespace AvaAvaDance
             int f=frame;Key(KeyCode.RightArrow,0,transformFields[0]);Check(frame==f,"field focus");
             Key(KeyCode.X);Check(boneTool==BoneTool.Rotate,"X");Key(KeyCode.Z);Check(boneTool==BoneTool.Move,"Z");
             Key(KeyCode.C);Check(boneTool==BoneTool.Select,"C");
-            Key(KeyCode.Tab);Check(!modelMode,"Tab");Key(KeyCode.Tab,EventModifiers.Shift);Check(modelMode,"Shift+Tab");
+            Key(KeyCode.Tab);Check(!modelMode,"Tab");Key(KeyCode.Tab,InputModifiers.Shift);Check(modelMode,"Shift+Tab");
             SelectTrack(actor.bones[0].Track);SetFrame(80);Key(KeyCode.Return);
             SetFrame(76);Key(KeyCode.I);Check(actor.bones[0].Track.KeyAt(81)!=null,"I shifts bones");
             Key(KeyCode.H);Check(actor.bones[0].Track.KeyAt(81)!=null && actor.modelTracks.OfType<MotionTrack<float>>().All(t=>t.KeyAt(76)!=null),"H registers morphs only");
-            Key(KeyCode.Z,EventModifiers.Control);Key(KeyCode.X,EventModifiers.Control);
+            Key(KeyCode.Z,InputModifiers.Control);Key(KeyCode.X,InputModifiers.Control);
             Check(actor.modelTracks.OfType<MotionTrack<float>>().All(t=>t.KeyAt(76)!=null),"Ctrl+X redo");
-            SelectTrack(actor.bones[0].Track);SetFrame(76);Key(KeyCode.RightArrow,EventModifiers.Control);Check(frame==81,"Ctrl+right");
+            SelectTrack(actor.bones[0].Track);SetFrame(76);Key(KeyCode.RightArrow,InputModifiers.Control);Check(frame==81,"Ctrl+right");
             string vpd=Path.Combine(dir,"pose.vpd"),motionPath=Path.Combine(dir,"bones.avamotion");
             // Exercise a VSQ text track with note lyrics, plus tempo meta data.
             var lips=morphGroups[1].Tracks;

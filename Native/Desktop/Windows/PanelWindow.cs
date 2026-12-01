@@ -20,6 +20,7 @@ internal sealed class PanelWindow : Window
         Instance = model.GetProperty("id").GetInt32();
         document = generation;
         Title = model.GetProperty("title").GetString() ?? name;
+        if (App.AppIcon is { } icon) Icon = icon;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 14;
         var stage = new Canvas { Background = new SolidColorBrush(Color.FromRgb(39, 42, 46)), ClipToBounds = true };

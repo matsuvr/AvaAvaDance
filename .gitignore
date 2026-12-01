@@ -3,6 +3,10 @@
 !/.gitignore
 !/README.md
 !/LICENSE
+!/Icons/
+!/Icons/AvaAvaDance.ico
+!/Icons/png/
+!/Icons/png/icon-256.png
 
 # Unity source and asset metadata. Only known source directories are open.
 !/Assets/
@@ -20,12 +24,18 @@
 !/Assets/Scenes/*.unity.meta
 !/Assets/AvaAvaDance/Editor/
 !/Assets/AvaAvaDance/Editor.meta
+!/Assets/AvaAvaDance/Icons/
+!/Assets/AvaAvaDance/Icons.meta
+!/Assets/AvaAvaDance/Icons/AvaAvaDance-1024.png
+!/Assets/AvaAvaDance/Icons/AvaAvaDance-1024.png.meta
 !/Assets/AvaAvaDance/ExtensionSdk/
 !/Assets/AvaAvaDance/ExtensionSdk.meta
 !/Assets/AvaAvaDance/MotionSizing/
 !/Assets/AvaAvaDance/MotionSizing.meta
 !/Assets/AvaAvaDance/Runtime/
 !/Assets/AvaAvaDance/Runtime.meta
+!/Assets/AvaAvaDance/Runtime/Bindings/
+!/Assets/AvaAvaDance/Runtime/Bindings.meta
 !/Assets/AvaAvaDance/Runtime/Import/
 !/Assets/AvaAvaDance/Runtime/Import.meta
 !/Assets/AvaAvaDance/Resources/
@@ -93,13 +103,11 @@
 !/Native/Desktop/Windows/*.cs
 !/Native/Desktop/Windows/AvaAvaDance.csproj
 !/Native/Desktop/Windows/App.xaml
+!/Native/Desktop/Windows/StartupSplash.xaml
+!/Native/Desktop/Windows/WorkspaceTheme.css
 !/Native/Desktop/Windows/app.manifest
 !/Native/Desktop/Windows/build.ps1
 !/Native/Desktop/Windows/Installer.nsi
-!/Native/Desktop/macOS/
-!/Native/Desktop/macOS/*.swift
-!/Native/Desktop/macOS/PlayerEntry.cpp
-!/Native/Desktop/macOS/build.sh
 
 # Scripts needed to build, install or control the application.
 !/Tools/
@@ -122,6 +130,7 @@
 !/ThirdPartyNotices/UniGLTF-LICENSE.txt
 !/ThirdPartyNotices/UniVRM-LICENSE.txt
 !/ThirdPartyNotices/Unity-Companion-License.txt
+!/ThirdPartyNotices/Unity-Trademarks.txt
 !/ThirdPartyNotices/Unity-Mathematics-LICENSE.txt
 !/ThirdPartyNotices/Unity-Mathematics-Noise-LICENSE.txt
 !/ThirdPartyNotices/Unity-Timeline-LICENSE.txt

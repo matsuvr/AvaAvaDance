@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -13,12 +13,10 @@ namespace AvaAvaDance
             public string Name;
             public MotionTrack Track;
             public Actor Owner;
-            public Func<bool> Visible;
-            public Action ToggleVisibility;
             public readonly List<OutlinerItem> Children = new List<OutlinerItem>();
         }
 
-        VisualElement outliner;
+        WorkspaceNode outliner;
         ScrollView outlinerScroll;
         TextField outlinerSearch;
         Button outlinerButton;
@@ -32,7 +30,7 @@ namespace AvaAvaDance
         MotionTrack[] outlinerTracks = Array.Empty<MotionTrack>();
         (Prop prop, BoneBinding parent)[] outlinerParents = Array.Empty<(Prop, BoneBinding)>();
 
-        void BuildOutliner(VisualElement stage)
+        void BuildOutliner(WorkspaceNode stage)
         {
             outliner = Box(stage, "outliner", "outliner", "hidden");
             var header = Box(outliner, "", "row", "outliner-header");
@@ -84,24 +82,13 @@ namespace AvaAvaDance
                 var bones = new Dictionary<BoneBinding, OutlinerItem>();
                 foreach (var owner in drawOrder)
                 {
-                    var root = new OutlinerItem { Name = owner.label, Track = owner.modelSwitch, Owner = owner,
-                        Visible = () => !owner.modelSwitch.Current.Hidden,
-                        ToggleVisibility = () => {
-                            var pose = owner.modelSwitch.Current;
-                            pose.Hidden = !pose.Hidden;
-                            SetDraftValues(new Dictionary<MotionTrack, object> { [owner.modelSwitch] = pose }, true);
-                        } };
+                    var root = new OutlinerItem { Name = owner.label, Track = owner.modelSwitch, Owner = owner };
                     outlinerRoots.Add(root);
                     if (expanded.Contains(root.Track)) outlinerExpanded.Add(root);
                     var nodeByJoint = new Dictionary<Transform, OutlinerItem>();
                     foreach (var bone in owner.bones)
                     {
-                        var node = new OutlinerItem { Name = bone.Track.Name, Track = bone.Track, Owner = owner,
-                            Visible = () => !hiddenBoneMarkers.Contains(bone.Track),
-                            ToggleVisibility = () => {
-                                if (!hiddenBoneMarkers.Add(bone.Track)) hiddenBoneMarkers.Remove(bone.Track);
-                                RedrawOverlay();
-                            } };
+                        var node = new OutlinerItem { Name = bone.Track.Name, Track = bone.Track, Owner = owner };
                         bones.Add(bone, node);
                         if (bone.Joint != null) nodeByJoint[bone.Joint] = node;
                         if (expanded.Contains(node.Track)) outlinerExpanded.Add(node);
@@ -118,26 +105,11 @@ namespace AvaAvaDance
                 foreach (var track in sceneTracks.Where(t => !(t is MotionTrack<AccessoryPose>)))
                 {
                     var item = new OutlinerItem { Name = track.Name, Track = track };
-                    if (track is MotionTrack<LightPose> lamp)
-                    {
-                        item.Visible = () => lamp.Current.Direction.sqrMagnitude >= .000001f;
-                        item.ToggleVisibility = () => {
-                            var pose = lamp.Current;
-                            pose.Direction = item.Visible() ? Vector3.zero : lamp.Sample(frame).Direction;
-                            if (pose.Direction == Vector3.zero && !item.Visible()) pose.Direction = LightPose.Initial.Direction;
-                            SetDraftValues(new Dictionary<MotionTrack, object> { [lamp] = pose }, true);
-                        };
-                    }
                     scene.Children.Add(item);
                 }
                 foreach (var (prop, parent) in parents)
                 {
-                    var item = new OutlinerItem { Name = prop.Data.name, Track = prop.Track,
-                        Visible = () => !prop.Track.Current.Hidden,
-                        ToggleVisibility = () => {
-                            var pose = prop.Track.Current; pose.Hidden = !pose.Hidden;
-                            SetDraftValues(new Dictionary<MotionTrack, object> { [prop.Track] = pose }, true);
-                        } };
+                    var item = new OutlinerItem { Name = prop.Data.name, Track = prop.Track };
                     (parent != null && bones.TryGetValue(parent, out var node) ? node : scene).Children.Add(item);
                 }
                 DrawOutlinerRows();
@@ -145,7 +117,7 @@ namespace AvaAvaDance
             foreach (var row in outlinerRows)
             {
                 row.name.EnableInClassList("active-tool", row.item.Track != null && selectedRows.Contains(row.item.Track));
-                if (row.visibility != null) row.visibility.text = row.item.Visible() ? "●" : "○";
+                if (row.visibility != null) row.visibility.text = SceneVisibility(row.item.Track) == true ? "●" : "○";
             }
         }
 
@@ -183,10 +155,11 @@ namespace AvaAvaDance
                     if (!outlinerExpanded.Add(item)) outlinerExpanded.Remove(item);
                     DrawOutlinerRows(); RefreshOutliner();
                 };
-                else name.RegisterCallback<ClickEvent>(e => SelectOutlinerItem(item, e.ctrlKey || e.commandKey, e.shiftKey));
-                var visibility = item.Visible == null ? null : Action(row, item.Visible() ? "●" : "○", true, () => {
+                else name.RegisterCallback<ClickEvent>(e => SelectOutlinerItem(item, e.ctrlKey, e.shiftKey));
+                bool? shown = SceneVisibility(item.Track);
+                var visibility = !shown.HasValue ? null : Action(row, shown.Value ? "●" : "○", true, () => {
                     if (importing || exporting || modal != null || KeysCaptured()) return;
-                    item.ToggleVisibility(); RefreshOutliner();
+                    SetSceneVisibility(new[] { item.Track }, SceneVisibility(item.Track) == false);
                 });
                 if (visibility != null) {
                     visibility.AddToClassList("outliner-disclosure");

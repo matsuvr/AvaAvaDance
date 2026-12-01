@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using Ava.Extensions;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {

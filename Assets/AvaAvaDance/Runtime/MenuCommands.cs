@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using AvaAvaDance.Import;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -116,7 +116,18 @@ namespace AvaAvaDance
             Bind(Command.AddIK, () => AddSelectedIK(actor.selectedBone), ModelBones);
             Bind(Command.AboutPhysics, () => Message("物理エンジンについて","VRM Spring Bone / VRChat PhysBone 互換物理"));
             Bind(Command.Language, SwitchLanguage);
-            Bind(Command.About, () => Message("バージョン情報", "AvaAvaDance " + Application.version + "\nUnity " + Application.unityVersion));
+            Bind(Command.About, ShowAbout);
+        }
+
+        void ShowAbout()
+        {
+            ShowDialog(SceneLabel("バージョン情報", "About AvaAvaDance"), out var body);
+            body.Add(new Label("AvaAvaDance " + Application.version + "\nUnity " + Application.unityVersion));
+            Action(body, SceneLabel("Unity の商標・著作権情報", "Unity trademark and copyright notice"), true, () => {
+                var notice = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath), "ThirdPartyNotices", "Unity-Trademarks.txt");
+                Application.OpenURL(new Uri(notice).AbsoluteUri);
+            });
+            Action(body, "OK", true, CloseDialog);
         }
 
         void Message(string title, string text)

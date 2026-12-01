@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AvaAvaDance.Import;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -70,10 +70,10 @@ namespace AvaAvaDance
                 {
                     ApplyProfile(moving);
                     for(int i=0;i<3;i++)await Task.Yield();
-                    Color32 tint=shaderAddButton.resolvedStyle.backgroundColor;
+                    bool highlighted=WpfContainsColor(await CaptureNativeWorkspace(1600, 0), shaderAddButton, new Color32(255, 213, 111, 255));
                     var bounds=shaderAddButton.worldBound;
                     Require(bounds.width>40 && bounds.xMin>MenuRoot.worldBound.center.x &&
-                        bounds.xMax<=MenuRoot.worldBound.xMax+1 && tint.r==255 && tint.g==213,"Visible highlighted button, layout="+moving);
+                        bounds.xMax<=MenuRoot.worldBound.xMax+1 && highlighted,"Visible highlighted button, layout="+moving);
                 }
             }
             finally { ApplyProfile(prior); }
@@ -121,7 +121,7 @@ namespace AvaAvaDance
                     ShowShaderLicense(release);
                     await Task.Yield();
                     await Task.Yield();
-                    Check(modal.Q<ScrollView>(className: "shader-license-dialog")?.resolvedStyle.width >= 600, "License dialog must show readable text and consent");
+                    Check(modal.Q<ScrollView>(className: "shader-license-dialog")?.worldBound.width >= 600, "License dialog must show readable text and consent");
                     var agree = modal.Q<Toggle>("shader-license-consent");
                     var install = modal.Q<Button>("shader-install");
                     Check(agree != null && install != null && !agree.value && !install.enabledSelf, "Consent must default to disabled");

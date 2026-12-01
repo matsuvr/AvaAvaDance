@@ -1,0 +1,236 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace AvaAvaDance.Desktop;
+
+internal sealed partial class WorkspaceView
+{
+    private sealed partial class WorkspaceCanvas
+    {
+        private JsonElement? timelineState;
+        private readonly Dictionary<int, TextBlock> tickLabels = new();
+        internal bool SetTimeline(JsonElement row)
+        {
+            bool hasTimeline = row.TryGetProperty("timelinePlot", out var state);
+            if (!hasTimeline && !timelineState.HasValue) return false;
+            if (!timelineState.HasValue) Children.Clear();
+            timelineState = hasTimeline ? state.Clone() : null;
+            UpdateTickLabels();
+            InvalidateVisual();
+            return hasTimeline;
+        }
+        private void UpdateTickLabels()
+        {
+            var visible = new HashSet<int>();
+            if (timelineState is { } state && state.GetProperty("kind").GetString() == "sheet")
+            {
+                int first = state.GetProperty("first").GetInt32();
+                int frameLimit = state.GetProperty("frameLimit").GetInt32();
+                int last = Math.Min(frameLimit, first + state.GetProperty("columns").GetInt32() - 1);
+                double spacing = state.GetProperty("spacing").GetDouble();
+                double names = state.GetProperty("nameWidth").GetDouble();
+                double height = state.GetProperty("rowHeight").GetDouble();
+                int step = TimelineDrawing.TickStep(spacing, frameLimit);
+                for (int frame = first + (step - first % step) % step; frame <= last; frame += step)
+                {
+                    visible.Add(frame);
+                    if (!tickLabels.TryGetValue(frame, out var label))
+                    {
+                        string caption = frame.ToString(CultureInfo.InvariantCulture);
+                        label = new TextBlock { Text = caption, FontFamily = new FontFamily("Segoe UI"),
+                            FontSize = 10, Foreground = TimelineDrawing.TickForeground, IsHitTestVisible = false };
+                        AutomationProperties.SetName(label, caption);
+                        AutomationProperties.SetAutomationId(label, "timeline-tick-" + caption);
+                        tickLabels.Add(frame, label);
+                        Children.Add(label);
+                    }
+                    label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    SetLeft(label, names + (frame - first) * spacing);
+                    SetTop(label, Math.Max(0, (height - label.DesiredSize.Height) / 2));
+                }
+            }
+            foreach (int frame in tickLabels.Keys.Where(frame => !visible.Contains(frame)).ToArray())
+            {
+                Children.Remove(tickLabels[frame]);
+                tickLabels.Remove(frame);
+            }
+        }
+        protected override void OnRender(DrawingContext drawing)
+        {
+            base.OnRender(drawing);
+            if (timelineState is { } state && ActualWidth > 0 && ActualHeight > 0)
+                TimelineDrawing.Draw(drawing, RenderSize, state, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        }
+    }
+
+    private static class TimelineDrawing
+    {
+        private static SolidColorBrush Color(string value)
+        {
+            var brush = (SolidColorBrush)new BrushConverter().ConvertFromInvariantString(value)!;
+            brush.Freeze();
+            return brush;
+        }
+        private static Pen Stroke(Brush brush, double width = 1)
+        {
+            var pen = new Pen(brush, width);
+            pen.Freeze();
+            return pen;
+        }
+        private static readonly Brush
+            header = Color("#393E45"), text = Color("#B8C2CD"), even = Color("#2B2E33"), odd = Color("#31343A"),
+            active = Color("#334453"), span = Color("#D77C6630"), key = Color("#DE7560"),
+            selected = Color("#FFD77C"), disabled = Color("#8F97A4");
+        private static readonly Pen grid = Stroke(Color("#383C41")), major = Stroke(Color("#4F545C")),
+            bookmark = Stroke(Color("#E7A65B")), playhead = Stroke(Color("#EE646B"), 2),
+            marquee = Stroke(Color("#3F5AA9")), tick = Stroke(Color("#8895A3")),
+            keyTick = Stroke(Color("#E8816D")), frameTick = Stroke(Color("#FFDB90")),
+            physics = Stroke(key), pickedPhysics = Stroke(selected);
+        internal static Brush TickForeground => text;
+        internal static int TickStep(double spacing, int frameLimit)
+        {
+            int step = 5;
+            while (step < Math.Min(frameLimit + 1, Math.Ceiling(34 / spacing))) step *= 2;
+            return step;
+        }
+        private static readonly StreamGeometry diamond = MakeDiamond();
+        private static StreamGeometry MakeDiamond()
+        {
+            var geometry = new StreamGeometry();
+            using (var stream = geometry.Open())
+            {
+                stream.BeginFigure(new Point(0,-5), true, true);
+                stream.LineTo(new Point(5,0), true, false);
+                stream.LineTo(new Point(0,5), true, false);
+                stream.LineTo(new Point(-5,0), true, false);
+            }
+            geometry.Freeze();
+            return geometry;
+        }
+
+        internal static void Draw(DrawingContext d, Size size, JsonElement state, double pixelsPerDip)
+        {
+            d.PushClip(new RectangleGeometry(new Rect(size)));
+            switch (state.GetProperty("kind").GetString())
+            {
+                case "transport": DrawTransport(d, size.Width, state); break;
+                case "sheet": DrawSheet(d, size, state, pixelsPerDip); break;
+                case "tracks": d.DrawRectangle(header, null, new Rect(0,0,size.Width,19)); break;
+            }
+            d.Pop();
+        }
+        private static void Vertical(DrawingContext d, Pen pen, double x, double from, double to) =>
+            d.DrawLine(pen, new Point(x,from), new Point(x,to));
+
+        private static void DrawTransport(DrawingContext d, double width, JsonElement s)
+        {
+            int end = s.GetProperty("end").GetInt32();
+            double scale = Math.Max(0,width - 12) / end;
+            double X(int at) => 6 + scale * at;
+            for (int i = 0; i <= 20; i++) Vertical(d,tick,X(end*i/20),i%5 == 0 ? 0 : 3,7);
+            var keys = s.GetProperty("keyRuns");
+            double previous = double.NegativeInfinity;
+            int stride = scale > 0 ? Math.Max(1,(int)Math.Ceiling(1/scale)) : end + 1;
+            for (int i = 0; i < keys.GetArrayLength(); i+=2)
+                for (int at=keys[i].GetInt32(), last=keys[i+1].GetInt32(); at<=last;)
+                {
+                    double x = X(at);
+                    if (x-previous < 1) { at++; continue; }
+                    Vertical(d,keyTick,x,0,8);
+                    previous = x;
+                    at += stride;
+                }
+            Vertical(d,frameTick,X(s.GetProperty("frame").GetInt32()),0,10);
+        }
+
+        private static void DrawSheet(DrawingContext d, Size size, JsonElement s, double dpi)
+        {
+            int first = s.GetProperty("first").GetInt32(), rows = s.GetProperty("rows").GetInt32();
+            int columns = s.GetProperty("columns").GetInt32(), visible = s.GetProperty("availableRows").GetInt32();
+            double names = s.GetProperty("nameWidth").GetDouble(), spacing = s.GetProperty("spacing").GetDouble();
+            double rowHeight = s.GetProperty("rowHeight").GetDouble(), width = size.Width;
+            double height = visible < 0 ? size.Height : Math.Min(size.Height,(visible+1)*rowHeight);
+            if (spacing <= 0 || width <= names) return;
+            var tracks = s.GetProperty("tracks");
+            d.DrawRectangle(header,null,new Rect(0,0,width,rowHeight));
+            double X(int at) => names + (at-first+.5)*spacing;
+            for (int r=0; r<rows && (r+1)*rowHeight<height; r++)
+            {
+                bool highlighted = r<tracks.GetArrayLength() && tracks[r].GetProperty("active").GetBoolean();
+                d.DrawRectangle(highlighted ? active : r%2==0 ? even : odd,null,
+                    new Rect(names,(r+1)*rowHeight,width-names,rowHeight));
+            }
+
+            int frameLimit=s.GetProperty("frameLimit").GetInt32();
+            int step = TickStep(spacing,frameLimit);
+            int minor=spacing>=4 ? 1 : step;
+            for (int i=(minor-first%minor)%minor; i<columns; i+=minor)
+            {
+                int at=first+i;
+                bool numbered=at%step==0;
+                Vertical(d,numbered?major:grid,X(at),rowHeight,height);
+            }
+            for (double y=rowHeight;y<height;y+=rowHeight) d.DrawLine(grid,new Point(0,y),new Point(width,y));
+            foreach (var at in s.GetProperty("bookmarks").EnumerateArray()) Vertical(d,bookmark,X(at.GetInt32()),0,rowHeight);
+            double cursor=X(s.GetProperty("frame").GetInt32());
+            if (cursor>=names && cursor<width) Vertical(d,playhead,cursor,rowHeight,height);
+
+            int rIndex=0, move=s.GetProperty("move").GetInt32();
+            foreach (var row in tracks.EnumerateArray())
+            {
+                double y=(rIndex++ + 1.5)*rowHeight;
+                if (row.TryGetProperty("selectedSpan",out var extent))
+                {
+                    double left=X(extent[0].GetInt32())-4, right=X(extent[1].GetInt32())+4;
+                    void Span(double shift)
+                    {
+                        double a=Math.Clamp(left+shift,names,width), b=Math.Clamp(right+shift,names,width);
+                        if (b>a) d.DrawRectangle(span,null,new Rect(a,y-7,b-a,14));
+                    }
+                    Span(0);
+                    if (move!=0) Span(move*spacing);
+                }
+                double previous=double.NegativeInfinity;
+                var keys=row.GetProperty("keys");
+                for (int i=0;i<keys.GetArrayLength();i+=3)
+                {
+                    int flags=keys[i+2].GetInt32();
+                    // Sampling a dense run bounds work by the display resolution,
+                    // even when all six hundred thousand project frames are selected.
+                    double separation = (flags&1)==0 ? 3 : 1/dpi;
+                    int stride = Math.Max(1,(int)Math.Ceiling(separation/spacing));
+                    for (int at=keys[i].GetInt32(),last=keys[i+1].GetInt32();at<=last;)
+                    {
+                        double x=X(at);
+                        if ((flags&1)==0 && x-previous<3) { at++; continue; }
+                        previous=x;
+                        bool picked=(flags&3)!=0;
+                        if ((flags&4)!=0)
+                        {
+                            var pen=picked ? pickedPhysics : physics;
+                            d.DrawLine(pen,new Point(x-4,y-4),new Point(x+4,y+4));
+                            d.DrawLine(pen,new Point(x-4,y+4),new Point(x+4,y-4));
+                        }
+                        else
+                        {
+                            d.PushTransform(new TranslateTransform(x,y));
+                            d.DrawGeometry((flags&8)!=0 ? disabled : picked ? selected : key,null,diamond);
+                            d.Pop();
+                        }
+                        at+=stride;
+                    }
+                }
+            }
+            if (s.TryGetProperty("selection",out var selection))
+            {
+                var a=new Point(selection[0].GetDouble(),selection[1].GetDouble());
+                var b=new Point(selection[2].GetDouble(),selection[3].GetDouble());
+                d.DrawRectangle(null,marquee,new Rect(a,b));
+            }
+        }
+    }
+}

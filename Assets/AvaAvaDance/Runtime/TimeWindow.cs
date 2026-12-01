@@ -1,5 +1,5 @@
 using System;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 using UnityEngine;
 
 namespace AvaAvaDance
@@ -31,8 +31,8 @@ namespace AvaAvaDance
             internal int First {get;private set;}
             internal int Top {get;private set;}
             internal float Spacing {get;private set;}
-            internal VisualElement Board {get;private set;}
-            internal VisualElement CurveBox {get;private set;}
+            internal WorkspaceNode Board {get;private set;}
+            internal WorkspaceNode CurveBox {get;private set;}
             int columns=1,rows=1,lastRevision=-1;
             int shownFrame=-1;
             bool scrub;
@@ -42,11 +42,10 @@ namespace AvaAvaDance
                 First=WorkspacePreferences.GetInt(pref+".Frame");Top=WorkspacePreferences.GetInt(pref+".Row");
                 Spacing=Mathf.Clamp(WorkspacePreferences.GetInt(pref+".Step",12),4,48);
             }
-            protected override void Populate(VisualElement content){
+            protected override void Populate(WorkspaceNode content){
                 Board=Box(content,wave?"floating-wave":"floating-timeline","floating-board");Board.focusable=true;
-                BindDrawing(Board, p => {
-                    if(wave)DrawWave(p);else app.DrawTimeGrid(p,Board,First,Top,columns,rows,Spacing,this);
-                });
+                if (wave) app.BindWavePlot(Board, () => First, () => Spacing, () => true, true);
+                else app.timelinePlots.Add(Board, () => app.DopeSheetState(First, Top, columns, rows, Spacing, this));
                 Board.RegisterCallback<GeometryChangedEvent>(e=>{if(e.newRect.size!=e.oldRect.size)lastRevision=-1;});
                 Board.RegisterCallback<PointerDownEvent>(e=>{
                     if(!CanEdit)return;
@@ -78,17 +77,6 @@ namespace AvaAvaDance
                 int at=Mathf.Clamp(First+Mathf.FloorToInt(x/Spacing),0,MaxFrame);
                 if(shift)app.SeekWithDraft(at);else app.SetFrame(at);
             }
-            void DrawWave(DesktopPainter p){
-                float h=Board.contentRect.height,w=Board.contentRect.width;
-                float mid=(h+RowHeight)/2,scale=Mathf.Max(1,(h-RowHeight)*.46f);
-                Line(p,new Vector2(0,mid),new Vector2(w,mid),new Color32(197, 198, 208, 255));
-                for(int c=0;c<columns && c+First<app.peaks.Length;c++){
-                    var amp=app.peaks[c+First];float x=(c+.5f)*Spacing;
-                    Line(p,new Vector2(x,mid-amp.y*scale),new Vector2(x,mid-amp.x*scale),new Color32(63, 90, 169, 255));
-                }
-                float now=(app.frame-First+.5f)*Spacing;
-                if(now>=0 && now<w)Line(p,new Vector2(now,0),new Vector2(now,h),new Color32(186, 26, 26, 255));
-            }
             internal void FrameRange(int first, int last, int top, float spacing)
             {
                 Spacing = spacing;
@@ -107,14 +95,14 @@ namespace AvaAvaDance
                 columns=Mathf.Clamp(Mathf.CeilToInt((Board.contentRect.width-(wave?0:app.NameWidth))/Spacing), 1, MaxFrame + 1);
                 rows=Mathf.Clamp(Mathf.FloorToInt(Board.contentRect.height/RowHeight)-1,1,512);
                 Top=Mathf.Clamp(Top,0,Mathf.Max(0,app.ribbonRows.Count-rows));
-                Board.Clear();
                 if(wave){
+                    Board.Clear();
                     var ruler=Box(Board,"audio-ruler","ruler");ruler.pickingMode=PickingMode.Ignore;
                     for(int c=0;c<columns;c++)if((First+c)%5==0){
                         var label=new Label((First+c).ToString()){pickingMode=PickingMode.Ignore};label.style.left=c*Spacing;ruler.Add(label);
                     }
                     Board.MarkDirtyRepaint();
-                }else app.LayoutTimeLabels(Board,First,Top,columns,rows,Spacing);
+                }else app.LayoutTimeLabels(Board,Top,rows);
                 lastRevision=app.timelineRevision;shownFrame=app.frame;
             }
             protected override void UserClosed(){

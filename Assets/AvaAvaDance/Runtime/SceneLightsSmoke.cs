@@ -27,6 +27,11 @@ namespace AvaAvaDance
                 SetFrame(5);
                 var item = additionalLights.Single();
                 Require(item.Lamp.color == added.Current.Color && item.Lamp.intensity > 0,"timeline applies rendered light");
+                string name = added.Name, identity = added.Id;
+                Require(!RenameSceneObject(added, lightTrack.Name) && RenameSceneObject(added, "Key Light") &&
+                    added.Id == identity && added.Frames.Contains(10), "rename preserves light identity and keys");
+                ApplyHistory(false); Require(added.Name == name, "rename undo");
+                ApplyHistory(true); Require(added.Name == "Key Light", "rename redo");
                 var savedNames = CaptureAdditionalLights(); var saved = CaptureMotion(false);
                 RestoreAdditionalLights(null); RestoreAdditionalLights(savedNames); RestoreMotion(saved,false);
                 Require(additionalLights.Count == 1 && additionalLights[0].Track.Frames.Contains(10),"motion restore");

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -110,23 +110,5 @@ namespace AvaAvaDance
         static float FitDopeSpacing(float width, int first, int last) =>
             Mathf.Min(48, width / (last - first + 3));
 
-        static int TimelineTickStep(float spacing)
-        {
-            int target = Mathf.Clamp(Mathf.CeilToInt(34 / spacing), 1, MaxFrame + 1);
-            int step = 5;
-            while (step < target) step *= 2;
-            return step;
-        }
-
-        void DrawSelectedKeySpan(DesktopPainter pen, float width, float y, float left, float right)
-        {
-            left = Mathf.Clamp(left, NameWidth, width); right = Mathf.Clamp(right, NameWidth, width);
-            if (right <= left) return;
-            pen.fillColor = new Color32(124, 102, 48, 215);
-            pen.BeginPath();
-            pen.MoveTo(new Vector2(left, y - 7)); pen.LineTo(new Vector2(right, y - 7));
-            pen.LineTo(new Vector2(right, y + 7)); pen.LineTo(new Vector2(left, y + 7));
-            pen.ClosePath(); pen.Fill();
-        }
     }
 }

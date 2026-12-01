@@ -13,33 +13,40 @@ namespace AvaAvaDance.Desktop;
 internal sealed class StudioWindow : Window
 {
     private readonly Canvas stage = new() { Background = new SolidColorBrush(Color.FromRgb(39, 42, 46)), ClipToBounds = true };
-    private readonly TextBlock status = new() { Text = "AvaAvaDance を起動しています…", Margin = new Thickness(14), TextWrapping = TextWrapping.Wrap };
+    private readonly Grid root = new();
+    private StartupSplash? splash = new();
+    private readonly TextBlock status = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(14),
+        VerticalAlignment = VerticalAlignment.Top, TextWrapping = TextWrapping.Wrap };
     private readonly EngineBridge bridge;
     private readonly WorkspaceView view;
     private readonly Dictionary<string, PanelWindow> panels = new();
     private readonly WindowState placement;
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly DispatcherTimer timer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly nint hwnd;
     private bool finished, receivedWorkspace, attached;
     private long shownDocument = -1, shownLayout = -1;
     private (double width, double height, double scale) lastSize;
+    private Size? requestedSmokeSize, originalSmokeSize;
 
     public StudioWindow(EngineBridge bridge)
     {
         this.bridge = bridge;
         Title = "AvaAvaDance";
+        if (App.AppIcon is { } icon) Icon = icon;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 14;
-        var root = new Grid();
+        var startupColor = Color.FromRgb(12, 24, 33);
+        Background = new SolidColorBrush(startupColor);
         root.Children.Add(stage);
+        root.Children.Add(splash);
         root.Children.Add(status);
         Content = root;
         view = new WorkspaceView(stage, bridge);
         hwnd = new WindowInteropHelper(this).EnsureHandle();
+        if (HwndSource.FromHwnd(hwnd)?.CompositionTarget is { } target) target.BackgroundColor = startupColor;
         AvaAvaDance.Desktop.WindowState.UseStandardCaption(hwnd);
         placement = new WindowState(hwnd);
         if (placement.Restore()) WindowState = System.Windows.WindowState.Maximized;
-        Environment.SetEnvironmentVariable("AVA_DESKTOP_HWND", hwnd.ToString("X"));
         ExportInitialSize();
         Deactivated += (_, _) =>
         {
@@ -48,7 +55,7 @@ internal sealed class StudioWindow : Window
         Closing += (_, args) =>
         {
             placement.Save();
-            if (finished)
+            if (finished || !attached)
             {
                 timer.Stop();
                 foreach (var panel in panels.Values) panel.Dismiss();
@@ -66,11 +73,11 @@ internal sealed class StudioWindow : Window
                 if (child != 0) PostMessage(child, 0x10, 0, 0);
             }
         };
-        stage.Loaded += (_, _) => { StartEngine(); Resize(); };
+        ContentRendered += (_, _) => StartEngine();
+        stage.Loaded += (_, _) => Resize();
         stage.SizeChanged += (_, _) => Resize();
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Resize));
         timer.Tick += (_, _) => Present();
-        StartEngine();
     }
 
     private void ExportInitialSize()
@@ -89,8 +96,9 @@ internal sealed class StudioWindow : Window
         attached = true;
         try
         {
-            bridge.Attach(RequestCapture, (exit, error) => Dispatcher.InvokeAsync(() =>
+            bridge.Start(splash!.EngineSurface.Handle, RequestCapture, (exit, error) => Dispatcher.InvokeAsync(() =>
             {
+                timer.Stop();
                 finished = true;
                 if (exit == 0 && error == null) Close();
                 else ShowError(error ?? $"Unity が終了しました（{exit}）。");
@@ -100,18 +108,18 @@ internal sealed class StudioWindow : Window
         catch (Exception error) { finished = true; ShowError(error.Message); }
     }
 
-    private Task<byte[]> RequestCapture(int maxDimension)
+    private Task<byte[]> RequestCapture(int maxDimension, int windowId, long document, long layout)
     {
         return Dispatcher.InvokeAsync(() =>
         {
-            if (finished || stage.ActualWidth <= 0 || stage.ActualHeight <= 0)
+            // A new semantic snapshot can arrive between dispatcher ticks and this request.
+            Present();
+            if (finished || !receivedWorkspace || status.IsVisible || document != shownDocument || layout != shownLayout)
                 throw new InvalidOperationException("Workspace is unavailable.");
-            double scale = Math.Min(VisualTreeHelper.GetDpi(stage).DpiScaleX,
-                maxDimension / Math.Max(stage.ActualWidth, stage.ActualHeight));
-            int width = Math.Max(1, (int)Math.Round(stage.ActualWidth * scale));
-            int height = Math.Max(1, (int)Math.Round(stage.ActualHeight * scale));
-            var image = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
-            image.Render(stage);
+            var workspace = windowId == 0 ? view : panels.Values
+                .FirstOrDefault(panel => panel.Instance == windowId && panel.IsVisible)?.View;
+            if (workspace == null) throw new InvalidOperationException("Window is unavailable.");
+            var image = workspace.Capture(maxDimension);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
             using var stream = new MemoryStream();
@@ -130,6 +138,7 @@ internal sealed class StudioWindow : Window
 
     private void Present()
     {
+        if (finished) return;
         var (bytes, frame) = bridge.Take();
         try
         {
@@ -146,15 +155,30 @@ internal sealed class StudioWindow : Window
                         view.SetBitmap(null);
                         foreach (var panel in panels.Values) panel.View.SetBitmap(null);
                     }
+                    if (snapshot.TryGetProperty("smokeWorkspaceSize", out var size))
+                    {
+                        var requestedSize = new Size(size[0].GetDouble(), size[1].GetDouble());
+                        if (requestedSize != requestedSmokeSize)
+                        {
+                            originalSmokeSize ??= stage.RenderSize;
+                            requestedSmokeSize = requestedSize;
+                            AvaAvaDance.Desktop.WindowState.ResizeClient(hwnd, requestedSize.Width, requestedSize.Height);
+                        }
+                    }
+                    else if (originalSmokeSize is Size previous)
+                    {
+                        originalSmokeSize = requestedSmokeSize = null;
+                        AvaAvaDance.Desktop.WindowState.ResizeClient(hwnd, previous.Width, previous.Height);
+                    }
                     view.Apply(snapshot);
                     if (snapshot.TryGetProperty("title", out var caption) && caption.GetString() is string title && Title != title)
                         Title = title;
                     UpdateWindows(snapshot);
                     shownDocument = doc;
                     shownLayout = layout;
-                    if (!receivedWorkspace) bridge.EnsureParented(hwnd);
                     receivedWorkspace = true;
                     status.Visibility = Visibility.Collapsed;
+                    DismissSplash();
                 }
             }
             if (frame != null && frame.Document == shownDocument && frame.Layout == shownLayout)
@@ -195,11 +219,18 @@ internal sealed class StudioWindow : Window
         }
     }
 
+    private void DismissSplash()
+    {
+        if (splash == null) return;
+        root.Children.Remove(splash);
+        splash = null;
+    }
+
     private void ShowError(string message)
     {
+        DismissSplash();
         status.Text = message;
         status.Visibility = Visibility.Visible;
-        status.VerticalAlignment = VerticalAlignment.Top;
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int left, top, right, bottom; }

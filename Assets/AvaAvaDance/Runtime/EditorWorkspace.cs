@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -11,7 +11,7 @@ namespace AvaAvaDance
         bool ribbonProfile, showMarkers, showHandles, ribbonCollapsed;
         bool? requestedProfile;
         int ribbonTab, ribbonFrameWidth;
-        VisualElement ribbon, ribbonTabs, ribbonTools, quickAccess, statusControls;
+        WorkspaceNode ribbon, ribbonTabs, ribbonTools, quickAccess, statusControls;
         ScrollView ribbonScroll;
         readonly SortedSet<int> bookmarks = new SortedSet<int>();
         readonly List<(Button button, Func<bool> available)> ribbonActions = new List<(Button, Func<bool>)>();
@@ -20,10 +20,10 @@ namespace AvaAvaDance
         readonly HashSet<KeyCode> suppressedKeys = new HashSet<KeyCode>();
         Vector2 holdPoint;
 
-        (VisualElement mode, VisualElement rig, VisualElement tools) BuildStatusLine(VisualElement workspace)
+        (WorkspaceNode mode, WorkspaceNode rig, WorkspaceNode tools) BuildStatusLine(WorkspaceNode workspace)
         {
             LoadKeyOverrides();
-            MenuRoot.RegisterCallback<PointerDownEvent>(e=>{mainKeyArea=KeyArea(e.target as VisualElement)??"全体";},TrickleDown.TrickleDown);
+            MenuRoot.RegisterCallback<PointerDownEvent>(e=>{mainKeyArea=KeyArea(e.target as WorkspaceNode)??"全体";},TrickleDown.TrickleDown);
             var status = Box(workspace, "status-line", "status-line");
             var scroll = new ScrollView(ScrollViewMode.Horizontal);
             scroll.AddToClassList("status-scroll"); status.Add(scroll);
@@ -59,7 +59,7 @@ namespace AvaAvaDance
             return (mode, rig, tools);
         }
 
-        Button ProfileAction(VisualElement parent, string label, System.Action action, Func<bool> available = null)
+        Button ProfileAction(WorkspaceNode parent, string label, System.Action action, Func<bool> available = null)
         {
             var button = Action(parent, label, true, () => {
                 if (!importing && !exporting && modal == null && importDialog == null && (available == null || available())) action();
@@ -69,7 +69,7 @@ namespace AvaAvaDance
             ribbonActions.Add((button, available));return button;
         }
 
-        void BuildRibbon(VisualElement workspace)
+        void BuildRibbon(WorkspaceNode workspace)
         {
             ribbon = Box(workspace, "shelf", "shelf");
             ribbonTabs = Box(ribbon, "shelf-tabs", "row", "shelf-tabs");
@@ -88,13 +88,16 @@ namespace AvaAvaDance
                 int tab = i;
                 Action(ribbonTabs, categories[i], true, () => SelectRibbonTab(tab)).focusable = false;
             }
-            Action(ribbonTabs, "折りたたみ", true, () => {
-                ribbonCollapsed = !ribbonCollapsed;
-                WorkspacePreferences.SetInt("Ribbon.Collapsed", ribbonCollapsed ? 1 : 0);
-                ribbonScroll.EnableInClassList("hidden", ribbonCollapsed);
-            }).focusable = false;
+            Action(ribbonTabs, "折りたたみ", true, ToggleShelf).focusable = false;
             SelectRibbonTab(Mathf.Clamp(WorkspacePreferences.GetInt("Workspace.ShelfTab", 0),0,categories.Length-1));
             workspace.schedule.Execute(RefreshRibbonActions).Every(125);
+        }
+
+        void ToggleShelf()
+        {
+            ribbonCollapsed = !ribbonCollapsed;
+            WorkspacePreferences.SetInt("Ribbon.Collapsed", ribbonCollapsed ? 1 : 0);
+            ribbonScroll.EnableInClassList("hidden", ribbonCollapsed);
         }
 
         void SelectRibbonTab(int tab)
@@ -199,7 +202,7 @@ namespace AvaAvaDance
 
         void ApplyProfile(bool moving)
         {
-            CloseTimelineMenu(); CloseMenu(); FocusHeading(null);
+            desktopMenu = null; CloseMenu(); FocusHeading(null);
             ribbonProfile = moving;
             firstRow=WorkspacePreferences.GetInt(ScrollKey+".Row");
             PresentRibbonLayout(moving);PresentTimeWindows();PresentOperationWindow();

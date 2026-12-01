@@ -1,16 +1,17 @@
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Networking;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
         AudioSource soundtrack;
-        VisualElement waveform;
+        WorkspaceNode waveform;
         Vector2[] peaks = Array.Empty<Vector2>();
         bool loadingWave, scrubSound, muteWave;
         long audioCycle;
@@ -18,7 +19,7 @@ namespace AvaAvaDance
         Slider soundVolume;
         int AudioLastFrame => peaks.Length == 0 ? 0 : Mathf.Min(MaxFrame, audioStartFrame + peaks.Length - 1);
 
-        void BuildWaveControls(VisualElement playback)
+        void BuildWaveControls(WorkspaceNode playback)
         {
             soundtrack = gameObject.AddComponent<AudioSource>();
             soundtrack.playOnAwake = false;
@@ -29,31 +30,11 @@ namespace AvaAvaDance
             volume.RegisterValueChangedCallback(e => soundtrack.volume = e.newValue);
         }
 
-        void BuildWaveform(VisualElement sidebar)
+        void BuildWaveform(WorkspaceNode sidebar)
         {
             waveform = Box(sidebar, "waveform", "waveform");
             waveform.focusable=true;
-            BindDrawing(waveform, p =>
-            {
-                float w = waveform.contentRect.width, h = waveform.contentRect.height;
-                Line(p, new Vector2(0,h/2), new Vector2(w,h/2), new Color32(69, 78, 86, 255));
-                bool audioTab=ribbonProfile && audioDockTab;
-                float offset=audioTab?0:NameWidth;
-                int columns=Mathf.CeilToInt((w-offset)/FrameWidth);
-                int step = Mathf.Max(1, Mathf.CeilToInt(1 / FrameWidth));
-                for (int col = 0; col < columns; col += step)
-                {
-                    int sourceFrame = firstFrame + col - audioStartFrame;
-                    if (sourceFrame < 0 || sourceFrame >= peaks.Length) continue;
-                    var range = peaks[sourceFrame];
-                    float x = offset + (col + .5f) * FrameWidth;
-                    Line(p, new Vector2(x, (.5f - range.y * .48f) * h), new Vector2(x, (.5f - range.x * .48f) * h), new Color32(119, 180, 215, 255));
-                }
-                if(audioTab){
-                    float x=(frame-firstFrame+.5f)*FrameWidth;
-                    Line(p,new Vector2(x,0),new Vector2(x,h),new Color32(238, 100, 107, 255));
-                }
-            });
+            BindWavePlot(waveform, () => firstFrame, () => FrameWidth, () => ribbonProfile && audioDockTab, false);
             void ScrubAt(float x)=>SetFrame(Mathf.Clamp(firstFrame+Mathf.FloorToInt(x/FrameWidth),0,MaxFrame));
             waveform.RegisterCallback<PointerDownEvent>(e=>{
                 if(!ribbonProfile || !audioDockTab || e.button!=0)return;
@@ -61,6 +42,31 @@ namespace AvaAvaDance
             });
             waveform.RegisterCallback<PointerMoveEvent>(e=>{if(waveform.HasPointerCapture(e.pointerId))ScrubAt(e.localPosition.x);});
             waveform.RegisterCallback<PointerUpEvent>(e=>{if(waveform.HasPointerCapture(e.pointerId))waveform.ReleasePointer(e.pointerId);});
+        }
+
+        void BindWavePlot(WorkspaceNode board, Func<int> firstVisible, Func<float> frameWidth, Func<bool> showPlayhead, bool floating)
+        {
+            plotData.Add(board, () =>
+            {
+                int first = firstVisible();
+                float spacing = frameWidth();
+                bool playhead = showPlayhead();
+                float gutter = playhead ? 0 : NameWidth;
+                int columns = Mathf.CeilToInt(Mathf.Max(0, board.contentRect.width - gutter) / spacing);
+                int step = Mathf.Max(1, Mathf.CeilToInt(1 / spacing));
+                int start = Mathf.Max(0, audioStartFrame - first);
+                start = (start + step - 1) / step * step;
+                var amplitudes = new JArray();
+                for (int col = start; col < columns && first + col - audioStartFrame < peaks.Length; col += step)
+                {
+                    var peak = peaks[first + col - audioStartFrame];
+                    amplitudes.Add(peak.x);
+                    amplitudes.Add(peak.y);
+                }
+                return new JObject { ["type"] = "wave", ["spacing"] = spacing, ["gutter"] = gutter,
+                    ["start"] = start, ["step"] = step, ["peaks"] = amplitudes, ["header"] = floating ? RowHeight : 0,
+                    ["playhead"] = playhead ? new JValue(frame - first) : null };
+            });
         }
 
         sealed class WaveState

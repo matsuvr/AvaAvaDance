@@ -40,9 +40,6 @@ namespace AvaAvaDance.Import
             {
                 if (Application.isEditor)
                     return Path.GetFullPath(Path.Combine(Application.dataPath, "../Builds/OfficialShaderPackages"));
-                // On macOS dataPath is the bundle's Contents directory.
-                if (Application.platform == RuntimePlatform.OSXPlayer)
-                    return Path.Combine(Application.dataPath, "Resources", "ShaderPackages");
                 return Path.GetFullPath(Path.Combine(Application.dataPath, "../ShaderPackages"));
             }
         }

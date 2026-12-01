@@ -2,16 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        VisualElement layerBar;
+        WorkspaceNode layerBar;
         DropdownField layerChoice,clipChoice;
         Button layerSettings,clipSettings;
-        void BuildLayerSelector(VisualElement parent)
+        void BuildLayerSelector(WorkspaceNode parent)
         {
             layerBar=Box(parent,"layer-target","row");
             layerBar.Add(new Label("編集対象"));
@@ -60,6 +60,15 @@ namespace AvaAvaDance
             clipChoice.SetValueWithoutNotify(labels[Math.Max(0,clips.FindIndex(c=>c.id==track.ActiveClip))]);
             clipChoice.SetEnabled(clips.Count>1);
         }
+        void ToggleLayerMute(MotionTrack track, MotionLayer layer)
+        {
+            var updated = track.Layers.ToList();
+            var replacement = JsonUtility.FromJson<MotionLayer>(JsonUtility.ToJson(layer));
+            replacement.muted = !layer.muted;
+            updated[updated.IndexOf(layer)] = replacement;
+            ApplyLayerEdit(track, updated, track.ActiveLayer, track.ActiveClip);
+        }
+
         void ApplyLayerEdit(MotionTrack track,List<MotionLayer> next,string active,string clip)
         {
             var prior=track.Layers.ToArray();var oldLayer=track.ActiveLayer;var oldClip=track.ActiveClip;

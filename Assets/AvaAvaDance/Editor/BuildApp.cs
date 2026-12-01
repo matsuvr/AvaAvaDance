@@ -10,11 +10,11 @@ namespace AvaAvaDance.Editor
         [Serializable] sealed class PackageManifest
         {
             public string id;
-            public bool developmentOnly, windowsOnly;
+            public bool developmentOnly;
             public Entry entry;
         }
         [Serializable] sealed class Entry { public string assembly; }
-        internal static void BuildExtensions(string output, bool development, bool windows = true)
+        static void BuildExtensions(string output, bool development)
         {
             foreach(var folder in Directory.GetDirectories("Extensions"))
             {
@@ -22,7 +22,7 @@ namespace AvaAvaDance.Editor
                 if(!File.Exists(manifest))continue;
                 var package=JsonUtility.FromJson<PackageManifest>(File.ReadAllText(manifest));
                 var target=Path.GetFullPath(Path.Combine(output,"Extensions",package.id));
-                if((package.developmentOnly && !development) || (package.windowsOnly && !windows))
+                if(package.developmentOnly && !development)
                 {
                     var root=Path.GetFullPath(Path.Combine(output,"Extensions"))+Path.DirectorySeparatorChar;
                     if(!target.StartsWith(root,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("拡張の出力先が不正です。");
@@ -80,9 +80,6 @@ namespace AvaAvaDance.Editor
             ProjectSetup.Configure();
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, new[] { UnityEngine.Rendering.GraphicsDeviceType.Direct3D11 });
-            var panel = AssetDatabase.LoadAssetAtPath<UnityEngine.UIElements.PanelSettings>("Assets/AvaAvaDance/Resources/MainPanel.asset");
-            if(panel == null) { panel=ScriptableObject.CreateInstance<UnityEngine.UIElements.PanelSettings>(); AssetDatabase.CreateAsset(panel,"Assets/AvaAvaDance/Resources/MainPanel.asset"); }
-            panel.themeStyleSheet=Resources.Load<UnityEngine.UIElements.ThemeStyleSheet>("ClassicTheme"); EditorUtility.SetDirty(panel); AssetDatabase.SaveAssets();
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone, ScriptingImplementation.Mono2x);
             var settings = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset")[0]);
             var shaders = settings.FindProperty("m_AlwaysIncludedShaders");

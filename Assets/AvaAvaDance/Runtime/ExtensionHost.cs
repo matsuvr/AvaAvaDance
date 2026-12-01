@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Ava.Extensions;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -16,7 +16,7 @@ namespace AvaAvaDance
         [Serializable] sealed class PluginManifest
         {
             public int manifestVersion, stateSchema;
-            public bool developmentOnly, windowsOnly;
+            public bool developmentOnly;
             public string id, version,displayName;
             public SdkVersion sdk;
             public EntryPoint entry;
@@ -213,9 +213,7 @@ namespace AvaAvaDance
         void LoadExtensions()
         {
             var baseDir=Path.GetDirectoryName(Application.dataPath);
-            string root=Application.platform == RuntimePlatform.OSXPlayer
-                ? Path.Combine(Application.dataPath, "Resources", "Extensions")
-                : Path.Combine(baseDir, Application.isEditor ? "Builds/Windows/Extensions" : "Extensions");
+            string root=Path.Combine(baseDir, Application.isEditor ? "Builds/Windows/Extensions" : "Extensions");
             if(!Directory.Exists(root)) return;
             packages.Clear();
             foreach(var dir in Directory.GetDirectories(root).OrderBy(d=>d,StringComparer.Ordinal))
@@ -225,7 +223,6 @@ namespace AvaAvaDance
                     if(m==null || m.manifestVersion!=1 || m.sdk?.major!=1 || m.sdk.minMinor>5 || m.entry==null ||
                         !Regex.IsMatch(m.id??"","^[a-z0-9][a-z0-9.-]*$")) throw new InvalidDataException("拡張形式またはSDK版が不正です。");
                     if(m.developmentOnly && !Application.isEditor && !Debug.isDebugBuild) continue;
-                    if(m.windowsOnly && !WindowsRuntime) continue;
                     packages.Add(new Extension {app=this,manifest=m,PackageDirectory=dir,
                         SettingsDirectory=Path.Combine(WorkspacePreferences.ExtensionRoot,"Extensions",m.id)});
                 } catch(Exception ex) {Debug.LogWarning(dir+": "+ex.Message);}
@@ -330,7 +327,7 @@ namespace AvaAvaDance
             Action(body,"閉じる",true,CloseDialog);
         }
 
-        void PopulateExtensionRibbon(VisualElement tools)
+        void PopulateExtensionRibbon(WorkspaceNode tools)
         {
             foreach(var menu in combinedMenus.Where(menu => !Enum.IsDefined(typeof(Command), menu.Id)))
                 foreach(var child in menu.Children)
@@ -347,7 +344,7 @@ namespace AvaAvaDance
 
         void OpenExtensionRibbonMenu(MmdMenu.Entry group,Button button)
         {
-            var menu=new GenericDropdownMenu();
+            var menu=new CommandMenuBuilder();
             foreach(var item in group.Children)
             {
                 bool tick=commands[item.Id].Checked?.Invoke()??false;

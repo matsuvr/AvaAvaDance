@@ -2,7 +2,6 @@
   "manifestVersion": 1,
   "displayName": "Effekseer",
   "id": "ava.effekseer",
-  "windowsOnly": true,
   "version": "1.0.0",
   "sdk": {
     "major": 1,

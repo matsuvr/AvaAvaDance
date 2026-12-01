@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
+using AvaAvaDance.Bindings;
 
 namespace AvaAvaDance
 {
@@ -13,7 +13,7 @@ namespace AvaAvaDance
             public DropdownField List;
             public Slider Weight;
             public FloatField Number;
-            public VisualElement Control;
+            public WorkspaceNode Control;
             public List<MotionTrack<float>> Tracks = new List<MotionTrack<float>>();
             public MotionTrack<float> Current => List.index >= 0 && List.index < Tracks.Count ? Tracks[List.index] : null;
         }
@@ -21,7 +21,7 @@ namespace AvaAvaDance
         readonly MorphGroup[] morphGroups = new MorphGroup[4];
         static readonly string[] MorphCategories = { "目", "リップ", "まゆ", "その他" };
 
-        void BuildMorphControls(VisualElement bottom)
+        void BuildMorphControls(WorkspaceNode bottom)
         {
             morph = Panel(bottom, "morph", "表情操作");
             var grid = Box(morph, "morph-grid", "morph-grid");
