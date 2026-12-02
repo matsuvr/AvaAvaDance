@@ -142,13 +142,15 @@ namespace AvaAvaDance
                 WritePreview(Path.Combine(directory, "before.png"));
                 foreach (var release in OfficialShaderCatalog.All)
                 {
-                    string pack = await OfficialShaderStore.Prepare(release, new Progress<string>(s => status.text = s), CancellationToken.None);
+                    var pack = await OfficialShaderStore.PrepareVerifiedPack(release, OfficialShaderStore.PayloadDirectory,
+                        new Progress<string>(s => status.text = s), CancellationToken.None);
                     Check(!OfficialShaderStore.HasConsent(release), "Downloading alone must not persist consent");
-                    Check(shaderLibrary.Load(pack) > 0, "Official shader pack loads");
+                    shaderLibrary.EnsureRestored();
+                    Check(shaderLibrary.LoadVerifiedPack(pack.bytes, pack.digest) > 0, "Official shader pack loads");
                     ReapplyPackageShaders();
-                    OfficialShaderStore.RememberConsent(release, pack);
+                    OfficialShaderStore.WriteConsent(release, pack.digest);
                     Check(OfficialShaderStore.HasConsent(release), "Consent/source identity persists");
-                    Check(shaderLibrary.Load(pack) == 0, "Duplicate install is idempotent");
+                    Check(shaderLibrary.LoadVerifiedPack(pack.bytes, pack.digest) == 0, "Duplicate install is idempotent");
                     Check(OfficialShaderLoaded(release), "Official shader status");
                     if (release == OfficialShaderCatalog.LilToon)
                         foreach (string name in new[] { "Hidden/lilToonLite", "Hidden/lilToonRefraction", "Hidden/lilToonFur", "Hidden/lilToonGem" })

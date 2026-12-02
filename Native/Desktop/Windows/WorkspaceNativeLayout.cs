@@ -190,8 +190,8 @@ internal sealed partial class WorkspaceView
         border.Visibility = style.Get("display") == "none" ? Visibility.Collapsed :
             style.Get("visibility") == "hidden" ? Visibility.Hidden : Visibility.Visible;
         border.ClipToBounds = style.Get("overflow") == "hidden" || item.Kind is "viewport" or "canvas" or "plot";
-        var padding = style.Edges("padding");
-        var thickness = style.Edges("border");
+        var padding = style.Padding;
+        var thickness = style.BorderThickness;
         string? color = style.Get("background-color");
         var background = color == null && (!hit || !active) ? null : ThemeBrush(color);
         var foreground = ThemeBrush(style.Inherit("color"), "#FFE3E8EF");

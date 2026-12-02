@@ -115,6 +115,12 @@ namespace AvaAvaDance
 
         internal bool Contains(string name) => entries.ContainsKey(name);
 
+        internal JObject ReadGlb(string name, int limit)
+        {
+            int length = Seek(name, limit);
+            return AvaGlb.Read(stream, length, limit, out _, out _);
+        }
+
         internal int Seek(string name, long limit)
         {
             if (!entries.TryGetValue(name, out var entry)) throw new InvalidDataException("プロジェクト内に " + name + " がありません。");

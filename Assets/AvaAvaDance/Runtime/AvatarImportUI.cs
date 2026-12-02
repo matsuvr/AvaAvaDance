@@ -169,12 +169,13 @@ namespace AvaAvaDance
                 markerModel?.Attach(candidate,controlJoints,assets);
                 var physBones = PrefabPhysBones.Read(prefab, candidate, model);
                 var human = MapHumanBones(candidate, vrm, model.Meta);
-                var rawRig=RigFiles.FromHierarchy(candidate,human);
-                var rigJointIndices=candidate.GetComponentsInChildren<Transform>(true)
-                    .Select((joint,index)=>(joint,index)).ToDictionary(p=>p.joint,p=>p.index);
+                var jointsInFileOrder = candidate.GetComponentsInChildren<Transform>(true);
+                var rigJointIndices = new Dictionary<Transform, int>(jointsInFileOrder.Length);
+                for (int i = 0; i < jointsInFileOrder.Length; i++) rigJointIndices.Add(jointsInFileOrder[i], i);
+                var rawRig = RigFiles.FromHierarchy(candidate.name, jointsInFileOrder, rigJointIndices, human);
                 rawRig.sourceId=prefab==null?model.Guid:prefab.Guid+"/"+model.Guid;
-                rawRig.shapes=vrm!=null?RigFiles.SpringShapes(candidate):physBones.Shapes.ToArray();
-                RigMeasurements.FromScene(candidate,rawRig);
+                rawRig.shapes=vrm!=null?RigFiles.SpringShapes(candidate,rigJointIndices):physBones.Shapes.ToArray();
+                RigMeasurements.FromScene(candidate,rawRig,rigJointIndices);
                 using(var hash=System.Security.Cryptography.SHA256.Create())rawRig.sourceHash=Convert.ToBase64String(hash.ComputeHash(model.Data));
                 var bindPose = human.Values.Distinct().ToDictionary(t => t, t => new HumanoidBindRotation(t));
                 var bindPositions = bindPose.Keys.ToDictionary(t => t, t => candidate.transform.InverseTransformPoint(t.position));
@@ -186,7 +187,9 @@ namespace AvaAvaDance
                     HumanoidPreview.TryPose(candidate, model.Meta, out facing);
                     textures = ApplyPackageMaterials(candidate, resources, model, assets, prefab, missing, missingAssets);
                 }
-                rawRig.editRest=RigMeasurements.EditRest(rawRig,RigFiles.FromHierarchy(candidate,human).joints);
+                // Posing an FBX changes local transforms. Resample them in the original joint order.
+                rawRig.editRest=RigMeasurements.EditRest(rawRig,
+                    RigFiles.FromHierarchy(candidate.name, jointsInFileOrder, rigJointIndices, human).joints);
                 EnsurePreview();
                 foreach (var t in candidate.GetComponentsInChildren<Transform>()) t.gameObject.layer = 30;
                 var renderers = candidate.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToArray();

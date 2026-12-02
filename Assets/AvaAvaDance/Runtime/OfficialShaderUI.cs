@@ -189,12 +189,13 @@ namespace AvaAvaDance
             });
             try
             {
-                string pack = await OfficialShaderStore.Prepare(release, progress, cancellation.Token);
+                var pack = await OfficialShaderStore.PrepareVerifiedPack(release, OfficialShaderStore.PayloadDirectory, progress, cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
                 if (this == null) return;
-                shaderLibrary.Load(pack);
+                shaderLibrary.EnsureRestored();
+                shaderLibrary.LoadVerifiedPack(pack.bytes, pack.digest);
                 int changed = ReapplyPackageShaders();
-                OfficialShaderStore.RememberConsent(release, pack);
+                OfficialShaderStore.WriteConsent(release, pack.digest);
                 status.text = ShaderInstallResult(release.Title + " " + release.Version + " を導入しました。", changed);
                 Debug.Log("AVA_OFFICIAL_SHADER_INSTALLED " + release.Id + " " + release.Version + " materials=" + changed);
             }

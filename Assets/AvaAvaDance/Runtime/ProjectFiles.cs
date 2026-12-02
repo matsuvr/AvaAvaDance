@@ -98,7 +98,7 @@ namespace AvaAvaDance
             state.dynamicOff=owner.excludedDynamic.ToArray();
             state.ignoreVrmConstraints=owner.ignoreVrmConstraints;
             state.assets=owner.modelAssets.Select(a=>new AssetInfo{guid=a.Guid,path=a.Path,metadataOnly=!a.HasAsset}).ToList();
-            state.payload=owner.modelAssets.ToList();
+            if (!contentOnly) state.payload = owner.modelAssets.ToList();
             if (owner.avatar != null) {
                 if (includeKeys) state.modelMotion = await CaptureMotionAsync(owner, false, contentOnly, caller);
                 state.modelDraft = await CaptureMotionAsync(owner, true, contentOnly, caller);
@@ -172,8 +172,9 @@ namespace AvaAvaDance
                     long sources = track is MotionTrack<AccessoryPose> ? sourceRevision : 0;
                     if (stamp.digest == null || stamp.revision != track.Revision || stamp.id != track.Id || stamp.sources != sources)
                     {
-                        var data = await CaptureMotionAsync(owner, false, true, caller, track);
-                        stamp.digest = Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(JsonUtility.ToJson(data.tracks[0]))));
+                        await caller.NextFrameIfTimedOut();
+                        var data = await CaptureTrackAsync(track, false, true, caller);
+                        stamp.digest = Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(JsonUtility.ToJson(data))));
                         stamp.revision = track.Revision;
                         stamp.sources = sources;
                         stamp.id = track.Id;
@@ -469,11 +470,8 @@ namespace AvaAvaDance
             }
         }
 
-        static SavedMotion ReadProjectMotion(ProjectResourceReader resources, string name)
-        {
-            using var motion = new MemoryStream(resources.Read(name, MaxAvaMotionBytes), writable: false);
-            return DecodeMotion(motion);
-        }
+        static SavedMotion ReadProjectMotion(ProjectResourceReader resources, string name) =>
+            DecodeMotion(resources.ReadGlb(name, MaxAvaMotionBytes));
 
         static void ReadActorAssets(ProjectResourceReader resources,string prefix,ModelState p, CancellationToken cancellation)
         {
@@ -549,14 +547,15 @@ namespace AvaAvaDance
                         await TransferProjectAudio(clip, stream, false, amplitudes, caller, cancellation);
                     }
                 }
-                var before=await CaptureProjectAsync(false, caller);var priorAssets=actor.modelAssets.ToList();var priorPacks=shaderLibrary.ProjectPacks.ToList();
+                var before = await CaptureProjectAsync(false, caller);
+                var priorPacks = shaderLibrary.ProjectPacks.ToList();
                 var oldClip=soundtrack.clip; var oldPeaks=peaks;
                 var undoBefore=undo.ToArray();var redoBefore=redo.ToArray();var clipboardBefore=keyClipboard.ToArray();
                 var poseBefore=poseClipboard; var selectedBefore=selectedKeys.ToArray(); bool previousRange=rangeSelected;
                 var priorModelTracks=drawOrder.SelectMany(a=>a.modelTracks.Select(t=>(t,a.id))).ToDictionary(k=>k.t,k=>k.id);
-                try { await ApplyProjectAsync(p,p.payload,packs,clip,amplitudes,caller); }
+                try { await ApplyProjectAsync(p,packs,clip,amplitudes,caller); }
                 catch when (!cancellation.IsCancellationRequested) {
-                    await ApplyProjectAsync(before,priorAssets,priorPacks,oldClip,oldPeaks,caller);
+                    await ApplyProjectAsync(before,priorPacks,oldClip,oldPeaks,caller);
                     MotionTrack Map(MotionTrack track) => (priorModelTracks.TryGetValue(track,out string id)?drawOrder.First(a=>a.id==id).modelTracks:sceneTracks.Concat(retainedLights.Select(l=>l.Track)))
                         .First(t=>t.Name==track.Name && t.GetType()==track.GetType());
                     KeyChange Remap(KeyChange change) { if (change.Track!=null) change.Track=Map(change.Track); return change; }
@@ -592,11 +591,12 @@ namespace AvaAvaDance
             ForEachActor(drawOrder,ApplyModelDisplay); ResizePreview(); ApplyFiltering(); UpdateBackdrop(); UpdateViewInfo();
         }
 
-        async Task RestoreActorAsync(ModelState p,List<Asset> assets, IAwaitCaller caller)
+        async Task RestoreActorAsync(ModelState p, IAwaitCaller caller)
         {
+            var assets = p.payload;
             var model=assets.Single(a=>a.Guid==p.modelGuid);
-            var prefab=IsVrm(model.Path)||IsController(model.Path)?null:string.IsNullOrEmpty(p.prefabGuid)?PackageAvatar.LegacyPrefab(assets,model):
-                PackageAvatar.Choices(assets,new[]{model}).Single(a=>a.Prefab?.Guid==p.prefabGuid).Prefab;
+            var prefab = IsVrm(model.Path) || IsController(model.Path)
+                ? null : PackageAvatar.ProjectPrefab(assets, model, p.prefabGuid);
             await ImportModelAsync(model,assets,prefab,caller);
             actor.ignoreVrmConstraints = p.ignoreVrmConstraints && HasVrmConstraints(actor);
             if(!string.IsNullOrEmpty(p.id))actor.id=p.id;
@@ -622,15 +622,15 @@ namespace AvaAvaDance
             list.Sort((a,b)=>Array.IndexOf(ids,a.id).CompareTo(Array.IndexOf(ids,b.id)));
         }
 
-        async Task ApplyProjectAsync(Project p,List<Asset> assets,List<byte[]> packs,AudioClip clip, Vector2[] amplitudes, IAwaitCaller caller)
+        async Task ApplyProjectAsync(Project p,List<byte[]> packs,AudioClip clip, Vector2[] amplitudes, IAwaitCaller caller)
         {
             documentGeneration++; extraEntries=p.extensionPayload ?? new Dictionary<string,byte[]>();
             bookmarks.Clear(); if(p.bookmarks!=null) bookmarks.UnionWith(p.bookmarks.Where(f=>f>=0 && f<=MaxFrame));
             bookmarkMemos.Clear();foreach(var note in p.bookmarkNotes??Array.Empty<BookmarkNote>())if(note!=null && bookmarks.Contains(note.frame) && !string.IsNullOrEmpty(note.memo))bookmarkMemos[note.frame]=note.memo;
             StopPlayback();externalParents.Clear(); ClearAllActors();
             await shaderLibrary.RestoreProjectPacksAsync(packs, !(caller is ImmediateCaller));
-            if(p.others!=null)foreach(var extra in p.others)await RestoreActorAsync(extra,extra.payload,caller);
-            if(!string.IsNullOrEmpty(p.modelGuid))await RestoreActorAsync(p,assets,caller);else front=Vector3.forward;
+            if(p.others!=null)foreach(var extra in p.others)await RestoreActorAsync(extra,caller);
+            if(!string.IsNullOrEmpty(p.modelGuid))await RestoreActorAsync(p,caller);else front=Vector3.forward;
             RestoreOrder(drawOrder,p.renderOrder); RestoreOrder(calculationOrder,p.simulationOrder); ApplyDrawOrder();
             RefreshActorUI();
             RestoreAdditionalLights(p.additionalLights); RestoreAccessories(p); await RestoreMotionAsync(p.sceneMotion,false,caller); RestoreView(p);

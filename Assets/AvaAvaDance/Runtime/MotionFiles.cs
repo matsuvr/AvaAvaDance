@@ -37,6 +37,18 @@ namespace AvaAvaDance
             public ShadowPose[] shadows;
             public GravityPose[] gravity;
             public SwitchPose[] switches;
+
+            public (Type trackType, Array values) KeyValues()
+            {
+                if (poses?.Length > 0) return (typeof(MotionTrack<BonePose>), poses);
+                if (props?.Length > 0) return (typeof(MotionTrack<AccessoryPose>), props);
+                if (shadows?.Length > 0) return (typeof(MotionTrack<ShadowPose>), shadows);
+                if (gravity?.Length > 0) return (typeof(MotionTrack<GravityPose>), gravity);
+                if (switches?.Length > 0) return (typeof(MotionTrack<SwitchPose>), switches);
+                if (weights?.Length > 0) return (typeof(MotionTrack<float>), weights);
+                if (cameras?.Length > 0) return (typeof(MotionTrack<CameraPose>), cameras);
+                return (typeof(MotionTrack<LightPose>), lights);
+            }
         }
 
         void FileAction(string title, string extension, bool save, System.Action<string> action)
@@ -51,17 +63,8 @@ namespace AvaAvaDance
             catch (Exception ex) { ReportActionError(title + "中止　", ex); }
         }
 
-        static void WriteFile(string path, byte[] bytes)
-        {
-            string temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), Guid.NewGuid() + ".tmp");
-            try
-            {
-                File.WriteAllBytes(temp, bytes);
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
-            }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
-        }
+        static void WriteFile(string path, byte[] bytes) =>
+            Ava.Extensions.AtomicFile.Write(path, temp => File.WriteAllBytes(temp, bytes));
 
         const int MaxMotionBytes = 16 * 1024 * 1024;
         const int MaxAvaMotionBytes = 128 * 1024 * 1024;
@@ -99,8 +102,9 @@ namespace AvaAvaDance
                 var extensions = (JObject)(root["extensions"] ??= new JObject());
                 extensions[AvaGlb.MotionExtension] = payload;
                 ((JArray)(root["extensionsUsed"] ??= new JArray())).Insert(0, AvaGlb.MotionExtension);
-                byte[] projected = Glb.Create(root.ToString(Formatting.None), data.BinBytes).ToBytes();
-                if (projected.Length <= MaxAvaMotionBytes) return projected;
+                var projection = Glb.Create(root.ToString(Formatting.None), data.BinBytes);
+                var projected = EncodeProjection(projection, MaxAvaMotionBytes);
+                if (projected != null) return projected;
             }
 
             using var output = new MemoryStream();
@@ -108,53 +112,84 @@ namespace AvaAvaDance
             return output.ToArray();
         }
 
+        static byte[] EncodeProjection(Glb projection, int limit)
+        {
+            // UniGLTF emits both 8-byte chunk headers, even for an empty BIN.
+            long length = 12 + 8 + AvaGlb.Align4(projection.Json.Bytes.Length)
+                             + 8 + AvaGlb.Align4(projection.Binary.Bytes.Length);
+            if (length > limit) return null;
+            var bytes = new byte[(int)length];
+            using var stream = new MemoryStream(bytes);
+            using var writer = new BinaryWriter(stream);
+            GlbHeader.WriteTo(stream);
+            writer.Write(bytes.Length);
+            projection.Json.WriteTo(stream);
+            projection.Binary.WriteTo(stream);
+            return bytes;
+        }
+
         SavedMotion CaptureMotion(bool model, bool draft = false, bool contentOnly = false) =>
             CaptureMotionAsync(model ? actor : null, draft, contentOnly, new ImmediateCaller()).GetAwaiter().GetResult();
 
-        async Task<SavedMotion> CaptureMotionAsync(Actor owner, bool draft, bool contentOnly, IAwaitCaller caller, MotionTrack only = null)
+        async Task<SavedMotion> CaptureMotionAsync(Actor owner, bool draft, bool contentOnly, IAwaitCaller caller)
         {
-            var motion = new SavedMotion { specVersion = AvaGlb.Version, scope = owner != null ? "model" : "scene",
-                model = owner?.avatar.name, tracks = new List<SavedTrack>() };
-            IEnumerable<MotionTrack> tracks = owner != null ? owner.modelTracks : sceneTracks;
-            foreach (var track in only == null ? tracks : new[] { only })
+            var tracks = owner != null ? owner.modelTracks : sceneTracks;
+            var motion = new SavedMotion {
+                specVersion = AvaGlb.Version, scope = owner != null ? "model" : "scene",
+                model = owner?.avatar.name, tracks = new List<SavedTrack>(draft && contentOnly ? 0 : tracks.Count)
+            };
+            foreach (var track in tracks)
             {
                 await caller.NextFrameIfTimedOut();
                 if (draft && contentOnly && !track.HasDraft(frame)) continue;
-                var saved = new SavedTrack { name = track.Name, frames = draft ? new[] { 0 } : track.Frames.ToArray() };
-                if (!draft) {
-                    saved.id = track.Id;
-                    saved.activeLayer = contentOnly ? null : track.ActiveLayer;
-                    saved.activeClip = contentOnly ? null : track.ActiveClip;
-                    saved.layers = track.Layers.ToArray();
-                }
-
-                async Task<T[]> Values<T>(Func<int, T> readValue)
-                {
-                    var values = new T[saved.frames.Length];
-                    for (int i = 0; i < values.Length; i++) {
-                        if (i > 0 && (i & 511) == 0) await caller.NextFrameIfTimedOut();
-                        int f = saved.frames[i];
-                        values[i] = readValue(f);
-                        if (draft) continue;
-                        if (track is MotionTrack<float>) {
-                            var curve = track.CurveAt(f);
-                            if (curve.custom) (saved.weightCurves ??= new EaseCurve[values.Length])[i] = curve;
-                        }
-                    }
-                    return values;
-                }
-                object Value(int f) => draft ? track.CurrentValue : track.KeyAt(f);
-                if (track is MotionTrack<CameraPose>) saved.cameras = await Values(f => (CameraPose)Value(f));
-                else if (track is MotionTrack<LightPose>) saved.lights = await Values(f => (LightPose)Value(f));
-                else if (track is MotionTrack<float>) saved.weights = await Values(f => (float)Value(f));
-                else if (track is MotionTrack<ShadowPose>) saved.shadows = await Values(f => (ShadowPose)Value(f));
-                else if (track is MotionTrack<GravityPose>) saved.gravity = await Values(f => (GravityPose)Value(f));
-                else if (track is MotionTrack<SwitchPose>) saved.switches = await Values(f => (SwitchPose)Value(f));
-                else if (track is MotionTrack<AccessoryPose>) saved.props = await Values(f => SavePropParent((AccessoryPose)Value(f)));
-                else saved.poses = await Values(f => (BonePose)Value(f));
-                motion.tracks.Add(saved);
+                motion.tracks.Add(await CaptureTrackAsync(track, draft, contentOnly, caller));
             }
             return motion;
+        }
+
+        async Task<SavedTrack> CaptureTrackAsync(MotionTrack track, bool draft, bool contentOnly, IAwaitCaller caller)
+        {
+            var saved = new SavedTrack { name = track.Name, frames = draft ? new[] { 0 } : track.Frames.ToArray() };
+            if (!draft)
+            {
+                saved.id = track.Id;
+                saved.activeLayer = contentOnly ? null : track.ActiveLayer;
+                saved.activeClip = contentOnly ? null : track.ActiveClip;
+                saved.layers = track.Layers.ToArray();
+            }
+
+            async Task<T[]> Values<T>(MotionTrack<T> typed, Func<T, T> encode = null) where T : struct
+            {
+                var values = new T[saved.frames.Length];
+                bool captureCurves = !draft && track is MotionTrack<float>;
+                for (int i = 0; i < values.Length; i++)
+                {
+                    if (i > 0 && (i & 511) == 0) await caller.NextFrameIfTimedOut();
+                    int f = saved.frames[i];
+                    T value = draft ? typed.Current : typed.KeyForCapture(i, f);
+                    values[i] = encode == null ? value : encode(value);
+                    if (captureCurves)
+                    {
+                        var curve = track.CurveAt(f);
+                        if (curve.custom) (saved.weightCurves ??= new EaseCurve[values.Length])[i] = curve;
+                    }
+                }
+                return values;
+            }
+
+            switch (track)
+            {
+                case MotionTrack<CameraPose> t: saved.cameras = await Values(t); break;
+                case MotionTrack<LightPose> t: saved.lights = await Values(t); break;
+                case MotionTrack<float> t: saved.weights = await Values(t); break;
+                case MotionTrack<ShadowPose> t: saved.shadows = await Values(t); break;
+                case MotionTrack<GravityPose> t: saved.gravity = await Values(t); break;
+                case MotionTrack<SwitchPose> t: saved.switches = await Values(t); break;
+                case MotionTrack<AccessoryPose> t: saved.props = await Values(t, SavePropParent); break;
+                case MotionTrack<BonePose> t: saved.poses = await Values(t); break;
+                default: throw new InvalidOperationException("Unknown motion track: " + track.Name);
+            }
+            return saved;
         }
 
         void LoadMotion(string path)
@@ -167,7 +202,12 @@ namespace AvaAvaDance
         static SavedMotion DecodeMotion(Stream stream)
         {
             if (stream.Length > MaxAvaMotionBytes) throw new InvalidDataException("モーションファイルが大きすぎます。");
-            var payload = AvaGlb.Extension(AvaGlb.Read(stream, MaxAvaMotionBytes, out _, out _), AvaGlb.MotionExtension);
+            return DecodeMotion(AvaGlb.Read(stream, MaxAvaMotionBytes, out _, out _));
+        }
+
+        static SavedMotion DecodeMotion(JObject root)
+        {
+            var payload = AvaGlb.Extension(root, AvaGlb.MotionExtension);
             return JsonUtility.FromJson<SavedMotion>(payload.ToString(Formatting.None));
         }
 
@@ -186,23 +226,17 @@ namespace AvaAvaDance
             foreach (var saved in motion.tracks)
             {
                 await caller.NextFrameIfTimedOut();
-                var type = saved?.poses?.Length > 0 ? typeof(MotionTrack<BonePose>) :
-                    saved?.props?.Length > 0 ? typeof(MotionTrack<AccessoryPose>) :
-                    saved?.shadows?.Length > 0 ? typeof(MotionTrack<ShadowPose>) :
-                    saved?.gravity?.Length > 0 ? typeof(MotionTrack<GravityPose>) :
-                    saved?.switches?.Length > 0 ? typeof(MotionTrack<SwitchPose>) :
-                    saved?.weights?.Length > 0 ? typeof(MotionTrack<float>) :
-                    saved?.cameras?.Length > 0 ? typeof(MotionTrack<CameraPose>) : typeof(MotionTrack<LightPose>);
-                if (saved == null || saved.name == null || !expected.TryGetValue((saved.name, type), out var track)
-                    || loaded.ContainsKey(track) || saved.frames == null || saved.frames.Length == 0 || saved.frames[0] != 0)
+                if (saved?.name == null || saved.frames == null || saved.frames.Length == 0 || saved.frames[0] != 0)
                     throw new InvalidDataException("トラックが現在の編集対象と一致しません。");
-                Array values = track == cameraTrack ? (Array)saved.cameras : track is MotionTrack<LightPose> ? saved.lights : track is MotionTrack<float> ? saved.weights : track is MotionTrack<AccessoryPose> ? saved.props : track is MotionTrack<ShadowPose> ? saved.shadows : track is MotionTrack<GravityPose> ? saved.gravity : track is MotionTrack<SwitchPose> ? saved.switches : (Array)saved.poses;
+                var (type, values) = saved.KeyValues();
+                if (!expected.TryGetValue((saved.name, type), out var track) || loaded.ContainsKey(track))
+                    throw new InvalidDataException("トラックが現在の編集対象と一致しません。");
                 if (values == null || values.Length != saved.frames.Length)
                     throw new InvalidDataException("キー数が一致しません。");
                 if (saved.weightCurves?.Length > 0 && (draft || !(track is MotionTrack<float>) ||
                     saved.weightCurves.Length != values.Length || saved.weightCurves.Any(c=>!c.Valid)))
                     throw new InvalidDataException("表情の補間曲線が不正です。");
-                var keys = new List<KeyValuePair<int, object>>();
+                var keys = new List<KeyValuePair<int, object>>(values.Length);
                 for (int i = 0; i < values.Length; i++)
                 {
                     if (i > 0 && (i & 511) == 0) await caller.NextFrameIfTimedOut();

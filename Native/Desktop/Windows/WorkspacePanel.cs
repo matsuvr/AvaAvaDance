@@ -12,11 +12,11 @@ internal sealed class WorkspacePanel : Panel
         DependencyProperty.RegisterAttached("ItemStyle", typeof(WorkspaceStyle), typeof(WorkspacePanel),
             new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
 
-    private sealed class Slot(FrameworkElement element, WorkspaceStyle style, Thickness margin)
+    private sealed class Slot(FrameworkElement element, WorkspaceStyle style)
     {
         internal readonly FrameworkElement Element = element;
         internal readonly WorkspaceStyle Style = style;
-        internal readonly Thickness Margin = margin;
+        internal readonly Thickness Margin = style.Margin;
         internal double Main, Cross, Min, Max, Grow, Shrink;
     }
 
@@ -29,6 +29,8 @@ internal sealed class WorkspacePanel : Panel
         double mainLimit = row ? size.Width : size.Height;
         double crossLimit = row ? size.Height : size.Width;
         string primary = row ? "width" : "height", secondary = row ? "height" : "width";
+        string minMain = row ? "min-width" : "min-height", maxMain = row ? "max-width" : "max-height";
+        string minCross = row ? "min-height" : "min-width", maxCross = row ? "max-height" : "max-width";
         Size Axes(double main, double cross) => row ? new(main, cross) : new(cross, main);
         double Main(Size value) => row ? value.Width : value.Height;
         double Cross(Size value) => row ? value.Height : value.Width;
@@ -45,20 +47,20 @@ internal sealed class WorkspacePanel : Panel
         {
             if (child.Visibility == Visibility.Collapsed || child.GetValue(ItemStyleProperty) is not WorkspaceStyle style) continue;
             if (style.Absolute) { Absolute(child, style, size, arrange); continue; }
-            var s = new Slot(child, style, style.Edges("margin"));
+            var s = new Slot(child, style);
             double natural = style.Metric("flex-basis", mainLimit, style.Metric(primary, mainLimit));
-            s.Min = Math.Max(0, style.Metric("min-" + primary, mainLimit, 0));
-            s.Max = Math.Max(s.Min, style.Metric("max-" + primary, mainLimit, double.PositiveInfinity));
+            s.Min = Math.Max(0, style.Metric(minMain, mainLimit, 0));
+            s.Max = Math.Max(s.Min, style.Metric(maxMain, mainLimit, double.PositiveInfinity));
             double cross = style.Metric(secondary, crossLimit, Math.Max(0, crossLimit - Near(s.Margin) - Far(s.Margin)));
-            double cap = Math.Clamp(cross, Math.Max(0, style.Metric("min-" + secondary, crossLimit, 0)),
-                Math.Max(style.Metric("min-" + secondary, crossLimit, 0), style.Metric("max-" + secondary, crossLimit, double.PositiveInfinity)));
+            double minimum = style.Metric(minCross, crossLimit, 0);
+            double cap = Math.Clamp(cross, Math.Max(0, minimum),
+                Math.Max(minimum, style.Metric(maxCross, crossLimit, double.PositiveInfinity)));
             if (!arrange)
             {
                 double probe = style.Metric(primary, mainLimit, mainLimit);
                 child.Measure(Axes(Math.Clamp(probe, s.Min, s.Max), cap));
             }
             s.Main = Math.Clamp(double.IsNaN(natural) ? Main(child.DesiredSize) : natural, s.Min, s.Max);
-            s.Cross = Math.Max(0, style.Metric(secondary, crossLimit, Cross(child.DesiredSize)));
             s.Grow = Math.Max(0, style.Metric("flex-grow", fallback: 0));
             s.Shrink = Math.Max(0, style.Metric("flex-shrink", fallback: 1)) * s.Main;
             double outer = Outer(s);
@@ -74,33 +76,13 @@ internal sealed class WorkspacePanel : Panel
             double natural = slots.Sum(Outer);
             wantedMain = Math.Max(wantedMain, natural);
             if (double.IsFinite(mainLimit))
-            {
-                double free = mainLimit - natural;
-                // Honor minimum and maximum extents before distributing the remaining space.
-                while (Math.Abs(free) > .01)
-                {
-                    bool expand = free > 0;
-                    double weights = 0;
-                    foreach (var s in slots)
-                        if (expand ? s.Main < s.Max : s.Main > s.Min) weights += expand ? s.Grow : s.Shrink;
-                    if (weights <= 0) break;
-                    double consumed = 0;
-                    foreach (var s in slots)
-                    {
-                        if (expand ? s.Main >= s.Max : s.Main <= s.Min) continue;
-                        double next = Math.Clamp(s.Main + free * (expand ? s.Grow : s.Shrink) / weights, s.Min, s.Max);
-                        consumed += next - s.Main; s.Main = next;
-                    }
-                    if (Math.Abs(consumed) < .01) break;
-                    free -= consumed;
-                }
-            }
+                DistributeSpace(slots, mainLimit - natural);
             double lineCross = 0;
             foreach (var s in slots)
             {
                 double crossAvailable = Math.Max(0, crossLimit - Near(s.Margin) - Far(s.Margin));
-                double min = Math.Max(0, s.Style.Metric("min-" + secondary, crossLimit, 0));
-                double max = Math.Max(min, s.Style.Metric("max-" + secondary, crossLimit, double.PositiveInfinity));
+                double min = Math.Max(0, s.Style.Metric(minCross, crossLimit, 0));
+                double max = Math.Max(min, s.Style.Metric(maxCross, crossLimit, double.PositiveInfinity));
                 // A flex item can shrink below its intrinsic content. Complete that measurement
                 // in the measure pass. Measuring a child from ArrangeOverride invalidates its
                 // parent's desired size again and can keep the WPF dispatcher in a layout loop.
@@ -116,9 +98,10 @@ internal sealed class WorkspacePanel : Panel
                 string? justify = Rules?.Get("justify-content");
                 double pos = justify == "center" ? slack / 2 : justify == "flex-end" ? slack : 0;
                 double gap = justify == "space-between" && slots.Count > 1 ? slack / (slots.Count - 1) : 0;
-                IEnumerable<Slot> order = Rules?.Reverse == true ? slots.AsEnumerable().Reverse() : slots;
-                foreach (var s in order)
+                bool reverse = Rules?.Reverse == true;
+                for (int i = 0; i < slots.Count; i++)
                 {
+                    var s = slots[reverse ? slots.Count - 1 - i : i];
                     pos += Before(s.Margin);
                     double near = Near(s.Margin), far = Far(s.Margin);
                     string? align = s.Style.Get("align-self") ?? Rules?.Get("align-items");
@@ -126,8 +109,8 @@ internal sealed class WorkspacePanel : Panel
                     double length = s.Cross;
                     if ((align == null || align == "stretch") && double.IsNaN(s.Style.Metric(secondary, crossLimit)))
                     {
-                        double min = s.Style.Metric("min-" + secondary, crossLimit, 0);
-                        length = Math.Clamp(room, min, Math.Max(min, s.Style.Metric("max-" + secondary, crossLimit, double.PositiveInfinity)));
+                        double min = s.Style.Metric(minCross, crossLimit, 0);
+                        length = Math.Clamp(room, min, Math.Max(min, s.Style.Metric(maxCross, crossLimit, double.PositiveInfinity)));
                     }
                     double offset = near + (align == "center" ? (room - length) / 2 : align == "flex-end" ? room - length : 0) + wantedCross;
                     var start = row ? new Point(pos, offset) : new Point(offset, pos);
@@ -141,6 +124,32 @@ internal sealed class WorkspacePanel : Panel
         // WPF stores the unconstrained desired size and can arrange a child wider
         // than its assigned slot. Flex children have already been allocated space.
         return Axes(Math.Min(mainLimit, wantedMain), Math.Min(crossLimit, wantedCross));
+    }
+
+    private static void DistributeSpace(List<Slot> slots, double free)
+    {
+        // A slot that reaches its limit leaves the rest of its share for the next pass.
+        while (Math.Abs(free) > .01)
+        {
+            bool expand = free > 0;
+            double weights = 0;
+            foreach (var slot in slots)
+                if (expand ? slot.Main < slot.Max : slot.Main > slot.Min)
+                    weights += expand ? slot.Grow : slot.Shrink;
+            if (weights <= 0) break;
+
+            double consumed = 0;
+            foreach (var slot in slots)
+            {
+                if (expand ? slot.Main >= slot.Max : slot.Main <= slot.Min) continue;
+                double weight = expand ? slot.Grow : slot.Shrink;
+                double next = Math.Clamp(slot.Main + free * weight / weights, slot.Min, slot.Max);
+                consumed += next - slot.Main;
+                slot.Main = next;
+            }
+            if (Math.Abs(consumed) < .01) break;
+            free -= consumed;
+        }
     }
 
     private static void Absolute(FrameworkElement child, WorkspaceStyle style, Size size, bool arrange)

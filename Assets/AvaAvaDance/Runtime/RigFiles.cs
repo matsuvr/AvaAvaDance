@@ -107,9 +107,8 @@ namespace AvaAvaDance
                 center=new double[]{center.x,center.y,center.z},axis=new double[]{axis.x,axis.y,axis.z},
                 radius=radius,height=Vector3.Distance(start,end)+radius*2};
         }
-        internal static RigShape[] SpringShapes(GameObject root)
+        internal static RigShape[] SpringShapes(GameObject root, Dictionary<Transform,int> indices)
         {
-            var indices=root.GetComponentsInChildren<Transform>(true).Select((t,i)=>(t,i)).ToDictionary(p=>p.t,p=>p.i);
             var result=new List<RigShape>();
             foreach(var c in root.GetComponentsInChildren<UniVRM10.VRM10SpringBoneCollider>(true)){
                 bool capsule=c.ColliderType==UniVRM10.VRM10SpringBoneColliderTypes.Capsule;
@@ -129,10 +128,10 @@ namespace AvaAvaDance
                 while(chain.Count>0)done[chain.Pop()]=true;
             }
         }
-        internal static RigProfile FromHierarchy(GameObject root,Dictionary<HumanBodyBones,Transform> human)
+        internal static RigProfile FromHierarchy(string name, Transform[] nodes, Dictionary<Transform,int> indices,
+            Dictionary<HumanBodyBones,Transform> human)
         {
-            var nodes=root.GetComponentsInChildren<Transform>(true);var indices=nodes.Select((t,i)=>(t,i)).ToDictionary(p=>p.t,p=>p.i);
-            var profile=Build(root.name,"",nodes.Select(t=>t.parent!=null && indices.TryGetValue(t.parent,out int i)?i:-1).ToArray(),
+            var profile=Build(name,"",nodes.Select(t=>t.parent!=null && indices.TryGetValue(t.parent,out int i)?i:-1).ToArray(),
                 nodes.Select(t=>t.name).ToArray(),nodes.Select(t=>Matrix4x4.TRS(t.localPosition,t.localRotation,t.localScale)).ToArray());
             foreach(var role in human)if(indices.TryGetValue(role.Value,out int index))profile.joints[index].role=role.Key.ToString();
             return profile;

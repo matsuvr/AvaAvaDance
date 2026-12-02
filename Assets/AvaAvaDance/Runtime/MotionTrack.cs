@@ -124,6 +124,11 @@ namespace AvaAvaDance
         }
 
         public override object KeyAt(int frame) => keys.TryGetValue(frame, out var value) ? (object)value : null;
+        // Capture normally visits consecutive keys. After an asynchronous yield,
+        // a shifted index must still resolve the frame that the capture requested.
+        internal T KeyForCapture(int index, int frame) =>
+            index < keys.Count && keys.Keys[index] == frame ? keys.Values[index] : keys[frame];
+
         public override void Write(int frame, object value)
         {
             if (frame == 0 && value == null) return;

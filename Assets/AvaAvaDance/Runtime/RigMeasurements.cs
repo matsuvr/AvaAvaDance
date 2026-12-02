@@ -87,10 +87,9 @@ namespace AvaAvaDance
             return result.ToArray();
         }
 
-        internal static void FromScene(GameObject avatar,RigProfile profile)
+        internal static void FromScene(GameObject avatar,RigProfile profile, Dictionary<Transform,int> index)
         {
             var points=new RigMeasurements(profile);
-            var index=avatar.GetComponentsInChildren<Transform>(true).Select((t,i)=>(t,i)).ToDictionary(p=>p.t,p=>p.i);
             foreach(var renderer in avatar.GetComponentsInChildren<SkinnedMeshRenderer>(true)){
                 var mesh=renderer.sharedMesh;if(mesh==null || !mesh.isReadable)continue;
                 var bones=renderer.bones;var binds=mesh.bindposes;

@@ -14,13 +14,22 @@ namespace AvaAvaDance.Import
         internal string Label => Prefab==null ? Model.Path+" （FBXのみ）" : Prefab.Path+"  →  "+Path.GetFileName(Model.Path);
         static readonly Regex ModelReference = new Regex(@"(?m)^  (?:m_Mesh|m_SourcePrefab): \{fileID: -?\d+, guid: ([0-9a-fA-F]{32})\b");
 
+        static bool IsPrefab(Asset asset) => asset.HasAsset && asset.Data.Length <= 16 * 1024 * 1024 &&
+            asset.Path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase);
+
+        static IEnumerable<string> ReferencedModels(Asset prefab)
+        {
+            foreach (Match match in ModelReference.Matches(Encoding.UTF8.GetString(prefab.Data)))
+                yield return match.Groups[1].Value;
+        }
+
         internal static List<PackageAvatar> Choices(IEnumerable<Asset> assets,IEnumerable<Asset> models)
         {
             var byGuid=models.ToDictionary(a=>a.Guid,StringComparer.OrdinalIgnoreCase);
             var choices=new List<PackageAvatar>();
             foreach(var prefab in assets) {
-                if(!prefab.HasAsset || prefab.Data.Length>16*1024*1024 || !prefab.Path.EndsWith(".prefab",StringComparison.OrdinalIgnoreCase))continue;
-                var guids=ModelReference.Matches(Encoding.UTF8.GetString(prefab.Data)).Cast<Match>().Select(m=>m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase);
+                if (!IsPrefab(prefab)) continue;
+                var guids = ReferencedModels(prefab).Distinct(StringComparer.OrdinalIgnoreCase);
                 foreach(var guid in guids)
                     if(byGuid.TryGetValue(guid,out var model))choices.Add(new PackageAvatar {Model=model,Prefab=prefab});
             }
@@ -32,6 +41,13 @@ namespace AvaAvaDance.Import
 
         bool SameName => Prefab!=null && string.Equals(Path.GetFileNameWithoutExtension(Prefab.Path),
             Path.GetFileNameWithoutExtension(Model.Path),StringComparison.OrdinalIgnoreCase);
+
+        internal static Asset ProjectPrefab(IEnumerable<Asset> assets, Asset model, string prefabGuid)
+        {
+            if (string.IsNullOrEmpty(prefabGuid)) return LegacyPrefab(assets, model);
+            return assets.Single(asset => asset.Guid == prefabGuid && IsPrefab(asset) &&
+                ReferencedModels(asset).Contains(model.Guid, StringComparer.OrdinalIgnoreCase));
+        }
 
         // Older projects stored only the model GUID. Recover the unique corresponding prefab.
         internal static Asset LegacyPrefab(IEnumerable<Asset> assets,Asset model)

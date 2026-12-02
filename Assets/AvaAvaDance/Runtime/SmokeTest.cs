@@ -191,6 +191,12 @@ namespace AvaAvaDance
                     : PackageAvatar.LegacyPrefab(package,model);
                 ImportModel(model,package,prefab);
                 if(latePack){shaderLibrary.Load(args[packArg+1]);ReapplyPackageShaders();}
+                int fileIo = Array.IndexOf(args, "-avaFileIoSmoke");
+                if (fileIo >= 0)
+                {
+                    CheckFileIo(directory, args[packArg+1]);
+                    CheckShaderRestoreCases(directory, args[fileIo+1]);
+                }
                 if(args.Contains("-avaMaterialSmoke"))CheckPrefabMaterials(model,prefab,package,directory);
                 if(args.Contains("-avaPhysBoneSmoke"))CheckPhysBones();
                 if(args.Contains("-avaPhysicsBakeSmoke"))CheckPhysicsBaking(directory);

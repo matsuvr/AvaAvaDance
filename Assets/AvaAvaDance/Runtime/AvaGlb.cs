@@ -35,16 +35,23 @@ namespace AvaAvaDance
             };
         }
 
-        internal static JObject Read(Stream stream, int jsonLimit, out long binStart, out long binLength)
+        internal static JObject Read(Stream stream, int jsonLimit, out long binStart, out long binLength) =>
+            Read(stream, stream.Length - stream.Position, jsonLimit, out binStart, out binLength);
+
+        // Embedded GLBs share the archive stream. Header and chunk lengths are
+        // local to this resource; positions returned to callers are absolute.
+        internal static JObject Read(Stream stream, long byteLength, int jsonLimit, out long binStart, out long binLength)
         {
             using var reader = new BinaryReader(stream, Utf8, leaveOpen: true);
-            if (stream.Length < 20 || reader.ReadUInt32() != Magic || reader.ReadUInt32() != 2 ||
-                reader.ReadUInt32() != stream.Length)
+            long start = stream.Position;
+            if (byteLength < 20 || byteLength > stream.Length - start ||
+                reader.ReadUInt32() != Magic || reader.ReadUInt32() != 2 || reader.ReadUInt32() != byteLength)
                 throw new InvalidDataException("glTF 2.0 の GLB ファイルを選択してください。");
 
+            long end = start + byteLength;
             uint length = reader.ReadUInt32();
             if (reader.ReadUInt32() != JsonChunk || length == 0 || length % 4 != 0 ||
-                length > jsonLimit || length > stream.Length - stream.Position)
+                length > jsonLimit || length > end - stream.Position)
                 throw new InvalidDataException("GLB の JSON チャンクが不正です。");
 
             JObject root;
@@ -60,12 +67,12 @@ namespace AvaAvaDance
                 throw new InvalidDataException("GLB の asset.version が不正です。");
 
             binStart = binLength = 0;
-            while (stream.Position < stream.Length)
+            while (stream.Position < end)
             {
-                if (stream.Length - stream.Position < 8) throw new InvalidDataException("GLB のチャンクが途中で終わっています。");
+                if (end - stream.Position < 8) throw new InvalidDataException("GLB のチャンクが途中で終わっています。");
                 length = reader.ReadUInt32();
                 uint type = reader.ReadUInt32();
-                if (length % 4 != 0 || length > stream.Length - stream.Position || type == JsonChunk)
+                if (length % 4 != 0 || length > end - stream.Position || type == JsonChunk)
                     throw new InvalidDataException("GLB のチャンク長または種類が不正です。");
                 if (type == BinChunk)
                 {

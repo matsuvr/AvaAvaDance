@@ -2,48 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using UnityEngine;
 
 namespace AvaAvaDance.Import
 {
-    [Serializable] public sealed class ShaderPackManifest
-    {
-        public int schema;
-        public string target;
-        public string unity;
-        public string pipeline;
-        public string graphicsApi;
-        public ShaderPackEntry[] shaders;
-        public VpmPackageIdentity vpmPackage;
-    }
-    [Serializable] public sealed class ShaderPassProfile {public string name,lightMode,usePass;public bool grab;}
-    [Serializable] public sealed class GrabProfile {public int beforePass;public string texture;}
-    [Serializable] public sealed class ShaderPackEntry
-    {
-        public string guid;
-        public string name;
-        public string assetPath;
-        public GrabProfile[] grabPasses;
-        public ShaderPassProfile[] passes;
-    }
-
     /// <summary>Loads precompiled Unity shader assets from runtime shader packs.</summary>
     public sealed partial class ShaderLibrary : IDisposable
     {
-        public const string ManifestAsset = "avadance-shader-manifest";
-        public const string UnityVersion = "2022.3.22f1";
-        public const string Target = "StandaloneWindows64";
-        public const string Pipeline = "BuiltIn";
-        public const string GraphicsApi = "Direct3D11";
-        public const long MaxBytes = 256L * 1024 * 1024;
-        const int MaxShaders = 64;
         readonly Dictionary<string, Shader> byGuid = new Dictionary<string, Shader>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, (Shader shader, ShaderPackEntry entry)> byName = new(StringComparer.Ordinal);
         readonly Dictionary<string, (AssetBundle bundle, ShaderPackManifest manifest, byte[] bytes)> packs = new();
         readonly Dictionary<string, (ShaderPackManifest manifest, byte[] bytes)> selected = new();
-        static readonly Regex GuidPattern = new Regex("^[a-fA-F0-9]{32}$", RegexOptions.CultureInvariant);
         partial void ReadCompiledPasses(ShaderPackManifest manifest,byte[] data);
         Action pendingRestore;
         Func<int> pendingPackCount;
@@ -208,28 +178,6 @@ namespace AvaAvaDance.Import
                 return added.Count;
             }
             finally { if (bundle != null) bundle.Unload(true); }
-        }
-
-        public static void ValidateManifest(ShaderPackManifest manifest)
-        {
-            if (manifest == null || manifest.schema != 1 || manifest.target != Target || manifest.unity != UnityVersion || manifest.pipeline != Pipeline || manifest.graphicsApi != GraphicsApi)
-                throw new InvalidDataException("Shader pack schema, target, Unity version, pipeline, or graphics API mismatch.");
-            if (manifest.shaders == null || manifest.shaders.Length == 0 || manifest.shaders.Length > MaxShaders)
-                throw new InvalidDataException("Shader pack must declare 1 to 64 shaders.");
-            var guids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in manifest.shaders)
-            {
-                if (entry == null || entry.guid == null || !GuidPattern.IsMatch(entry.guid) || string.IsNullOrWhiteSpace(entry.name) || entry.name.Length > 256 || string.IsNullOrWhiteSpace(entry.assetPath) || entry.assetPath.Length > 512)
-                    throw new InvalidDataException("Invalid shader identity.");
-                if (!entry.assetPath.StartsWith("Assets/", StringComparison.Ordinal) && !entry.assetPath.StartsWith("Packages/", StringComparison.Ordinal))
-                    throw new InvalidDataException("Shader asset path must be project-relative.");
-                if (entry.assetPath.Contains("\\") || entry.assetPath.Contains(":") || entry.assetPath.Split('/').Any(p => p == ".." || p == "." || p.Length == 0))
-                    throw new InvalidDataException("Invalid shader asset path.");
-                if (!guids.Add(entry.guid) || !names.Add(entry.name) || !paths.Add(entry.assetPath))
-                    throw new InvalidDataException("Duplicate shader identity in manifest.");
-            }
         }
 
         public Shader Resolve(string guid, string exactName = null)

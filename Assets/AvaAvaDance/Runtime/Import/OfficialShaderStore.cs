@@ -136,20 +136,37 @@ namespace AvaAvaDance.Import
             return pack;
         }
 
-        // Invoked only by the explicit consent button, never while opening the menu or license.
+        // Path-based API for callers that manage loading themselves.
         public static async Task<string> Prepare(OfficialShaderRelease release, IProgress<string> progress, CancellationToken cancellation)
         {
-            string pack = ValidatePayload(release), directory = CacheDirectory(release);
-            await OfficialShaderCatalog.Download(release, directory, progress, cancellation);
-            cancellation.ThrowIfCancellationRequested();
+            string pack = ValidatePayload(release);
+            await DownloadSources(release, progress, cancellation);
             return pack;
         }
 
-        public static void RememberConsent(OfficialShaderRelease release, string pack)
+        internal static async Task<(byte[] bytes, string digest)> PrepareVerifiedPack(OfficialShaderRelease release, string payloadDirectory,
+            IProgress<string> progress, CancellationToken cancellation)
+        {
+            var metadata = ReadPayloadMetadata(release, payloadDirectory, out string path);
+            var bytes = ReadVerifiedBytes(path, metadata.packSha256, out string digest);
+            await DownloadSources(release, progress, cancellation);
+            return (bytes, digest);
+        }
+
+        static async Task DownloadSources(OfficialShaderRelease release, IProgress<string> progress, CancellationToken cancellation)
+        {
+            await OfficialShaderCatalog.Download(release, CacheDirectory(release), progress, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+        }
+
+        public static void RememberConsent(OfficialShaderRelease release, string pack) =>
+            WriteConsent(release, OfficialShaderCatalog.Hash(File.ReadAllBytes(pack)));
+
+        internal static void WriteConsent(OfficialShaderRelease release, string digest)
         {
             var receipt = new OfficialShaderConsent {
                 id = release.Id, version = release.Version, acceptedUtc = DateTime.UtcNow.ToString("O"),
-                packSha256 = OfficialShaderCatalog.Hash(File.ReadAllBytes(pack)), sourceSha256 = release.Downloads.Select(d => d.Sha256).ToArray()
+                packSha256 = digest, sourceSha256 = release.Downloads.Select(d => d.Sha256).ToArray()
             };
             File.WriteAllText(Path.Combine(CacheDirectory(release), "consent.json"), JsonUtility.ToJson(receipt, true));
         }
@@ -179,7 +196,7 @@ namespace AvaAvaDance.Import
         static byte[] ReadConsentedPack(OfficialShaderRelease release, out string digest) =>
             ReadConsentedPack(release, PayloadDirectory, VerificationCacheRoot ?? Path.Combine(Application.persistentDataPath, "ShaderPackages"), out digest);
 
-        static byte[] ReadConsentedPack(OfficialShaderRelease release, string payloadDir, string cacheRoot, out string digest, bool managedJson = false)
+        internal static byte[] ReadConsentedPack(OfficialShaderRelease release, string payloadDir, string cacheRoot, out string digest, bool managedJson = false)
         {
             digest = null;
             string directory = Path.Combine(cacheRoot, release.Id, release.Version), receiptPath = Path.Combine(directory, "consent.json");
@@ -191,9 +208,14 @@ namespace AvaAvaDance.Import
             var payload = ReadPayloadMetadata(release, payloadDir, out string path, managedJson);
             if (!string.Equals(receipt.packSha256, payload.packSha256, StringComparison.OrdinalIgnoreCase) ||
                 !release.Downloads.All(d => OfficialShaderCatalog.Matches(Path.Combine(directory, d.FileName), d.Sha256))) return null;
+            return ReadVerifiedBytes(path, payload.packSha256, out digest);
+        }
+
+        static byte[] ReadVerifiedBytes(string path, string expectedDigest, out string digest)
+        {
             var bytes = ShaderLibrary.ReadPackBytes(path);
             digest = OfficialShaderCatalog.Hash(bytes);
-            if (!string.Equals(digest, payload.packSha256, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(digest, expectedDigest, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("シェーダーの描画用データが公式配布バージョンと一致しません。");
             return bytes;
         }
