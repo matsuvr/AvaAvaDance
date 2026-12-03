@@ -21,7 +21,6 @@ from mcp.server.fastmcp import FastMCP, Image
 from pydantic import BaseModel, ConfigDict, Field
 
 if __name__ == "__main__":
-    # Loading the native UI adapter must not create files inside the installed app.
     sys.dont_write_bytecode = True
 
 server = FastMCP("AvaAvaDance", instructions=(
@@ -73,8 +72,6 @@ def instances(pid=None):
             pass
         return None
 
-    # A crashed player can leave its descriptor behind. Its connect timeout
-    # should not delay discovery of each later player in turn.
     if not paths:
         return []
     with ThreadPoolExecutor(max_workers=min(8, len(paths))) as probes:
@@ -264,7 +261,7 @@ def ava_preview(size: Annotated[int, Field(ge=64, le=1600)] = 800,
 
 def native_target():
     item = instance()
-    rpc(item, "identify", {}, 2)  # Works even during a blocking Win32 dialog.
+    rpc(item, "identify", {}, 2)
     return item["pid"]
 
 

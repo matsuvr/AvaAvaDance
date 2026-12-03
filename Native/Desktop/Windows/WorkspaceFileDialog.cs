@@ -27,12 +27,12 @@ internal static unsafe class WorkspaceFileDialog
                 if (types.Length > 1 && saving == 0)
                     filters.Insert(0, string.Join(", ", types) + "|" + string.Join(";", types.Select(ext => "*." + ext)));
                 dialog.Filter = string.Join("|", filters);
-                dialog.Title = title;
                 dialog.InitialDirectory = initial;
                 dialog.DefaultExt = types[0];
                 dialog.AddExtension = true;
                 dialog.RestoreDirectory = true;
                 var owner = app.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? app.MainWindow;
+                dialog.Title = WorkspaceLocale.For(owner?.Language.IetfLanguageTag).Message(title);
                 return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
             });
             if (path == null) return 0;

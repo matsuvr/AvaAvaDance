@@ -52,8 +52,10 @@ namespace AvaAvaDance
             public List<ModelState> others;
             public int extensionStorageVersion=1;
             public int audioStartFrame;
+            public MixClip[] mix;
             public int[] bookmarks;
             public string[] additionalLights;
+            public LampSettings[] lamps;
             public BookmarkNote[] bookmarkNotes;
             public SessionSelection selected;
             [NonSerialized] public Dictionary<string,byte[]> extensionPayload;
@@ -118,13 +120,13 @@ namespace AvaAvaDance
             };
             var p=new Project {
                 bookmarkNotes=bookmarkMemos.OrderBy(p=>p.Key).Select(p=>new BookmarkNote{frame=p.Key,memo=p.Value}).ToArray(),bookmarks=bookmarks.ToArray(),selected=selectedState, extensionPayload=new Dictionary<string,byte[]>(extraEntries),
-                additionalLights=CaptureAdditionalLights(),accessories=props.Select(a=>a.Data).ToList(),constraints=externalParents.ToArray(),screenMode=screenMode,
+                lamps=additionalLights.Select(l => l.Settings).ToArray(),additionalLights=CaptureAdditionalLights(),accessories=props.Select(a=>a.Data).ToList(),constraints=externalParents.ToArray(),screenMode=screenMode,
                 display=JsonUtility.FromJson<ViewOptions>(JsonUtility.ToJson(viewOptions)), image=imageBytes, video=videoBytes,
                 shaderCount=shaderLibrary.ProjectPackCount, frame=frame, selection=selectedTrack?.Name,
                 modelMode=modelMode,editorView=modelView,fromCamera=useCameraView,
                 repeat=transportRepeat,start=transportStart,end=transportEnd,grid=gridToggle.value,
                 samples=clip!=null?clip.samples:0,rate=clip!=null?clip.frequency:0,channels=clip!=null?clip.channels:0,soundName=clip!=null?clip.name:null,
-                audioStartFrame=audioStartFrame,volume=soundtrack.volume,mute=muteWave,scrub=scrubSound,groundShadow=groundShadow,
+                mix=mixTracks.Select(t => t.clip.Copy()).ToArray(),audioStartFrame=audioStartFrame,volume=soundtrack.volume,mute=muteWave,scrub=scrubSound,groundShadow=groundShadow,
                 groundBrightness=groundBrightness,transparentGround=transparentGround,showSelfShadow=showSelfShadow,
                 physics=(int)physicsMode,floor=physicalFloor,forcePhysics=forceOnPlayback,showBodies=showBodies,
                 output=movie, renderOrder=drawOrder.Select(a=>a.id).ToArray(),simulationOrder=calculationOrder.Select(a=>a.id).ToArray()
@@ -247,8 +249,6 @@ namespace AvaAvaDance
                 string path=saveAs || projectPath==null?PackageFileDialog.Save("名前を付けて保存",ProjectExtension):projectPath;
                 if(string.IsNullOrEmpty(path))return false;
                 status.text="プロジェクト保存中…";
-                // The default 1 ms import slice spends most of a long motion save
-                // waiting for frame boundaries. Keep half a 60 Hz frame for UI.
                 await SaveProjectAsync(path, new RuntimeOnlyAwaitCaller(1f / 120f));
                 status.text="プロジェクト保存　"+Path.GetFileName(path); return true;
             } catch(Exception ex) {if(this!=null)ReportActionError("保存中止　",ex);return false;}
@@ -311,7 +311,7 @@ namespace AvaAvaDance
             documentGeneration++; extraEntries=new Dictionary<string,byte[]>(); bookmarks.Clear();bookmarkMemos.Clear();
             externalParents.Clear();ClearAllActors(); ChangeMode(false); RestoreAccessories(new Project());
             shaderLibrary.RestoreProjectPacks(Array.Empty<byte[]>());
-            audioStartFrame=0;
+            ClearMix(); audioStartFrame=0;
             soundtrack.Stop(); var old=soundtrack.clip; soundtrack.clip=null; if(old!=null)Destroy(old);
             peaks=Array.Empty<Vector2>(); waveform.MarkDirtyRepaint();
             physicsMode=PhysicsMode.OnOff; physicalFloor=groundShadow=actor.modelSelfShadow=true; forceOnPlayback=showBodies=false;
@@ -320,7 +320,7 @@ namespace AvaAvaDance
             scrubSound=muteWave=false; soundtrack.volume=1;soundVolume.SetValueWithoutNotify(1);gridToggle.value=true;
             RestoreTransportSettings("", "", false);
             modelView=CameraPose.Initial;front=Vector3.forward;useCameraView=false;movie=new MovieSettings();
-            RestoreAdditionalLights(null);
+            RestoreAdditionalLights(null); SetShotRig(false);
             foreach(var t in sceneTracks) {t.Layers.Clear();t.ActiveLayer=t.ActiveClip=null;foreach(int f in t.Frames.Skip(1).ToArray())t.Write(f,null);}
             cameraTrack.Write(0,CameraPose.Initial);lightTrack.Write(0,LightPose.Initial);
             shadowTrack.Write(0,ShadowPose.Initial);gravityTrack.Write(0,GravityPose.Initial);
@@ -332,7 +332,6 @@ namespace AvaAvaDance
             undo.Clear();redo.Clear();keyClipboard.Clear();selectedKeys.Clear();rangeSelected=false;poseClipboard=null;
         }
 
-        // Synchronous smoke scenarios use the same writer with an immediate scheduler.
         void SaveProject(string path) => SaveProjectAsync(path, new ImmediateCaller()).GetAwaiter().GetResult();
 
         async Task SaveProjectAsync(string path, IAwaitCaller caller)
@@ -360,6 +359,7 @@ namespace AvaAvaDance
             var resources = new ProjectResourceWriter();
             status.text="保存 2/4　シーンのモーションを変換中…";
             resources.Add("scene/motion", await EncodeProjectMotion(p.sceneMotion, "Scene", null, caller, cancellation));
+            foreach (var clipData in p.mix ?? Array.Empty<MixClip>()) resources.Add("audio-tracks/" + clipData.id, clipData.wave);
             foreach (var entry in p.extensionPayload) resources.Add(entry.Key, entry.Value);
             for (int n = 0; n < p.accessories.Count; n++)
             {
@@ -430,7 +430,6 @@ namespace AvaAvaDance
         {
             for(int i=0;i<count;) {int n=input.Read(buffer,i,count-i);if(n==0)throw new EndOfStreamException();i+=n;}
         }
-        // Stream PCM in bounded blocks. Only GetData/SetData need the Unity thread.
         static async Task TransferProjectAudio(AudioClip clip, Stream stream, bool writing, Vector2[] amplitudes,
             IAwaitCaller caller, CancellationToken cancellation)
         {
@@ -499,9 +498,15 @@ namespace AvaAvaDance
         {
             var resources = new ProjectResourceReader(stream, MaxProjectJson);
             var p=JsonUtility.FromJson<Project>(resources.State.ToString(Formatting.None));
-            if(p==null || p.assets==null || p.frame<0 || p.frame>MaxFrame || p.output==null || !p.output.Valid ||
+            if(p==null || !ValidProductionView(p.display) || p.assets==null || p.frame<0 || p.frame>MaxFrame || p.output==null || !p.output.Valid ||
                 p.physics<0 || p.physics>3 || p.shaderCount<0 || p.shaderCount>256 || !ValidPose(p.editorView) ||
                 !float.IsFinite(p.groundBrightness) || p.groundBrightness<0 || p.groundBrightness>2 || !float.IsFinite(p.volume) || p.volume<0 || p.volume>1)throw new InvalidDataException("プロジェクト設定が不正です。");
+            if (p.mix != null) {
+                if (p.mix.Length > MaxMixTracks || p.mix.Any(t => t == null || !Guid.TryParseExact(t.id, "N", out _) ||
+                    t.start < 0 || t.start > MaxFrame || !float.IsFinite(t.gain) || t.gain < 0 || t.gain > 1) ||
+                    p.mix.Select(t => t.id).Distinct().Count() != p.mix.Length) throw new InvalidDataException("音声トラック設定が不正です。");
+                foreach (var clipData in p.mix) clipData.wave = resources.Read("audio-tracks/" + clipData.id, MaxMixWaveBytes);
+            }
             p.sceneMotion = ReadProjectMotion(resources, "scene/motion");
             p.extensionPayload=resources.Names.Where(e=>e.StartsWith("extensions/",StringComparison.Ordinal) || e.StartsWith("host/",StringComparison.Ordinal)).ToDictionary(e=>e,e=>resources.Read(e,UnityPackageReader.MaxFileBytes));
             if (p.accessories != null) {
@@ -586,6 +591,7 @@ namespace AvaAvaDance
         void RestoreView(Project p)
         {
             viewOptions = p.display ?? new ViewOptions();
+            RestoreTargetFollow();
             SetBackdrop(viewOptions.imageName,p.image,false); SetBackdrop(viewOptions.videoName,p.video,true);
             if(viewOptions.shadowTint.a<=0)viewOptions.shadowTint=Color.white;
             ForEachActor(drawOrder,ApplyModelDisplay); ResizePreview(); ApplyFiltering(); UpdateBackdrop(); UpdateViewInfo();
@@ -633,10 +639,12 @@ namespace AvaAvaDance
             if(!string.IsNullOrEmpty(p.modelGuid))await RestoreActorAsync(p,caller);else front=Vector3.forward;
             RestoreOrder(drawOrder,p.renderOrder); RestoreOrder(calculationOrder,p.simulationOrder); ApplyDrawOrder();
             RefreshActorUI();
-            RestoreAdditionalLights(p.additionalLights); RestoreAccessories(p); await RestoreMotionAsync(p.sceneMotion,false,caller); RestoreView(p);
+            SetShotRig(p.sceneMotion?.tracks?.Any(t => t?.name == ShotTrackName) == true);
+            RestoreAdditionalLights(p.additionalLights, p.lamps); RestoreAccessories(p); await RestoreMotionAsync(p.sceneMotion,false,caller); RestoreView(p);
             physicsMode=(PhysicsMode)p.physics;physicalFloor=p.floor;showBodies=p.showBodies;forceOnPlayback=p.forcePhysics;
             groundBrightness=p.groundBrightness;transparentGround=p.transparentGround;showSelfShadow=p.showSelfShadow;
             groundShadow=p.groundShadow;actor.modelSelfShadow=p.selfShadow;modelView=p.editorView;useCameraView=p.fromCamera;
+            ClearMix(); foreach (var clipData in p.mix ?? Array.Empty<MixClip>()) InsertMixClip(clipData.Copy(), mixTracks.Count);
             audioStartFrame=Mathf.Clamp(p.audioStartFrame,0,MaxFrame);
             soundtrack.Stop(); soundtrack.clip=clip; soundtrack.volume=p.volume;soundVolume.SetValueWithoutNotify(p.volume);muteWave=p.mute;scrubSound=p.scrub;
             peaks=amplitudes;waveform.MarkDirtyRepaint();

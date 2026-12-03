@@ -9,7 +9,7 @@ namespace AvaAvaDance
         {
             pickedOwner = null;
             hitPosition = null;
-            if (previewCamera == null || !viewport.contentRect.Contains(point)) return null;
+            if (previewCamera == null || !TraceSceneArea(viewport.contentRect).Contains(point)) return null;
             if (modelMode && (!ribbonProfile || showMarkers))
             {
                 var bone = PickBone(point);
@@ -25,8 +25,7 @@ namespace AvaAvaDance
                         return (ik?.Handle ?? tip).Track;
                     }
 
-            var ray = previewCamera.ViewportPointToRay(new Vector3(point.x / viewport.contentRect.width,
-                1 - point.y / viewport.contentRect.height, 0));
+            var ray = SceneRay(point);
             float nearest = float.PositiveInfinity;
             Mesh baked = null;
             var vertices = new List<Vector3>();
@@ -48,7 +47,6 @@ namespace AvaAvaDance
                 if (mesh == null || !mesh.isReadable) return;
                 var matrix = renderer.transform.worldToLocalMatrix;
                 var origin = matrix.MultiplyPoint3x4(ray.origin);
-                // Keep the direction unnormalized so the ray parameter remains in world units.
                 var direction = matrix.MultiplyVector(ray.direction);
                 mesh.GetVertices(vertices);
                 for (int part = 0; part < mesh.subMeshCount; part++)
@@ -75,7 +73,6 @@ namespace AvaAvaDance
             return hit;
         }
 
-        // Two-sided ray/triangle intersection. Imported meshes and accessories can be mirrored.
         static bool SceneTriangleHit(Vector3 origin, Vector3 direction, Vector3 a, Vector3 b, Vector3 c, out float distance)
         {
             distance = 0;

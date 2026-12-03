@@ -127,8 +127,6 @@ namespace AvaAvaDance
                             QueueSurface(zplot,slot,camera,SurfaceVertices(mesh),mesh.GetIndices(draw.submesh),mat,values,shadowDepth,commandOverride:depthCommands);
                         }
                     }
-                    // Package materials shade Unity's light inside their own forward pass, including
-                    // authored shadow colors, masks, stencil and intentional unlit passes (e.g. eyes).
                     if(self && (!draw.native || surface?.Passes?.Length>0) && surface?.Visible!=false &&
                        draw.renderer.shadowCastingMode!=ShadowCastingMode.ShadowsOnly &&
                        !(slot?.SelfShadow==true && roles?.Contains("object_ss")==true) &&

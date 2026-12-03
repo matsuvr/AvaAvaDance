@@ -67,7 +67,6 @@ namespace AvaAvaDance.Import
                 else {ambiguous[i]=true;normals[i]=Vector3.back;}
             }
             if(!ambiguous.Any(v=>v))return;
-            // Opposite faces may share positions but need independent normals.
             var positions=vertices.ToList();var directions=normals.ToList();var coords=uv.ToList();
             var splits=new Dictionary<(int,Vector3),int>();
             foreach(var faces in subsets)for(int f=0;f<faces.Count;f+=3){
@@ -91,7 +90,7 @@ namespace AvaAvaDance.Import
             using var device=new LegacyDevice();
             IntPtr original=IntPtr.Zero,mesh=IntPtr.Zero,materials=IntPtr.Zero;
             try {
-                const uint systemMemory32=0x111; // D3DXMESH_SYSTEMMEM | D3DXMESH_32BIT
+                const uint systemMemory32=0x111;
                 Marshal.ThrowExceptionForHR(D3DXLoadMeshFromXInMemory(source,source.Length,systemMemory32,device.Handle,
                     IntPtr.Zero,out materials,IntPtr.Zero,out int count,out original));
                 int nv=checked((int)LegacyDevice.Method<Size>(original,5)(original)),nf=checked((int)LegacyDevice.Method<Size>(original,4)(original));

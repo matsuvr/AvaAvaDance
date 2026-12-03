@@ -304,7 +304,6 @@ namespace AvaAvaDance
             var cameraDirection=logical.MultiplyVector(camera.transform.forward).normalized;
             for(int i=0;i<3;i++){values[436+i]=cameraDirection[i];values[440+i]=lamp[i];}
             values[443]=1;
-            // HLSL bool and int constant-buffer fields use 32-bit integer storage.
             values[444]=BitConverter.Int32BitsToSingle(shadowTrack.Current.Mode==2?1:0);
             values[445]=BitConverter.Int32BitsToSingle(viewOptions.translucent?1:0);
             values[446]=BitConverter.Int32BitsToSingle(material.HasProperty("_MainTex") && material.GetTexture("_MainTex")!=null?1:0);

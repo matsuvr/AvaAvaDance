@@ -26,8 +26,6 @@ namespace Ava.Extensions
     public sealed class TrackSnapshot
     {
         public string Owner, Id, Name;
-        // Bone identity in the owner's RigProfile.joints/editRest arrays. Display names
-        // may be duplicated or localized and must not be used as hierarchy identity.
         public int RigJointIndex=-1;
         public string Role;
         public TrackChannel Channel;
@@ -49,7 +47,6 @@ namespace Ava.Extensions
         public string Owner, Track;
         public long Revision;
         public int Frame;
-        // A null value removes the key.
         public KeyValue Value;
         public CurveAction Curves;
     }

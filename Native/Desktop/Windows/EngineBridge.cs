@@ -7,7 +7,6 @@ using System.Text.Json;
 
 namespace AvaAvaDance.Desktop;
 
-// Unity runs Mono on its own thread. Only owned copies cross into the WPF dispatcher.
 internal sealed unsafe class EngineBridge
 {
     internal sealed record Frame(byte[] Pixels, int Width, int Height, long Document, long Layout)
@@ -24,8 +23,6 @@ internal sealed unsafe class EngineBridge
     private Action? onFirstSnapshot;
     private bool notifiedFirstSnapshot;
     private volatile bool splashAttached;
-    // The engine STA owns the container and its parking window. Only its timer
-    // and Mono callbacks change their native parentage.
     private nint startupArea, parkingWindow;
     private int splashWidth, splashHeight;
     private string? startupError;
@@ -41,8 +38,6 @@ internal sealed unsafe class EngineBridge
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(message);
         lock (gate)
         {
-            // Only adjacent motion/resize updates can supersede each other. Presses, commits and
-            // releases remain ordered even if Unity is busy importing a model.
             if (merge != null && commands.Last?.Value.merge == merge) commands.RemoveLast();
             commands.AddLast((bytes, merge));
         }
@@ -72,6 +67,7 @@ internal sealed unsafe class EngineBridge
         startupArea = surface;
         splashAttached = true;
         Environment.SetEnvironmentVariable("AVA_DESKTOP_PID", Environment.ProcessId.ToString());
+        Environment.SetEnvironmentVariable(WorkspaceLanguages.HostVariable, WorkspaceLanguages.Startup);
         Export("AVA_DESKTOP_CHOOSE_FILE", WorkspaceFileDialog.Callback);
         Export("AVA_DESKTOP_POLL", (nint)(delegate* unmanaged[Cdecl]<nint, int, int>)&Poll);
         Export("AVA_DESKTOP_PUBLISH", (nint)(delegate* unmanaged[Cdecl]<nint, int, void>)&Publish);
@@ -125,18 +121,14 @@ internal sealed unsafe class EngineBridge
         if (!splashAttached || unityParent == 0 || startupError != null) return;
         nint player = FindWindowEx(unityParent, 0, "UnityWndClass", null);
         if (player == 0) return;
-        // Unity's -parentHWND contract sets bit 0 after graphics initialization
-        // and bit 1 after the built-in splash has finished displaying.
-        nint flags = GetWindowLongPtr(player, -21); // GWLP_USERDATA
+        nint flags = GetWindowLongPtr(player, -21);
         if ((flags & 2) != 0)
         {
             KillTimer(parkingWindow, 1);
-            // Remove cross-STA parenting before enabling the editor's native
-            // menus, file dialogs or UI Automation and before WPF releases its HWND.
             if (SetParent(unityParent, parkingWindow) == 0)
             {
                 startupError = new Win32Exception().Message;
-                PostMessage(player, 0x10, 0, 0); // WM_CLOSE
+                PostMessage(player, 0x10, 0, 0);
             }
             else splashAttached = false;
             return;
@@ -165,7 +157,6 @@ internal sealed unsafe class EngineBridge
         return entry(GetModuleHandle(null), 0, prefix + forwarded, show);
     }
 
-    // Windows command-line quoting, including quoted paths ending in backslashes.
     private static string Quote(string value) => "\"" +
         System.Text.RegularExpressions.Regex.Replace(value, "(\\\\*)(\"|$)", m =>
             new string('\\', m.Groups[1].Length * 2) + (m.Groups[2].Length == 0 ? "" : "\\\"")) + "\"";
@@ -193,8 +184,6 @@ internal sealed unsafe class EngineBridge
         delegate* unmanaged[Stdcall]<nint, uint, nuint, uint, void> callback);
     [DllImport("user32")] private static extern bool KillTimer(nint window, nuint id);
 
-    // Capture requests originate on the Unity STA. Only its polling calls touch
-    // this table. WPF owns the result buffer until that thread copies the bytes.
     private readonly Dictionary<long, Task<byte[]>> captures = new();
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -238,13 +227,18 @@ internal sealed unsafe class EngineBridge
     {
         var bridge = active!;
         bridge.UpdateSplashWindow();
-        lock (bridge.gate)
+        return bridge.ReadCommand(destination, capacity);
+    }
+
+    internal int ReadCommand(nint destination, int capacity)
+    {
+        lock (gate)
         {
-            if (bridge.commands.First is not { } head) return 0;
+            if (commands.First is not { } head) return 0;
             byte[] bytes = head.Value.bytes;
             if (bytes.Length > capacity || destination == 0) return -bytes.Length;
             Marshal.Copy(bytes, 0, destination, bytes.Length);
-            bridge.commands.RemoveFirst();
+            commands.RemoveFirst();
             return bytes.Length;
         }
     }
@@ -260,8 +254,6 @@ internal sealed unsafe class EngineBridge
         lock (bridge.gate)
         {
             bridge.snapshot = copy;
-            // A snapshot can change the document or layout before the next UI tick.
-            // Deliver only frames received after it alongside that snapshot.
             bridge.frame?.Release();
             bridge.frame = null;
             if (!bridge.notifiedFirstSnapshot && bridge.onFirstSnapshot != null)

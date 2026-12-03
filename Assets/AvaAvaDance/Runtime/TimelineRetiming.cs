@@ -54,8 +54,6 @@ namespace AvaAvaDance
                 Track = item.Track, Layer = item.Layer, Frame = change.Frame, DocumentFrame = frame,
                 After = change.HasAfter ? change.After : null
             })).ToArray();
-            // Every destination is unique within a track. CommitKeys captures the whole
-            // pre-edit state before writing, including keys overwritten by compression.
             CommitKeys(edits);
             selectedKeys.Clear();
             foreach (var item in batch.Tracks)
@@ -96,8 +94,6 @@ namespace AvaAvaDance
             var actions = Box(body, "actions", "row");
             var apply = Action(actions, "適用", true, () => {
                 try {
-                    // Rebuild from the current keys so preview never becomes an edit of
-                    // stale values. The complete plan is validated before any mutation.
                     var batch = PlanTimeScale(Keys(), origin.value, factor.value);
                     ApplyTimeScale(batch); CloseDialog();
                 } catch (ArgumentException error) { preview.text = error.Message; }

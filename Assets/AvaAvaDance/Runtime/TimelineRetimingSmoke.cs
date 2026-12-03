@@ -7,8 +7,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // Run from -avaMenuSmoke in Unity/Windows. Unlike the numerical harness,
-        // this uses the application's real history, tracks and .avamotion loader.
         void CheckTimelineRetiming(string directory)
         {
             void Check(bool ok, string message)
@@ -56,8 +54,6 @@ namespace AvaAvaDance
                 ApplyTimeScale(PlanTimeScale(new[] { (track: (MotionTrack)bone, frame: 1) }, 0, 1));
                 Check(undo.Count == history, "factor one leaves history unchanged");
 
-                // A selected key may overwrite an unselected key at zero. The
-                // preserved base key still exists, and one undo restores its value.
                 object zero = bone.SnapshotKey(0);
                 var ontoZero = PlanTimeScale(new[] { (track: (MotionTrack)bone, frame: 1) }, 0, .1);
                 Check(ontoZero.OverwrittenCount == 1, "unselected zero overwrite is visible");
@@ -88,8 +84,6 @@ namespace AvaAvaDance
 
                 Directory.CreateDirectory(directory);
                 string path = Path.Combine(directory, "timeline-retiming.avamotion");
-                // Isolate the file round trip to the two fixtures. Real scene
-                // keys, source objects and layer identities are never reloaded.
                 sceneTracks.Clear(); sceneTracks.Add(bone); sceneTracks.Add(morph);
                 SaveMotion(path);
                 bone.Write(1, BonePose.Rest); shared.keys.Clear(); morph.Write(1, .01f);

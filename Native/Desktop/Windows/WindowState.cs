@@ -6,7 +6,6 @@ using System.Windows;
 
 namespace AvaAvaDance.Desktop;
 
-// Shares the placement file and the DPI rounding rule with the original Windows player.
 internal sealed class WindowState(nint hwnd)
 {
     private sealed record Saved(string monitor, int x, int y, int width, int height, int dpi, bool maximized);
@@ -36,7 +35,7 @@ internal sealed class WindowState(nint hwnd)
 
     private static string SettingsPath() => Path.Combine(DirectoryPath(), "MainWindow.json");
 
-    private const uint PreserveOrder = 0x0014; // SWP_NOZORDER | SWP_NOACTIVATE
+    private const uint PreserveOrder = 0x0014;
     private const uint FrameChanged = 0x0020;
     private (Placement placement, WindowStyle style, ResizeMode resizeMode)? fullscreen;
     private bool ready;
@@ -71,12 +70,9 @@ internal sealed class WindowState(nint hwnd)
         bool center = saved?.monitor != display.device;
         var x = WindowPlacement.Fit(display.work.right - display.work.left, saved?.x ?? 0, desiredWidth, saved?.dpi ?? dpi, dpi, center);
         var y = WindowPlacement.Fit(display.work.bottom - display.work.top, saved?.y ?? 0, desiredHeight, saved?.dpi ?? dpi, dpi, center);
-        // Crossing monitors can make WPF apply WM_DPICHANGED's suggested size
-        // during the move. Set the final pixel bounds after the HWND changes DPI.
         bool Position() => SetWindowPos(hwnd, 0, display.work.left + x.position, display.work.top + y.position,
             x.size, y.size, PreserveOrder);
         if (target != initialMonitor) Position();
-        // WPF applies the saved maximized state when it shows the window.
         ready = Position();
         return ready && saved?.maximized == true;
     }
@@ -121,7 +117,6 @@ internal sealed class WindowState(nint hwnd)
 
     internal static void UseStandardCaption(nint window)
     {
-        // The dark workspace has always used the standard Windows caption.
         const int UseImmersiveDarkMode = 20;
         int disabled = 0;
         DwmSetWindowAttribute(window, UseImmersiveDarkMode, ref disabled, sizeof(int));

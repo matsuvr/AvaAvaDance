@@ -35,7 +35,6 @@ internal sealed partial class WorkspaceView
             keyboardTarget = item;
             if (e.ChangedButton == MouseButton.Right && item != null)
             {
-                // WPF owns the standard text editing menu, including the IME.
                 if (item.Element is TextBox && !item.ChannelMenu) return;
                 if (!item.ViewportInput || Keyboard.Modifiers == ModifierKeys.None)
                 {
@@ -79,7 +78,6 @@ internal sealed partial class WorkspaceView
             CancelContext();
             if (Pointer("wheel", e.OriginalSource, e.GetPosition(stage), wheelY: -e.Delta / 120d)) e.Handled = true;
         }), true);
-        // WPF routes vertical wheel events only. Keep native horizontal scrolling as well.
         PresentationSource.AddSourceChangedHandler(stage, (_, e) =>
         {
             (e.OldSource as HwndSource)?.RemoveHook(HorizontalWheel);
@@ -224,8 +222,6 @@ internal sealed partial class WorkspaceView
         if (kind == "down" && item.Element is Slider slider && button == 0 && !ctrl && !shift && !alt)
         {
             BeginSlider(item);
-            // A track press must continue to update the slider until release.
-            // WPF's move-to-point behavior only handles the initial press.
             if (slider.Template?.FindName("PART_Track", slider) is not Track { Thumb: { IsMouseOver: false } thumb } track ||
                 !stage.CaptureMouse()) return false;
             sliderTrack = track;

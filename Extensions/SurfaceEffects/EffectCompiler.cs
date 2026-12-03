@@ -55,7 +55,6 @@ namespace Ava.SurfaceEffects
             public readonly SurfaceStates states=new SurfaceStates();
         }
         static readonly Regex Lex=new Regex(@"//[^\n]*|/\*[\s\S]*?\*/|""(?:\\.|[^""\\])*""|[A-Za-z_]\w*|[0-9]+|[^\s]");
-        // SM1–3 lower these intrinsics to instructions that take the input magnitude.
         const string LegacyMath=@"
 #define AvaMath_sqrt(v) sqrt(abs(v))
 #define AvaMath_rsqrt(v) rsqrt(abs(v))
@@ -92,7 +91,6 @@ AvaOut AvaBufferVS(AvaIn v) { AvaOut o; o.p=v.p; o.uv=v.uv; o.lit=1; return o; }
 ";
         static string NormalizeSamplers(string hlsl,List<SurfaceSampler> samplers,List<SurfaceTexture> resources,StringBuilder bindings,Dictionary<string,string> declared)
         {
-            // Translate legacy texture/sampler declarations before compiling each shader stage.
             for(int i=0;i<resources.Count;i++){
                 var resource=resources[i];bindings.Append(resource.Name).Append(" AVATEXTURE").AppendLine(i.ToString());
                 hlsl=Regex.Replace(hlsl,@"\btexture(?:2D|CUBE|3D)?\s+"+Regex.Escape(resource.Name)+@"\s*;",

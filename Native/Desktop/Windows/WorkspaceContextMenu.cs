@@ -55,6 +55,7 @@ internal sealed partial class WorkspaceView
         long request = contextRequest;
         var target = contextTarget;
         var menu = new ContextMenu { PlacementTarget = stage, Placement = PlacementMode.RelativePoint,
+            Language = Locale.Language, FlowDirection = Locale.Direction,
             HorizontalOffset = contextPosition.X, VerticalOffset = contextPosition.Y };
         AutomationProperties.SetAutomationId(menu, "WorkspaceContextMenu");
         void Populate(ItemsControl owner, JsonElement rows)
@@ -62,7 +63,7 @@ internal sealed partial class WorkspaceView
             foreach (var row in rows.EnumerateArray())
             {
                 if (Flag(row, "separator")) { owner.Items.Add(new Separator()); continue; }
-                var entry = new MenuItem { Header = String(row, "label"), IsEnabled = Flag(row, "enabled", true),
+                var entry = new MenuItem { Header = Locale.Message(String(row, "label")), IsEnabled = Flag(row, "enabled", true),
                     IsChecked = Flag(row, "checked") };
                 owner.Items.Add(entry);
                 if (row.TryGetProperty("items", out var nested)) { Populate(entry, nested); continue; }
@@ -81,11 +82,9 @@ internal sealed partial class WorkspaceView
             menu.Items.Add(new Separator());
             foreach (var cmd in new[] { ApplicationCommands.Undo, ApplicationCommands.Redo, ApplicationCommands.Cut,
                          ApplicationCommands.Copy, ApplicationCommands.Paste, ApplicationCommands.SelectAll })
-                menu.Items.Add(new MenuItem { Header = cmd.Text, Command = cmd, CommandTarget = field });
+                menu.Items.Add(new MenuItem { Header = Locale.Text(cmd.Name), Command = cmd, CommandTarget = field });
         }
         popup = menu;
-        // WPF can close a menu during PreviewClick and raise Click later in the
-        // same input transaction. Dispatch the command before retiring its token.
         menu.Closed += (_, _) => stage.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
             if (contextRequest == request) CancelContext();

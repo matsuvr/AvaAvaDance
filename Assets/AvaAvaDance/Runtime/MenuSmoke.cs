@@ -231,7 +231,6 @@ namespace AvaAvaDance
                 destination.SendEvent(new KeyDownEvent { keyCode = key, modifiers = modifiers });
                 destination.SendEvent(new KeyUpEvent { keyCode = key, modifiers = modifiers });
             }
-            bool lang=englishMenus; if(lang)SwitchLanguage();
             string motionFilter=null;
             var chooser=Import.PackageFileDialog.AutomationChooser;
             try {
@@ -248,14 +247,90 @@ namespace AvaAvaDance
                 ApplyProfile(moving);
                 Check(Execute(Command.MotionSizing),"built-in motion sizing command");
                 Check(modal?.Q<DropdownField>("sizing-source")!=null && modal.Q<Button>("sizing-run")!=null,
-                    "sizing opens inside Unity in both layouts");
+                    "sizing dialog is bound in both layouts");
                 CloseDialog();
             }
             ApplyProfile(false);
             Check(combinedMenus.Length>=11 && menuButtons.Count==combinedMenus.Length,"menu count");
             foreach(var group in combinedMenus) {
-                Key((KeyCode)group.Access(false),InputModifiers.Alt);
-                Check(menuGroup?.Id==group.Id,"Alt+"+group.Access(false));Key(KeyCode.Escape);
+                Key((KeyCode)group.Access(englishMenus),InputModifiers.Alt);
+                Check(menuGroup?.Id==group.Id,"Alt+"+group.Access(englishMenus));Key(KeyCode.Escape);
+            }
+            void OpenSettings(KeyCode item)
+            {
+                Key(KeyCode.W, InputModifiers.Alt);
+                Key(KeyCode.S);
+                Check(submenu?.Id == Command.SettingsPreferences, "Windows > Settings/Preferences");
+                Key(item);
+                Check(modal != null && menuLayer == null, "settings command opens its dialog");
+            }
+            void ClickSetting(string name) => ClickSmokeButton(modal.Q<Button>(name));
+            string previousPresets = WorkspacePreferences.GetString(OutputPresetPreference, null);
+            string previousShortcuts = WorkspacePreferences.GetString(ShortcutPreference, null);
+            int previousFolder = WorkspacePreferences.GetInt("RememberFileFolder", -1);
+            bool rememberFolder = Import.PackageFileDialog.RememberFolder;
+            bool gridBefore = gridToggle.value;
+            int previousLimit = fpsLimit;
+            try
+            {
+                OpenSettings(KeyCode.P);
+                ClickSetting("preferences-category-files");
+                modal.Q<Toggle>("preferences-remember-folder").value = !rememberFolder;
+                ClickSetting("preferences-category-output");
+                var presetName = modal.Q("output-presets").Q<TextField>();
+                presetName.value = "";
+                ClickSetting("preferences-category-files");
+                Check(modal.Q<Toggle>("preferences-remember-folder").value != rememberFolder && Import.PackageFileDialog.RememberFolder == rememberFolder,
+                    "category switching preserves the unsaved draft");
+                ClickSetting("preferences-save");
+                Check(modal?.Q("preferences-page-output")?.Hidden == false && Import.PackageFileDialog.RememberFolder == rememberFolder &&
+                    WorkspacePreferences.GetString(OutputPresetPreference, null) == previousPresets, "invalid preset blocks every preference write and selects Output");
+                presetName.value = "Preferences smoke test";
+                ClickSetting("preferences-save");
+                Check(modal == null && Import.PackageFileDialog.RememberFolder != rememberFolder &&
+                    ReadOutputPresets().First().name == "Preferences smoke test", "valid preferences save together");
+                OpenSettings(KeyCode.P);
+                ClickSetting("preferences-category-files");
+                modal.Q<Toggle>("preferences-remember-folder").value = rememberFolder;
+                Key(KeyCode.Escape, target: modal);
+                Check(modal == null && Import.PackageFileDialog.RememberFolder != rememberFolder, "Escape discards preference drafts");
+
+                OpenSettings(KeyCode.F);
+                modal.Q<DropdownField>("preferences-preview-limit").index = 2;
+                Key(KeyCode.Escape, target: modal);
+                Check(fpsLimit == previousLimit, "cancelled performance settings keep the preview limit");
+                OpenSettings(KeyCode.F);
+                modal.Q<DropdownField>("preferences-preview-limit").index = 0;
+                ClickSetting("performance-settings-apply");
+                Check(modal == null && fpsLimit == 30, "performance settings apply the preview limit");
+
+                OpenSettings(KeyCode.H);
+                modal.Q<DropdownField>("hotkey-command").value = "core.Grid";
+                var capture = modal.Q<TextField>("hotkey-binding");
+                Key(KeyCode.F8, InputModifiers.Control, capture);
+                Check(capture.value == "Ctrl+F8", "hotkey capture");
+                ClickSetting("hotkey-apply");
+                Check(modal == null && WorkspacePreferences.GetString(ShortcutPreference).Contains("Ctrl+F8=core.Grid"),
+                    "hotkey is saved from the Windows menu");
+                LoadKeyOverrides();
+                Key(KeyCode.F8, InputModifiers.Control);
+                Check(gridToggle.value != gridBefore, "saved hotkey runs its command");
+                OpenSettings(KeyCode.M);
+                Check(modal.Q<Label>("dialog-title").text == "プラグイン マネージャ", "plug-in manager entry");
+            }
+            finally
+            {
+                CloseDialog();
+                if (previousPresets == null) WorkspacePreferences.DeleteKey(OutputPresetPreference);
+                else WorkspacePreferences.SetString(OutputPresetPreference, previousPresets);
+                if (previousShortcuts == null) WorkspacePreferences.DeleteKey(ShortcutPreference);
+                else WorkspacePreferences.SetString(ShortcutPreference, previousShortcuts);
+                LoadKeyOverrides();
+                if (previousFolder == -1) WorkspacePreferences.DeleteKey("RememberFileFolder");
+                else WorkspacePreferences.SetInt("RememberFileFolder", previousFolder);
+                gridToggle.value = gridBefore;
+                fpsLimit = previousLimit;
+                ApplyFrameLimit();
             }
             Key(KeyCode.V,InputModifiers.Alt); Key(KeyCode.G); Check(!gridToggle.value && menuLayer==null,"View/G");
             Key(KeyCode.V,InputModifiers.Alt); Key(KeyCode.G); Check(gridToggle.value,"View/G repeat");
@@ -280,7 +355,6 @@ namespace AvaAvaDance
             Check(actor.modelTracks.OfType<MotionTrack<float>>().All(t=>t.KeyAt(76)!=null),"Ctrl+X redo");
             SelectTrack(actor.bones[0].Track);SetFrame(76);Key(KeyCode.RightArrow,InputModifiers.Control);Check(frame==81,"Ctrl+right");
             string vpd=Path.Combine(dir,"pose.vpd"),motionPath=Path.Combine(dir,"bones.avamotion");
-            // Exercise a VSQ text track with note lyrics, plus tempo meta data.
             var lips=morphGroups[1].Tracks;
             var testLip=new MotionTrack<float>("表情：あ",0,Mathf.Lerp,_=>{});lips.Add(testLip);actor.modelTracks.Add(testLip);
             var vsq=Path.Combine(dir,"lip.vsq");File.WriteAllBytes(vsq,VsqFixture());SetFrame(0);ImportVsq(vsq);
@@ -294,6 +368,7 @@ namespace AvaAvaDance
             CheckEditingAndOutput(dir);
             CheckSceneLights();
             CheckPlacementAndFollow();
+            CheckProductionTools(dir);
             CheckClearBookmarks();
             var pose=actor.bones[0].Track.Current;pose.Rotation=Quaternion.Euler(12,15,18);pose.Position=new Vector3(.1f,.2f,.3f);pose.PhysicsOff=true;
             actor.bones[0].Track.Preview(pose);SaveVpd(vpd);actor.bones[0].Track.Preview(BonePose.Rest);LoadVpd(vpd);
@@ -330,10 +405,10 @@ namespace AvaAvaDance
             Check(viewOptions.showImage && imageBytes.SequenceEqual(image),"embedded project background");
             Check(props.Count==1 && props[0].Track.Current.Position==ap.Position,"X import and project restore");
             Check(drawOrder.Count==2 && drawOrder[0].id==second.id && calculationOrder[0].id==second.id && actor.id==original.id && drawOrder[0].bones[0].Track.KeyAt(90)!=null,"persisted model order and motion");
-            if(lang)SwitchLanguage();ChangeMode(true);
+            ChangeMode(true);
             var standard=MmdMenu.Bar.SelectMany(g=>g.Children).SelectMany(e=>e.Children.Length==0?new[]{e}:e.Children)
                 .Where(e=>e.Id!=Command.Separator && e.Id<Command.ExportMp4).ToArray();
-            Check(standard.Length==96 && standard.All(e=>commands.ContainsKey(e.Id)),"standard command coverage");
+            Check(standard.Length==95 && standard.All(e=>commands.ContainsKey(e.Id)),"standard command coverage");
             Debug.Log("AVA_MMD_MENU standard="+standard.Length+" bound="+standard.Count(e=>commands.ContainsKey(e.Id)));
         }
     }

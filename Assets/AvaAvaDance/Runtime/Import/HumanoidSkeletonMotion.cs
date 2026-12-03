@@ -6,8 +6,6 @@ using UnityEngine;
 
 namespace AvaAvaDance.Import
 {
-    // BVH and FBX supply transforms in a source skeleton, including unmapped helper joints.
-    // Decode these on import only. The timeline receives ordinary target-local BonePose keys.
     internal sealed class HumanoidSkeletonMotion
     {
         internal readonly int[] Parents;

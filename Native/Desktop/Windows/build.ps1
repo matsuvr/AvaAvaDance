@@ -21,7 +21,6 @@ $backup = Join-Path $parentDir "$leaf.previous-$nonce"
 $marker = '.ava-desktop-build'
 
 function Get-BuildSignature([string]$folder) {
-    # Preserve previous builds which have acquired user files or edits.
     $lines = Get-ChildItem -LiteralPath $folder -File -Recurse -Force | Sort-Object FullName | ForEach-Object {
         if ($_.FullName -ne (Join-Path $folder $marker)) {
             $hash = [Security.Cryptography.SHA256]::Create()
@@ -45,9 +44,7 @@ $lock = [IO.FileStream]::new((Join-Path $parentDir "$leaf.build-lock"), [IO.File
     [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
 try {
     New-Item -ItemType Directory -Path $stage | Out-Null
-    # WPF's mixed-mode DirectWriteForwarder.dll needs a file on disk. Extract
-    # into the bundle cache so CoreCLR assemblies cannot shadow Unity's Mono.
-    dotnet publish (Join-Path $PSScriptRoot 'AvaAvaDance.csproj') -c Release -r win-x64 --self-contained true -p:IncludeAllContentForSelfExtract=true -p:PublishSingleFile=true -o $stage --nologo
+    dotnet publish (Join-Path $PSScriptRoot 'AvaAvaDance.csproj') -c Release -r win-x64 --self-contained true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishSingleFile=true -o $stage --nologo
     if ($LASTEXITCODE -ne 0) { throw 'WPF publish failed.' }
     Get-ChildItem -LiteralPath $player | Where-Object { $_.Name -ne 'AvaAvaDance.exe' -and $_.Name -notlike '*_DoNotShip' } | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $stage -Force -Recurse

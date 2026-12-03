@@ -44,10 +44,12 @@ namespace AvaAvaDance
             allCurves.tooltip="選択キーの移動XYZと回転に適用";
             Action(actions,"パレット設定",true,EditCurvePalette);
         }
-        void EditCurvePalette()
+        void EditCurvePalette() => ShowPreferences("animation");
+
+        System.Action BuildCurvePreferences(WorkspaceNode body)
         {
             var working=(EaseCurve[])curveSlots.Clone();
-            ShowDialog("補間曲線パレット",out var body);
+            body.Add(new Label("補間曲線パレット") { name = "preferences-section-title" });
             var slot=new DropdownField("保存先",new[]{"既定","1","2","3","4","5","6"}.ToList(),0);body.Add(slot);
             var graph=Box(body,"palette-preview","curve");var inputs=new IntegerField[4];
             string[] labels={"始点側 X","始点側 Y","終点側 X","終点側 Y"};
@@ -69,13 +71,11 @@ namespace AvaAvaDance
             slot.RegisterValueChangedCallback(_=>Sync());Sync();
             if(CanEditCurve)Action(body,"選択キーの曲線を取得",true,()=>Set(SelectedCurve()));
             Action(body,"初期値",true,()=>Set(initialCurves[slot.index]));
-            Action(body,"OK",true,()=>{
+            return () => {
                 for(int i=0;i<working.Length;i++)if(!working[i].Equals(curveSlots[i])){
                     curveSlots[i]=working[i];WorkspacePreferences.SetString("Curve.Preset."+i,JsonUtility.ToJson(working[i]));if(i==0)customDefault=true;
                 }
-                CloseDialog();
-            });
-            Action(body,"キャンセル",true,CloseDialog);
+            };
         }
 
         WorkspaceNode graphCanvas;

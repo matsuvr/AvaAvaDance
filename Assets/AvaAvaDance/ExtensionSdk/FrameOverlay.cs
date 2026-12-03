@@ -2,8 +2,6 @@ using System;
 
 namespace Ava.Extensions
 {
-    // Coordinates are fractions of the output, measured from the top left.
-    // Text is centered on (x,y). Size is a fraction of output height. Color is RRGGBBAA.
     public interface IOverlayCanvas
     {
         void Text(string text, float x, float y, float size, uint color);

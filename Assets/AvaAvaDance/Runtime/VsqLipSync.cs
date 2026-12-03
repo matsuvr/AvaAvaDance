@@ -29,7 +29,6 @@ namespace AvaAvaDance
             CommitLipKeys(edits);
         }
 
-        // VSQ stores VOCALOID's INI sections in numbered DM text events in an SMF file.
         void ImportVsq(string path)
         {
             var data = ReadMmdFile(path);

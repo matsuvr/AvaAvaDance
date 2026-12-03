@@ -4,7 +4,6 @@ using System.Text;
 
 namespace AvaAvaDance.Import
 {
-    // Unity ModelImporter fileIdsGeneration 2 uses XXH64 over a typed UTF-8 hierarchy path.
     internal static class ModelFileId
     {
         const ulong P1 = 11400714785074694791UL, P2 = 14029467366897019727UL;

@@ -84,6 +84,7 @@ namespace AvaAvaDance
             statusLine.rig.Add(autoCurve);
             modeSwitch = Action(statusLine.mode, "モデル編", false, () => ChangeMode(!modelMode));
             modeField = Choice(statusLine.mode, new[] { SceneModeName });
+            modeField.authoredChoiceStart = 1;
             modeField.name = "active-model";
             modeField.RegisterValueChangedCallback(e => ChooseMode(e.newValue));
 
@@ -209,6 +210,7 @@ namespace AvaAvaDance
         {
             if (channelTarget == null) return;
             channelTarget.text = selectedTrack?.Name ?? "選択対象なし";
+            channelTarget.authoredText = selectedTrack != null && IsAuthoredTrackName(selectedTrack);
             PresentChannelTarget();
             layerList.Clear();
             var track = selectedTrack;
@@ -236,6 +238,7 @@ namespace AvaAvaDance
                         track.ActiveClip = layer?.clips.FirstOrDefault()?.id;
                     ChangeLayerContext();
                 });
+                button.authoredText = layer != null;
                 button.AddToClassList("layer-name");
                 button.EnableInClassList("active-tool", track.Target == layer);
                 if (layer == null) return;
@@ -452,7 +455,7 @@ namespace AvaAvaDance
             Commands("Lighting", Command.SelfShadow, Command.GroundShadow, Command.ShadowColor);
             Commands("Show", Command.Grid, Command.HideModel, Command.ShowBodies, Command.ShowImage, Command.ShowVideo);
             Commands("Preview / Output", Command.OutputSize, Command.ExportMp4, Command.ExportAvi, Command.ExportImage,
-                Command.Limit30, Command.Limit60, Command.Unlimited);
+                Command.PerformanceSettings);
             Commands("Panels", Command.FollowCamera, Command.SeparateWindow, Command.Topmost);
             void Tool(string label, Command command) => ProfileAction(toolbar, label, () => Execute(command), () => Available(command));
             Tool("Grid", Command.Grid); Tool("Wire", Command.Wireframe); Tool("Alpha", Command.TransparentModel);

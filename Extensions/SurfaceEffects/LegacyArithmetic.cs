@@ -19,13 +19,11 @@ namespace Ava.SurfaceEffects
             for(int width=1;width<=4;width++){
                 string suffix=width==1?"":width.ToString();
                 string type="float"+suffix;
-                // Signed finite reciprocals keep a zero numerator at zero on cleared floating-point targets.
                 source.AppendLine(type+" AvaMath_den("+type+" v){return v==0 ? asfloat((asuint(v)&0x80000000u)|0x00800000u):v;}");
                 foreach(string scalar in new[]{"int","uint"}){
                     type=scalar+suffix;source.AppendLine(type+" AvaMath_den("+type+" v){return v;}");
                 }
             }
-            // Distinct names avoid FXC's ambiguous vector-to-matrix overload conversions.
             for(int rows=2;rows<=4;rows++)for(int columns=2;columns<=4;columns++){
                 string shape=rows+"x"+columns;
                 string type="float"+shape;
@@ -81,7 +79,6 @@ namespace Ava.SurfaceEffects
                     type[at+1]<='4' && (type.StartsWith("float",StringComparison.Ordinal) || type.StartsWith("half",StringComparison.Ordinal))?
                     type.Substring(at-1):null;
             }
-            // Keep the declared return shape for function calls. Their matrix arguments do not determine the result.
             for(int i=0;i+1<tokens.Length;i++)
                 if(NumericType.IsMatch(Value(i)) || Value(i)=="matrix")shapes[Value(i+1)]=MatrixShape(Value(i));
             string OperandMatrix(int first,int end){
@@ -89,7 +86,6 @@ namespace Ava.SurfaceEffects
                 if(first>=end)return null;
                 if(Value(first)=="+" || Value(first)=="-" || Value(first)=="++" || Value(first)=="--")return OperandMatrix(first+1,end);
                 if(Value(first)=="(" && ends[first]==first+2 && NumericType.IsMatch(Value(first+1)))return MatrixShape(Value(first+1));
-                // Swizzles and matrix row indexing return scalar or vector values.
                 int rootEnd=Group(first)?ends[first]+1:first+1;
                 if(Value(rootEnd)=="(" && Group(rootEnd))rootEnd=ends[rootEnd]+1;
                 if(rootEnd<end && (Value(rootEnd)=="." || Value(rootEnd)=="["))return null;
@@ -107,7 +103,6 @@ namespace Ava.SurfaceEffects
                     }
                     return null;
                 }
-                // Componentwise arithmetic inherits a matrix operand's shape.
                 for(int i=first;i<end;i++){
                     if(Group(i)){i=ends[i];continue;}
                     if(Value(i)=="+" || Value(i)=="-" || Value(i)=="*" || Value(i)=="/")

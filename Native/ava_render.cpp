@@ -329,7 +329,6 @@ static void __stdcall draw(int,void* raw)
     try {
         auto& p=*packet;auto& prog=*p.program; ComPtr<ID3D11Device> dev;p.target->GetDevice(&dev);
         if(!dev || !prepare(prog,dev.Get()))return;
-        // Record a deferred command list. ExecuteCommandList restores every immediate-context binding.
         ComPtr<ID3D11DeviceContext> immediate,ctx;dev->GetImmediateContext(&immediate);
         if(FAILED(dev->CreateDeferredContext(0,&ctx)))return;
         std::array<ID3D11RenderTargetView*,4> colors{};ComPtr<ID3D11DepthStencilView> depth;
@@ -340,7 +339,6 @@ static void __stdcall draw(int,void* raw)
         UINT count=1; D3D11_VIEWPORT viewport{};immediate->RSGetViewports(&count,&viewport);
         if(count==0 || viewport.Width<=0 || viewport.Height<=0)return;ctx->RSSetViewports(1,&viewport);
         if(p.fullscreen && p.vertices.size()==4*33){
-            // Cover the outer multisample positions while extrapolating the same UV plane.
             for(size_t i=0;i<p.vertices.size();i+=33){
                 p.vertices[i]*=1.f+2.f/viewport.Width;
                 p.vertices[i+1]*=1.f+2.f/viewport.Height;

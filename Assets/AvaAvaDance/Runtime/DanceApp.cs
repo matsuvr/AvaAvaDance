@@ -22,8 +22,6 @@ namespace AvaAvaDance
                 if (!Application.isEditor) Application.Quit();
                 return;
             }
-            // Start pure-managed background verification, pass parsing, and JIT warm-up
-            // so they finish completely during Unity's splash screen.
             Import.OfficialShaderStore.BeginPreload();
         }
 
@@ -176,7 +174,7 @@ namespace AvaAvaDance
             DisposeSurfaceRendering();
             Application.wantsToQuit -= QuitProject;
             if (soundtrack != null && soundtrack.clip != null) Destroy(soundtrack.clip);
-            DisposeView();
+            ClearMix(); DisposeView();
             DisposePreview();
             mainPanel?.Dispose();
         }

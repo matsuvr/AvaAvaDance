@@ -57,7 +57,6 @@ namespace AvaAvaDance
                 foreach(var role in actor.humanBones)
                     if(Ava.Extensions.RigProfile.MotionAlias(role.Key.ToString())==bone.Joint.name)
                         return actor.bones.Find(b=>b.Joint==role.Value)?.Track;
-            // Match the authored hierarchy as well as the leaf name (two outfits can both have a "tip").
             bool SameBranch(Transform a,Transform b){
                 while(a!=owner.avatar.transform && b!=actor.avatar.transform){
                     if(a==null || b==null || a.name!=b.name)return false;
@@ -92,8 +91,8 @@ namespace AvaAvaDance
         void PasteOriginalKeys(bool mirror)
         {
             var edits=new List<KeyChange>();var missing=new List<string>();
-            if(PreparePaste(mirror,edits,missing))CommitKeys(edits);
-            if(missing.Count>0)status.text="貼付先を特定できなかった行　"+missing.Count+"件　"+string.Join("、",missing);
+            var changes = PreparePaste(mirror, edits, missing) ? CommitKeys(edits) : Array.Empty<KeyChange>();
+            ReportPaste(changes, missing);
         }
 
         void NumericTransform()

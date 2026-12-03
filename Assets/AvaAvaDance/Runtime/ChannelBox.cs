@@ -20,7 +20,7 @@ namespace AvaAvaDance
 
         bool ChannelIsEditable(MotionTrack track, int axis) =>
             HasNumericChannels(track) && (axis < 6 && CanRegisterAt(track, frame) ||
-            track.Target == null && (axis == DistanceChannel && track == cameraTrack ||
+            track.Target == null && (axis == DistanceChannel && track is MotionTrack<CameraPose> ||
                 axis == ScaleChannel && track is MotionTrack<AccessoryPose>));
 
         static bool CanRegisterAt(MotionTrack track, int at)
@@ -85,7 +85,7 @@ namespace AvaAvaDance
                     FinishDraftGesture();
                 }
                 else {
-                    if (track == cameraTrack) navigationView = null;
+                    if (track is MotionTrack<CameraPose>) navigationView = null;
                     SetDraftValues(new Dictionary<MotionTrack, object> {
                     [track] = MergeChannels(track.CurrentValue, value, new[] { axis })
                     }, true);
@@ -145,7 +145,7 @@ namespace AvaAvaDance
                 ctx.Item(SceneLabel(ja, en), () => { SelectAxes(axes); run(); }, enabled);
             void SetValues(object pose, bool key)
             {
-                if (track == cameraTrack) navigationView = null;
+                if (track is MotionTrack<CameraPose>) navigationView = null;
                 SetDraftValues(new Dictionary<MotionTrack, object> { [track] = pose }, key);
             }
             Item("選択チャネルを登録", "Key selected channels", () => RegisterChannels(track, axes));
@@ -162,7 +162,7 @@ namespace AvaAvaDance
             Item("選択チャネルに値を貼り付け", "Paste channel values", () => SetValues(pasted, true), canPaste && ValidPose(pasted));
             Item("選択チャネルを評価値に戻す", "Revert selected channels to evaluated values",
                 () => SetValues(MergeChannels(track.CurrentValue, track.SampleValue(frame), axes), false));
-            object defaults = track == cameraTrack ? (object)CameraPose.Initial :
+            object defaults = track is MotionTrack<CameraPose> ? (object)CameraPose.Initial :
                 track is MotionTrack<BonePose> ? BonePose.Rest : AccessoryPose.Initial;
             Item("選択チャネルを初期値に戻す", "Reset selected channels to defaults",
                 () => SetValues(MergeChannels(track.CurrentValue, defaults, axes), true));
@@ -174,9 +174,9 @@ namespace AvaAvaDance
             AddSceneKeyRemoval(ctx, new[] { track });
             Item("補間カーブを表示", "Show interpolation curves", () => {
                 SelectInspector(InspectorTab.Curve);
-                if (axis <= DistanceChannel && (track == cameraTrack || track is MotionTrack<BonePose>))
+                if (axis <= DistanceChannel && (track is MotionTrack<CameraPose> || track is MotionTrack<BonePose>))
                     curveChannel.index = Mathf.Clamp(axis < 3 ? axis : axis < 6 ? 3 : 4, 0, curveChannel.choices.Count - 1);
-            }, track == cameraTrack || track is MotionTrack<BonePose>);
+            }, track is MotionTrack<CameraPose> || track is MotionTrack<BonePose>);
         }
 
         void RegisterChannels(MotionTrack track, int[] axes)
@@ -185,8 +185,6 @@ namespace AvaAvaDance
             object draft = track.CurrentValue;
             object sample = track.SampleValue(frame);
             var desired = MergeChannels(sample, draft, axes);
-            // The motion format stores a pose per frame. Merge the selected axes
-            // into that pose and restore any remaining unregistered edits.
             var edits = RegistrationEditsForDraft(track, desired).Select(change => {
                 if (change.Frame == frame && change.Layer == null ||
                     change.Layer != null && track.LocalTime(frame, out int local) && change.Frame == local)
@@ -221,7 +219,7 @@ namespace AvaAvaDance
             for (int i = 0; i < transformFields.Length; i++)
             {
                 var field = transformFields[i];
-                bool visible = numeric && (i < 6 || i == DistanceChannel && track == cameraTrack ||
+                bool visible = numeric && (i < 6 || i == DistanceChannel && track is MotionTrack<CameraPose> ||
                     i == ScaleChannel && track is MotionTrack<AccessoryPose>);
                 field.EnableInClassList("hidden", !visible);
                 if (!visible) continue;

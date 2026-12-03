@@ -224,7 +224,6 @@ internal sealed partial class WorkspaceView
                 control.BorderBrush = outline;
                 border.Padding = border.BorderThickness = new Thickness(0);
             }
-            // Fluent defaults target touch dimensions. These are dense desktop editing controls.
             control.MinHeight = control.MinWidth = 0;
         }
         if (element is Button btn)
@@ -246,7 +245,8 @@ internal sealed partial class WorkspaceView
         if (element is WorkspaceCanvas canvas) canvas.Background = item.Hit ? Brushes.Transparent : null;
         if (item.Caption != null)
         {
-            item.Caption.Text = String(row, "fieldLabel");
+            item.Caption.Text = Locale.Text(String(row, "fieldLabel"));
+            item.Caption.FlowDirection = Locale.Direction;
             item.Caption.Width = Number(row, "labelWidth", double.NaN);
             item.Caption.Visibility = item.Caption.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -274,15 +274,18 @@ internal sealed partial class WorkspaceView
                 }
                 break;
             case Expander expander:
-                expander.Header = String(row, "text");
+                expander.FlowDirection = Locale.Direction;
+                expander.Header = Locale.Text(String(row, "text"));
                 expander.IsExpanded = Flag(row, "value");
                 break;
             case WorkspaceRange range:
                 var values = row.GetProperty("value");
+                range.ApplyLanguage(Locale);
                 range.Apply(Number(row, "min", 0), Number(row, "max", 1), values[0].GetDouble(), values[1].GetDouble());
                 break;
             case StackPanel radios when item.Kind == "radioGroup":
-                var choices = row.GetProperty("choices").EnumerateArray().Select(j => j.ToString()).ToArray();
+                var choices = row.GetProperty("choices").EnumerateArray().Select(j => Locale.Text(j.ToString())).ToArray();
+                radios.FlowDirection = Locale.Direction;
                 if (!choices.SequenceEqual(item.Choices))
                 {
                     item.Choices = choices;
@@ -326,8 +329,6 @@ internal sealed partial class WorkspaceView
             var r = !el.IsVisible || !el.IsDescendantOf(stage) ? new Rect() : new Rect(el.TranslatePoint(new Point(), stage), el.RenderSize);
             if (item.ScrollViewport is { } viewport && el.IsVisible)
             {
-                // A ScrollViewer measures its content in scroll coordinates. The logical
-                // viewport itself stays fixed and reports the available client area.
                 if (viewport.Template?.FindName("PART_ScrollContentPresenter", viewport) is FrameworkElement presenter)
                     r = new Rect(presenter.TranslatePoint(new Point(), stage), presenter.RenderSize);
                 else if (viewport.ViewportWidth > 0 && viewport.ViewportHeight > 0)

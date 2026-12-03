@@ -19,7 +19,6 @@ using Bytes = std::vector<uint8_t>;
 using PathCallback = void (__cdecl*)(const char16_t*);
 #define API extern "C" __declspec(dllexport)
 
-// Resource discovery uses no graphics device and no ambient filesystem.
 API int ava_efk_inspect(const void* data, int length, PathCallback visit) {
     if (!data || length < 8 || !visit) return 0;
     try {
@@ -43,8 +42,6 @@ API int ava_efk_inspect(const void* data, int length, PathCallback visit) {
 }
 
 namespace {
-// CPU particle renderers accept a depth function directly. GPU particle passes
-// create their own pipeline states and must use the camera's reversed Z as well.
 class UnityGraphicsDevice : public EffekseerRendererDX11::Backend::GraphicsDevice {
 public:
     using GraphicsDevice::GraphicsDevice;
@@ -89,7 +86,6 @@ struct Resources final : E::FileInterface {
     E::FileWriterRef OpenWrite(const char16_t*) override { return nullptr; }
 };
 
-// Snapshot the bound camera color when a distortion node actually requests it.
 struct Background final : EffekseerRenderer::DistortingCallback {
     ID3D11Device* device;
     ID3D11DeviceContext* context;
@@ -154,7 +150,7 @@ struct Instance {
     EffekseerRendererDX11::RendererRef renderer;
     EffectPlayback playback;
     std::atomic<bool> failed{false};
-    Background* background = nullptr; // owned by renderer
+    Background* background = nullptr;
     bool selectDevice(ID3D11Device* next) {
         playback = {}; renderer.Reset(); isolated.Reset(); context1.Reset(); context.Reset(); device = next;
         device->GetImmediateContext(&context);

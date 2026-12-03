@@ -32,17 +32,12 @@ namespace AvaAvaDance.Import
                     if(name.EndsWith(".resS",StringComparison.OrdinalIgnoreCase) || name.EndsWith(".resource",StringComparison.OrdinalIgnoreCase))continue;
                     var assets=manager.LoadAssetsFileFromBundle(bundle,name,false);
                     if(!assets.file.Metadata.TypeTreeEnabled)continue;
-                    // Templates depend on the serialized file and type index, not
-                    // merely the Shader class ID. Keep their reuse local to this file.
                     var templates=new Dictionary<int,AssetTypeTemplateField>();
                     RefTypeManager references=null;
                     foreach(var shader in assets.file.GetAssetsOfType(AssetClassID.Shader)){
                         if(!templates.TryGetValue(shader.TypeIdOrIndex,out var template))
                             templates.Add(shader.TypeIdOrIndex,template=manager.GetTemplateBaseField(assets,shader));
                         references??=manager.GetRefTypeManager(assets);
-                        // As in GetBaseField, decode from a bounded, zero-based
-                        // memory stream so alignment and malformed-asset boundaries
-                        // are independent of the surrounding bundle stream.
                         var reader=assets.file.Reader;reader.Position=shader.GetAbsoluteByteOffset(assets.file);
                         using var shaderStream=new MemoryStream(reader.ReadBytes(checked((int)shader.ByteSize)),false);
                         using var shaderReader=new AssetsFileReader(shaderStream);

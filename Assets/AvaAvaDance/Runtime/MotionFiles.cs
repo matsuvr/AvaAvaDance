@@ -93,9 +93,6 @@ namespace AvaAvaDance
             var payload = new JRaw(JsonUtility.ToJson(motion));
             if (data != null)
             {
-                // Discover glTF extensions on the projection alone. Traversing and
-                // indenting every editor key to discover one known extension makes
-                // long motion saves disproportionately expensive.
                 var formatter = new UniJSON.JsonFormatter();
                 GltfSerializer.Serialize(formatter, data.Gltf);
                 var root = AvaGlb.ParseJson(GltfJsonUtil.FindUsedExtensionsAndUpdateJson(formatter.ToString()));
@@ -114,7 +111,6 @@ namespace AvaAvaDance
 
         static byte[] EncodeProjection(Glb projection, int limit)
         {
-            // UniGLTF emits both 8-byte chunk headers, even for an empty BIN.
             long length = 12 + 8 + AvaGlb.Align4(projection.Json.Bytes.Length)
                              + 8 + AvaGlb.Align4(projection.Binary.Bytes.Length);
             if (length > limit) return null;
@@ -195,7 +191,11 @@ namespace AvaAvaDance
         void LoadMotion(string path)
         {
             using var stream = File.OpenRead(path);
-            RestoreMotion(DecodeMotion(stream), modelMode, allowMissingGeneratedTracks: true);
+            var motion = DecodeMotion(stream);
+            bool createRig = !modelMode && shotTrack == null && motion.tracks?.Any(t => t?.name == ShotTrackName) == true;
+            if (createRig) SetShotRig(true);
+            try { RestoreMotion(motion, modelMode, allowMissingGeneratedTracks: true); }
+            catch { if (createRig) SetShotRig(false); throw; }
             SetFrame(frame);
         }
 
@@ -268,6 +268,7 @@ namespace AvaAvaDance
             }
             if (allowMissingGeneratedTracks)
             {
+                if (!model && shotTrack != null) optional.UnionWith(new MotionTrack[] { shotTrack, cameraB, cameraC });
                 optional.UnionWith(new MotionTrack[] { gravityTrack, shadowTrack, owner.modelSwitch });
                 optional.UnionWith(owner.ikChains.Select(c => c.Handle.Track));
                 var joints = owner.authoredLinks.Keys.Concat(owner.authoredLinks.Values.SelectMany(d => d.Children)).ToHashSet();
@@ -281,7 +282,6 @@ namespace AvaAvaDance
         async Task RestoreMotionAsync(SavedMotion motion, bool model, IAwaitCaller caller, bool draft = false, bool allowMissingGeneratedTracks = false)
         {
             var loaded = await ValidateMotionTracks(motion, actor, model, caller, draft, allowMissingGeneratedTracks);
-            // Only replace the target tracks once the entire file has been validated.
             foreach (var entry in loaded)
             {
                 var track = entry.Key;

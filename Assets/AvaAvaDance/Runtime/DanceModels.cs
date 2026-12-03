@@ -19,11 +19,8 @@ namespace AvaAvaDance
                 WorldBasis=RotationBasis(joint);
             }
 
-            // Rotation axes are axial vectors. For a reflected FBX bind frame O,
-            // -O is a proper rotation and has the same conjugation on rotations.
             internal static Quaternion RotationBasis(Transform joint)
             {
-                // localRotation acts before the joint's own scale in Unity's TRS.
                 if (joint.parent==null) return joint.localRotation;
                 var matrix=joint.parent.localToWorldMatrix*Matrix4x4.Rotate(joint.localRotation);
                 float sign=matrix.determinant<0 ? -1f : 1f;
@@ -104,6 +101,7 @@ namespace AvaAvaDance
                 morphGroups[MorphCategory(MorphName(t))].Tracks.Add(t);
             foreach(var g in morphGroups) {
                 g.List.choices=g.Tracks.Select(MorphName).ToList();
+                g.List.authoredChoiceStart=0;
                 g.List.SetValueWithoutNotify(g.List.choices.FirstOrDefault()??"なし");
             }
             RefreshRigLists();
@@ -138,7 +136,7 @@ namespace AvaAvaDance
         {
             var order=drawing?drawOrder:calculationOrder;
             ShowDialog(drawing?"モデル描画順":"モデル計算順",out var body);
-            var list=new DropdownField(order.Select(a=>a.label).ToList(),Math.Max(0,order.IndexOf(actor)));body.Add(list);
+            var list=new DropdownField(order.Select(a=>a.label).ToList(),Math.Max(0,order.IndexOf(actor))) { authoredChoiceStart=0 };body.Add(list);
             void Move(int step) {
                 int i=list.index,j=Mathf.Clamp(i+step,0,order.Count-1);
                 if(i==j)return;

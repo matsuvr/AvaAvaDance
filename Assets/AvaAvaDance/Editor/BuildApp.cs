@@ -49,7 +49,6 @@ namespace AvaAvaDance.Editor
         public static void Windows() => PackageWindows(false);
         public static void WindowsDevelopment() => PackageWindows(true);
 
-        // The Unity launcher is kept separately for batch and integration scenarios.
         static string WindowsEngineDirectory => Path.GetFullPath(
             Environment.GetEnvironmentVariable("AVA_WINDOWS_ENGINE_DIR") ?? "Builds/WindowsEngine");
         public static void WindowsEngine() => BuildWindows(WindowsEngineDirectory, false);

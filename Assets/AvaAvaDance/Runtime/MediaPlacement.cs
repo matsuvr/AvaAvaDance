@@ -12,7 +12,6 @@ namespace AvaAvaDance
 
     [Serializable] internal sealed class BackdropPlacement
     {
-        // Translation uses viewport fractions: +X right, +Y up. Scale is uniform.
         public float x, y, scale = 1;
         public static BackdropPlacement Normalized(BackdropPlacement value)
         {

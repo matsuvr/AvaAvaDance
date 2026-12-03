@@ -20,8 +20,6 @@ internal sealed partial class WorkspaceView
         var image = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         image.Render(stage);
 
-        // WPF hosts menus and combo lists in separate presentation sources.
-        // Draw the visible popups belonging to this workspace in client coordinates.
         var overlay = new DrawingVisual();
         using (var drawing = overlay.RenderOpen())
         {

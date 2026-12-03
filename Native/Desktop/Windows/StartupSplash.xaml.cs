@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -12,6 +13,12 @@ internal partial class StartupSplash : UserControl
     internal StartupSplash()
     {
         InitializeComponent();
+        var locale = WorkspaceLocale.For(WorkspaceLanguages.Startup);
+        Language = locale.Language;
+        Activity.FlowDirection = locale.Direction;
+        Activity.Text = locale.Text("起動中…");
+        AutomationProperties.SetName(this, locale.Text("AvaAvaDance を起動しています"));
+        AutomationProperties.SetName(PlayerSurface, locale.Text("Unity Player スプラッシュスクリーン"));
         Loaded += (_, _) => Animate();
         Unloaded += (_, _) =>
         {

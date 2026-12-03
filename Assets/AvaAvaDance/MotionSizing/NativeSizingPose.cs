@@ -6,8 +6,6 @@ using Ava.Extensions;
 
 namespace Ava.MotionSizing
 {
-    // All bone coordinates are native local offsets and all rig measurements are metres.
-    // This code deliberately does not use a file-format representation of a motion.
     public static partial class NativeMotionSizing
     {
         static Quaternion Unit(Quaternion q) => q.LengthSquared()>1e-12f?Quaternion.Normalize(q):Quaternion.Identity;
@@ -86,7 +84,6 @@ namespace Ava.MotionSizing
                     if(k.Channel==TrackChannel.Bone)k.Rotation=Unit(Quaternion.Slerp(Unit(a.Rotation),Unit(b.Rotation),Ease(b,3,t)));
                     else {k.Euler=Vector3.Lerp(a.Euler,b.Euler,Ease(b,3,t));k.Distance=a.Distance+(b.Distance-a.Distance)*Ease(b,4,t);k.ViewAngle=a.ViewAngle+(b.ViewAngle-a.ViewAngle)*Ease(b,5,t);}
                 }else if(k.Channel==TrackChannel.Morph)k.Weight=a.Weight+(b.Weight-a.Weight)*Ease(b,0,t);
-                // Curves describe the interval ending at a key, not the sampled pose.
                 Linear(k);return k;
             }
             internal void SplitAt(int frame,out KeyValue at,out int following,out KeyValue after)
@@ -156,8 +153,6 @@ namespace Ava.MotionSizing
                 string name=from.Joints[joint].name;if(string.IsNullOrEmpty(name))return -1;
                 var choices=Enumerable.Range(0,Joints.Length).Where(i=>Joints[i].name==name).Take(2).ToArray();return choices.Length==1?choices[0]:-1;
             }
-            // Imported keys are relative to editing rest, but their anatomical rotation
-            // reference is the authored bind pose (FBX editing arms can be relaxed).
             internal Quaternion Calibration(int joint)=>Basis(Profile.joints!=null && joint<Profile.joints.Length?Profile.joints[joint]:Joints[joint]);
             internal float LegLength()
             {

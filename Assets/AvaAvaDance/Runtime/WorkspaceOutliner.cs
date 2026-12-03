@@ -150,6 +150,7 @@ namespace AvaAvaDance
                 disclosure.tooltip = expandable ? "階層を開閉" : "";
                 if (!expandable) disclosure.style.visibility = Visibility.Hidden;
                 var name = Action(row, item.Name, true);
+                name.authoredText = IsAuthoredTrackName(item.Track);
                 name.AddToClassList("outliner-name");
                 if (item.Track == null) name.clicked += () => {
                     if (!outlinerExpanded.Add(item)) outlinerExpanded.Remove(item);
@@ -174,6 +175,11 @@ namespace AvaAvaDance
             foreach (var row in outlinerRows)
                 row.name.EnableInClassList("active-tool", row.item.Track != null && selectedRows.Contains(row.item.Track));
         }
+
+        bool IsAuthoredTrackName(MotionTrack track) =>
+            track != null && (track is MotionTrack<AccessoryPose> || actor.modelTracks.Contains(track) ||
+                drawOrder.Any(owner => owner.modelTracks.Contains(track) || owner.modelSwitch == track) ||
+                additionalLights.Any(light => light.Track == track));
 
         static IEnumerable<OutlinerItem> AllOutlinerItems(OutlinerItem item) =>
             item.Children.SelectMany(AllOutlinerItems).Prepend(item);

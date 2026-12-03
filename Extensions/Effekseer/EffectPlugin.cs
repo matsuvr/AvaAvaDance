@@ -9,7 +9,6 @@ namespace Ava.Effekseer
     public sealed class EffectPlugin : IAvaPlugin, IModelEffectFormat
     {
         IModelEffectEditor editor;
-        string packageDirectory;
         public string[] Extensions { get; } = { "efk", "efkefc" };
 
         public void Register(IPluginRegistrar registrar)
@@ -20,18 +19,12 @@ namespace Ava.Effekseer
         public void Activate(IPluginContext context)
         {
             editor = (IModelEffectEditor)context;
-            packageDirectory = context.PackageDirectory;
             editor.AddModelEffect(this);
         }
         public void Deactivate() => editor = null;
         public void Dispose() { }
 
-        public string CompanionModel(string sourcePath)
-        {
-            var local = Path.ChangeExtension(sourcePath, ".pmd");
-            var shared = Path.Combine(packageDirectory, "efk.pmd");
-            return File.Exists(local) ? local : File.Exists(shared) ? shared : null;
-        }
+        public string CompanionModel(string sourcePath) => null;
 
         public byte[] ControllerDescription(string sourcePath)
         {

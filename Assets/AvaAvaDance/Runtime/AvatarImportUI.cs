@@ -34,7 +34,6 @@ namespace AvaAvaDance
             removeButton.tooltip = "読み込んだ表示モデルを削除";
             removeButton.clicked += RemoveCurrentAvatar;
             removeButton.SetEnabled(false);
-            // Coalesce layout passes before replacing the camera's render target.
             var resize = target.schedule.Execute(ResizePreview);
             resize.Pause();
             target.RegisterCallback<GeometryChangedEvent>(_ => resize.ExecuteLater(0));
@@ -66,8 +65,6 @@ namespace AvaAvaDance
                     .OrderByDescending(a => a.Data.Length)
                     .ThenBy(a => a.Path, StringComparer.Ordinal)
                     .ToList();
-                // An avatar can include an optional VPM installer. Its material
-                // references determine what the selected FBX actually needs.
                 if (models.Count == 0 && installer != null)
                 {
                     status.text = ResolveInstaller(installer);
@@ -151,22 +148,13 @@ namespace AvaAvaDance
             string name = Path.GetFileNameWithoutExtension(model.Path);
             missing ??= new List<MissingMaterialShader>();
             var descriptor=IsController(model.Path)?Controller(model.Data):null;
-            EffectMarkerModel markerModel=null;
-            if(descriptor?.modelEffectProvider!=null){
-                name=descriptor.alias;
-                if(!string.IsNullOrEmpty(descriptor.markerAsset)){
-                    markerModel=EffectMarkerModel.Read(assets.Single(a=>a.Path==descriptor.markerAsset).Data);
-                    descriptor.bones=markerModel.Bones;
-                    descriptor.morphs=markerModel.Morphs;
-                }
-            }
+            if (descriptor?.modelEffectProvider != null) name = descriptor.alias;
             var controlJoints=new List<Transform>();
             var candidate = descriptor!=null?BuildController(descriptor,name,out controlJoints):vrm != null ? vrm.gameObject : FbxNative.Load(model.Data, name);
             candidate.name = name;
             var resources = new List<UnityEngine.Object>();
             try
             {
-                markerModel?.Attach(candidate,controlJoints,assets);
                 var physBones = PrefabPhysBones.Read(prefab, candidate, model);
                 var human = MapHumanBones(candidate, vrm, model.Meta);
                 var jointsInFileOrder = candidate.GetComponentsInChildren<Transform>(true);
@@ -187,7 +175,6 @@ namespace AvaAvaDance
                     HumanoidPreview.TryPose(candidate, model.Meta, out facing);
                     textures = ApplyPackageMaterials(candidate, resources, model, assets, prefab, missing, missingAssets);
                 }
-                // Posing an FBX changes local transforms. Resample them in the original joint order.
                 rawRig.editRest=RigMeasurements.EditRest(rawRig,
                     RigFiles.FromHierarchy(candidate.name, jointsInFileOrder, rigJointIndices, human).joints);
                 EnsurePreview();
@@ -207,8 +194,6 @@ namespace AvaAvaDance
                     candidate.transform.SetPositionAndRotation(propFloor,Quaternion.Euler(0,180,0));
                 }
                 BeginActor(candidate);actor.controller=descriptor;actor.rigProfile=rawRig;actor.rigJointIndices=rigJointIndices;
-                // Cameras use the displayed scene; bone sizing continues to use the authored rig.
-                // Capture this fixed normalization before logical root controls animate the model.
                 var rigRoot=rawRig.editRest[0];
                 var authoredRoot=Matrix4x4.TRS(new Vector3((float)rigRoot.x,(float)rigRoot.y,(float)rigRoot.z),
                     new Quaternion(rigRoot.qx,rigRoot.qy,rigRoot.qz,rigRoot.qw),
@@ -246,7 +231,6 @@ namespace AvaAvaDance
                 }
                 BindBones(joints, actor.vrmNodeConstraints?.Joints); BindLogicalRig(); BindMorphs();
                 if(descriptor!=null)foreach(var m in descriptor.morphs){
-                    if(markerModel!=null && actor.modelTracks.OfType<MotionTrack<float>>().Any(t=>MorphName(t)==m.name))continue;
                     var marker=m.name=="モデル消去"?candidate.transform.Find("ベース/センター/Marker"):null;
                     AddMorph(m.name,value=>{if(marker!=null)marker.localScale=Vector3.one*(1-Mathf.Clamp01(value));},m.value);
                 }
@@ -309,8 +293,6 @@ namespace AvaAvaDance
             var size = viewport.contentRect.size;
             if (!(size.x > 0 && size.y > 0))
             {
-                // Batch jobs and commands issued before WPF's first layout still
-                // need a camera target. Keep the last usable target during resize.
                 if (previewTexture != null) return;
                 size = new Vector2(640, 480);
             }

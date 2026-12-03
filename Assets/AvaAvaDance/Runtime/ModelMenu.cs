@@ -67,7 +67,7 @@ namespace AvaAvaDance
             var materials=actor.shadowCasters.SelectMany(r=>actor.originals.TryGetValue(r,out var mats)?mats:r.sharedMaterials)
                 .Where(m=>m!=null).Select(m=>m.name).Distinct().ToList();
             if(materials.Count==0){Action(body,"閉じる",true,CloseDialog);return;}
-            var field=new DropdownField("材質",materials,0);body.Add(field);
+            var field=new DropdownField("材質",materials,0) { authoredChoiceStart=0 };body.Add(field);
             void Clear() {
                 var prior=actor.modelOverrides.toons.Find(t=>t.material==field.value);
                 if(prior==null)return;actor.modelOverrides.toons.Remove(prior);
@@ -87,7 +87,7 @@ namespace AvaAvaDance
         {
             ShowDialog("英語名編集",out var body);
             var modelName=new TextField("モデル英語名") {value=actor.modelOverrides.english??actor.avatar.name};body.Add(modelName);
-            var list=new DropdownField("ボーン・表情",actor.modelTracks.Select(t=>t.Name).Distinct().ToList(),0);body.Add(list);
+            var list=new DropdownField("ボーン・表情",actor.modelTracks.Select(t=>t.Name).Distinct().ToList(),0) { authoredChoiceStart=0 };body.Add(list);
             var field=new TextField("英語名"){value=EnglishName(list.value)};body.Add(field);
             var names=new Dictionary<string,string>();
             list.RegisterValueChangedCallback(e=>field.SetValueWithoutNotify(names.TryGetValue(e.newValue,out var name)?name:EnglishName(e.newValue)));

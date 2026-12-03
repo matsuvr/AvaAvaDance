@@ -17,6 +17,10 @@ namespace AvaAvaDance
             public bool showImage, showVideo;
             public string imageName, videoName;
             public BackdropPlacement imagePlacement, videoPlacement;
+            public TraceSettings trace;
+            public CameraLook look;
+            public string followActor, followBone;
+            public Vector3 followOrigin;
             public float edgeWidth = -1;
             public bool customEdgeColor;
             public Color edgeColor = Color.black;
@@ -75,10 +79,11 @@ namespace AvaAvaDance
         {
             infoLabel = new Label { pickingMode = PickingMode.Ignore }; viewport.Add(infoLabel);
             infoLabel.style.position = Position.Absolute; infoLabel.style.left = 8; infoLabel.style.top = 30;
-            Camera.onPreRender += BeginViewRender; Camera.onPostRender += EndViewRender;
+            Camera.onPreCull += PrepareViewRender; Camera.onPreRender += BeginViewRender; Camera.onPostRender += EndViewRender;
             ApplyFrameLimit(); ApplyFiltering(); UpdateViewInfo(); InitBackdrop();
         }
 
+        void PrepareViewRender(Camera c) { if (c == previewCamera) PrepareCameraFinish(); }
         void BeginViewRender(Camera c) { if (c == previewCamera) { originalWireframe = GL.wireframe; if (viewOptions.wireframe) GL.wireframe = true; } }
         void EndViewRender(Camera c) { if (c == previewCamera) GL.wireframe = originalWireframe; }
         void ApplyFrameLimit() { QualitySettings.vSyncCount = 0; Application.targetFrameRate = savePower && !Application.isFocused && !lastToolFocus ? 5 : fpsLimit; }
@@ -92,8 +97,8 @@ namespace AvaAvaDance
         }
         void DisposeView()
         {
-            Camera.onPreRender -= BeginViewRender; Camera.onPostRender -= EndViewRender;
-            previewHistory.Dispose();movieHistory.Dispose();
+            Camera.onPreCull -= PrepareViewRender; Camera.onPreRender -= BeginViewRender; Camera.onPostRender -= EndViewRender;
+            DisposeCameraFinish(); previewHistory.Dispose();movieHistory.Dispose();
             accessoryMaterials.Clear();foreach(var prop in props)if(prop.Object!=null)Destroy(prop.Object);
             previewWindowId=0; RestoreModelDisplay(); DisposeBackdrop();
         }
@@ -216,7 +221,13 @@ namespace AvaAvaDance
                     videoPlayer = previewRig.AddComponent<VideoPlayer>(); videoPlayer.playOnAwake = false;
                     videoPlayer.renderMode = VideoRenderMode.APIOnly; videoPlayer.audioOutputMode = VideoAudioOutputMode.None;
                     videoPlayer.url = path;
-                    videoPlayer.prepareCompleted += p => { p.time = frame / 30.0; p.Play(); p.Pause(); };
+                    videoPlayer.sendFrameReadyEvents = true;
+                    videoPlayer.frameReady += FirstBackdropFrame;
+                    videoPlayer.prepareCompleted += p => {
+                        if (p != videoPlayer) return;
+                        p.time = ReferenceSeconds(frame, p.length);
+                        p.Play();
+                    };
                     videoPlayer.errorReceived += (p, message) => { if (p == videoPlayer) status.text = "背景動画読込失敗　" + name + "　" + message + "（MP4・MOV は H.264 を推奨）"; };
                     videoPlayer.Prepare();
                 }
@@ -230,19 +241,31 @@ namespace AvaAvaDance
                 imageBytes = bytes; viewOptions.imageName = name;
             }
         }
+        void FirstBackdropFrame(VideoPlayer player, long index)
+        {
+            player.frameReady -= FirstBackdropFrame;
+            if (player != videoPlayer) return;
+            player.Pause();
+            player.sendFrameReadyEvents = false;
+            SyncVideo(exporting ? evaluationTime : frame);
+            UpdateBackdrop(); RedrawOverlay();
+        }
+
         void UpdateBackdrop()
         {
-            previewCamera.backgroundColor = viewOptions.black ? Color.black : Color.white;
+            Texture video = videoPlayer != null ? videoPlayer.texture : null;
+            var backdrop = MovieOutputView.Backdrop(exporting, viewOptions.black,
+                viewOptions.showImage, backdropImage != null, viewOptions.showVideo && (viewOptions.trace?.mode ?? 0) == 0, video != null);
+            previewCamera.backgroundColor = backdrop.Black ? Color.black : Color.white;
             if (backdropCommands == null) return;
-            Texture texture = viewOptions.showVideo && videoPlayer != null && videoPlayer.texture != null ? videoPlayer.texture :
-                viewOptions.showImage ? backdropImage : null;
+            Texture texture = backdrop.Kind == MovieBackdrop.Video ? video : backdrop.Kind == MovieBackdrop.Image ? backdropImage : null;
             if (texture != null) {
                 backdropMaterial.SetFloat("_Aspect", texture.width / (float)texture.height / previewCamera.aspect);
                 backdropMaterial.SetColor("_Border", previewCamera.backgroundColor);
-                var placement = CurrentBackdropPlacement(texture == (videoPlayer != null ? videoPlayer.texture : null));
+                var placement = CurrentBackdropPlacement(backdrop.Kind == MovieBackdrop.Video);
                 backdropMaterial.SetVector("_Placement", new Vector4(placement.x, placement.y, placement.scale, 0));
             }
-            bool gradient = texture == null && !viewOptions.black && !exporting;
+            bool gradient = backdrop.Kind == MovieBackdrop.Gradient;
             if (lastBackdrop == texture && gradientBackdrop == gradient) return;
             lastBackdrop = texture;
             gradientBackdrop = gradient;
@@ -254,7 +277,7 @@ namespace AvaAvaDance
         {
             if (viewOptions.showVideo && videoPlayer != null && videoPlayer.isPrepared && videoPlayer.canSetTime)
             {
-                var desired = Math.Min(videoPlayer.length, Math.Max(0,time / 30.0));
+                var desired = ReferenceSeconds(time, videoPlayer.length);
                 if (Math.Abs(desired - videoPlayer.time) > .5 / Math.Max(1, videoPlayer.frameRate)) videoPlayer.time = desired;
             }
         }

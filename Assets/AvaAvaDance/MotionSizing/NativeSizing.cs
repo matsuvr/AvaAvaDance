@@ -91,7 +91,6 @@ namespace Ava.MotionSizing
             float ratio=same?1:b.LegLength()/a.LegLength();
             var facing=same?Quaternion.Identity:Unit(b.Facing()*Quaternion.Inverse(a.Facing()));
             var mapping=new Dictionary<int,int>();
-            // Two instances of one asset can contain unnamed or identically named bones.
             bool sameIndices = same || !string.IsNullOrEmpty(source.sourceHash) && source.sourceHash == target.sourceHash &&
                 a.Joints.Select(j => (j.parent,j.name,j.role)).SequenceEqual(b.Joints.Select(j => (j.parent,j.name,j.role)));
             for (int i = 0; i < a.Joints.Length; i++) {
@@ -120,7 +119,6 @@ namespace Ava.MotionSizing
                 else messages.Add((side=="left"?"左":"右")+"脚のFK補正は、太もも・ひざ・足首の対応トラックがないため省略しました。");
             }
             var morphs=MorphMapping(sourceTracks,targetTracks,options.MorphRules,same,messages,fileTracks != null);
-            // A saved input and the live destination can have different key times even on the same rig.
             var fileSwitch = same && fileTracks != null ? sourceTracks.FirstOrDefault(t=>t.Track.Channel==TrackChannel.ModelSwitch) : null;
             var targetSwitch = targetTracks.FirstOrDefault(t=>t.Track.Channel==TrackChannel.ModelSwitch);
             var obstacles=options.AvoidBody?BodyShapes(b):Array.Empty<BodyShape>();
@@ -167,7 +165,6 @@ namespace Ava.MotionSizing
                     if(options.MatchFeet){
                         float clearance=Support(before,foot.af,side).Y;
                         if(clearance<=options.ContactDistance){
-                            // Preserve authored clearance: floor adjustment does not flatten a toe/heel gesture.
                             float offset=Support(after,foot.bf,side).Y-targetFoot.p.Y;
                             goal.Y=options.FloorHeight+Math.Max(0,clearance)*ratio-offset;
                         }
@@ -227,8 +224,6 @@ namespace Ava.MotionSizing
         static Vector3 Support(Pose pose,int foot,string side)
         {
             int sole=pose.Rig.Find(side+"Sole");
-            // Without a mesh-derived sole marker, use the rest ground below the foot.
-            // It follows the ankle orientation, retaining toe/heel lifts.
             var rest=pose.Rig.Joints[foot];var w=pose.World(foot);
             var local=Vector3.Transform(new Vector3(0,-(float)rest.y,0),Quaternion.Inverse(Basis(rest)));
             var p=sole>=0?pose.World(sole).p:w.p+Vector3.Transform(local,w.q);

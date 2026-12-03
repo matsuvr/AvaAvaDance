@@ -23,7 +23,6 @@ namespace AvaAvaDance.Import
         public const string OfficialRepository = "https://lilxyzw.github.io/vpm-repos/vpm.json";
         public const string ConfigPath = "Assets/com.anatawa12.vpm-package-auto-installer/config.json";
 
-        // Check the installer's requirements against the selected external shader pack.
         public static string Resolve(byte[] json, VpmPackageIdentity installed, string editorVersion)
         {
             if (json == null || json.Length == 0 || json.Length > 64 * 1024)

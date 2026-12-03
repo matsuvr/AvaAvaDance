@@ -28,13 +28,10 @@ namespace AvaAvaDance
 
         async Task<Vrm10Instance> LoadVrmAsync(byte[] bytes, List<MissingMaterialShader> missing, IAwaitCaller caller, CancellationToken cancellation)
         {
-            // Coordinate conversion during import can modify the GLB buffer in place.
             using var data = await caller.Run(() => new GlbBinaryParser((byte[])bytes.Clone(), "avatar").Parse());
             cancellation.ThrowIfCancellationRequested();
             if (data.GLTF.buffers.Any(b => !Embedded(b.uri)) || data.GLTF.images.Any(i => !Embedded(i.uri)))
                 throw new InvalidDataException("画像とバッファを内蔵した VRM を選択してください。");
-            // Use the original skeleton as the editable rig. A generated control rig
-            // would overwrite the local rotations applied by the timeline each frame.
             var vrm = await Vrm10.LoadGltfDataAsync(data, canLoadVrm0X: true,
                 controlRigGenerationOption: ControlRigGenerationOption.None, awaitCaller: caller,
                 materialGenerator: new VrmMaterialGenerator(data,shaderLibrary,missing), ct: cancellation);

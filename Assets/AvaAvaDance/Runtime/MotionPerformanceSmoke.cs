@@ -9,8 +9,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // Compare the optimized code with the preceding algorithms, in the same
-        // Player and with Unity's real floating point/vector implementations.
         void CheckMotionPerformance()
         {
             int checks = 0;

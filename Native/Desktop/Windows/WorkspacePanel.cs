@@ -3,8 +3,6 @@ using System.Windows.Controls;
 
 namespace AvaAvaDance.Desktop;
 
-// Workspace rows and columns support proportional panes, wrapping toolbars and anchored overlays.
-// Native controls take part in WPF measurement, including text, templates, localization and DPI changes.
 internal sealed class WorkspacePanel : Panel
 {
     internal WorkspaceStyle? Rules;
@@ -83,9 +81,6 @@ internal sealed class WorkspacePanel : Panel
                 double crossAvailable = Math.Max(0, crossLimit - Near(s.Margin) - Far(s.Margin));
                 double min = Math.Max(0, s.Style.Metric(minCross, crossLimit, 0));
                 double max = Math.Max(min, s.Style.Metric(maxCross, crossLimit, double.PositiveInfinity));
-                // A flex item can shrink below its intrinsic content. Complete that measurement
-                // in the measure pass. Measuring a child from ArrangeOverride invalidates its
-                // parent's desired size again and can keep the WPF dispatcher in a layout loop.
                 if (!arrange && Main(s.Element.DesiredSize) > s.Main + .01)
                     s.Element.Measure(Axes(s.Main, Math.Clamp(s.Style.Metric(secondary, crossLimit, crossAvailable), min, max)));
                 s.Cross = Math.Clamp(s.Style.Metric(secondary, crossLimit, Cross(s.Element.DesiredSize)), min, max);
@@ -121,14 +116,11 @@ internal sealed class WorkspacePanel : Panel
             }
             wantedCross += lineCross;
         }
-        // WPF stores the unconstrained desired size and can arrange a child wider
-        // than its assigned slot. Flex children have already been allocated space.
         return Axes(Math.Min(mainLimit, wantedMain), Math.Min(crossLimit, wantedCross));
     }
 
     private static void DistributeSpace(List<Slot> slots, double free)
     {
-        // A slot that reaches its limit leaves the rest of its share for the next pass.
         while (Math.Abs(free) > .01)
         {
             bool expand = free > 0;

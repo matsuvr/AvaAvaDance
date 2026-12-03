@@ -13,8 +13,6 @@ namespace AvaAvaDance
 {
     internal static class DesktopCallbacks
     {
-        // The host and Mono share a process, but own separate heaps. The native
-        // functions borrow each buffer only for the duration of the call.
         internal static readonly bool Hosted = Environment.GetEnvironmentVariable("AVA_DESKTOP_PID") ==
             System.Diagnostics.Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
 
@@ -69,8 +67,6 @@ namespace AvaAvaDance
                 throw new InvalidOperationException("Desktop capture could not start.");
             try
             {
-                // Drawing a separate WPF window can require messages on the Unity STA.
-                // Release that thread between polls, including during a camera readback.
                 double deadline = Time.realtimeSinceStartupAsDouble + 15;
                 while (true)
                 {
@@ -122,8 +118,6 @@ namespace AvaAvaDance
             pollDesktop = DesktopCallbacks.Bind<PollDesktop>("AVA_DESKTOP_POLL");
             presentDesktop = DesktopCallbacks.Bind<PresentDesktop>("AVA_DESKTOP_FRAME");
             desktopDelivery = new DesktopDelivery();
-            // A hidden parent HWND can suppress automatic camera rendering. Drive
-            // this camera explicitly at the point where its result is consumed.
             previewCamera.enabled = false;
             AcquireBackground();
             desktopLoop = StartCoroutine(PumpNativeDesktop());
@@ -263,14 +257,11 @@ namespace AvaAvaDance
             if (previewTexture == null || !previewTexture.IsCreated() || exporting) return;
             int w = previewTexture.width, h = previewTexture.height;
             previewCamera.Render();
-            // Resolve MSAA and decouple pending GPU work from viewport resize/destruction.
             var resolved = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
             var previous = RenderTexture.active;
             try
             {
                 bool async = !readbackFailed && SystemInfo.supportsAsyncGPUReadback;
-                // Unity's RGBA readback and ReadPixels start at the texture's
-                // bottom row. WPF consumes top-down scanlines.
                 Graphics.Blit(previewTexture, resolved, new Vector2(1, -1), new Vector2(0, 1));
                 if (async)
                 {

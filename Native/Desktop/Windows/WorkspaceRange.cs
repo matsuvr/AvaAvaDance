@@ -21,9 +21,9 @@ internal sealed class WorkspaceRange : Panel
         MinHeight = 16;
         selection.Background = new SolidColorBrush(Color.FromRgb(87, 117, 140));
         Children.Add(track); Children.Add(selection); Children.Add(start); Children.Add(finish);
-        Bind(start, "範囲の開始");
-        Bind(finish, "範囲の終了");
-        Bind(selection, "再生範囲");
+        Bind(start);
+        Bind(finish);
+        Bind(selection);
         track.MouseLeftButtonDown += (_, e) =>
         {
             double value = At(e.GetPosition(this).X);
@@ -32,9 +32,15 @@ internal sealed class WorkspaceRange : Panel
         };
     }
 
-    private void Bind(Thumb thumb, string name)
+    internal void ApplyLanguage(WorkspaceLocale locale)
     {
-        AutomationProperties.SetName(thumb, name);
+        AutomationProperties.SetName(start, locale.Text("範囲の開始"));
+        AutomationProperties.SetName(finish, locale.Text("範囲の終了"));
+        AutomationProperties.SetName(selection, locale.Text("再生範囲"));
+    }
+
+    private void Bind(Thumb thumb)
+    {
         thumb.Cursor = Cursors.SizeWE;
         thumb.Focusable = true;
         thumb.DragDelta += (_, e) => Move(thumb, e.HorizontalChange * (max - min) / Math.Max(1, ActualWidth - Handle));

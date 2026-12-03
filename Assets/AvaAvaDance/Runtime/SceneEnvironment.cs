@@ -49,7 +49,7 @@ namespace AvaAvaDance
         Toggle modelSelfToggle;
 
         readonly List<WorkspaceNode> dialogDisabled=new List<WorkspaceNode>();
-        WorkspaceNode ShowDialog(string title, out WorkspaceNode body)
+        WorkspaceNode ShowDialog(string title, out WorkspaceNode body, bool scrollBody = true)
         {
             CloseDialog();
             StopPlayback();
@@ -58,8 +58,15 @@ namespace AvaAvaDance
             var workspace=root.Q("workspace");
             void Disable(WorkspaceNode element){if(element.enabledSelf){dialogDisabled.Add(element);element.SetEnabled(false);}}
             Disable(workspace);
-            var scroll = new ScrollView(ScrollViewMode.Vertical); scroll.AddToClassList("dialog-body"); modal.Add(scroll);
-            body = scroll.contentContainer; body.name = "dialog-body";
+            if (scrollBody)
+            {
+                var scroll = new ScrollView(ScrollViewMode.Vertical);
+                scroll.AddToClassList("dialog-body");
+                modal.Add(scroll);
+                body = scroll.contentContainer;
+                body.name = "dialog-body";
+            }
+            else body = Box(modal, "dialog-body", "dialog-body");
             body.Add(new Label(title) { name = "dialog-title" });
             modal.focusable = true; modal.Focus();
             return modal;

@@ -3,8 +3,6 @@ using System.Collections.Generic;
 
 namespace Ava.Extensions
 {
-    // Optional service implemented by the native desktop hosts. Callbacks run on
-    // the editor thread. Change Revision when a field starts editing a new target.
     public interface IDesktopFormHost
     {
         bool SupportsDesktopForms { get; }

@@ -1,4 +1,4 @@
-# Default to local-only. Allow the product sources and their build inputs below.
+# Default to local-only. Allow the product, build inputs and reproducible verification suite below.
 *
 !/.gitignore
 !/README.md
@@ -105,6 +105,8 @@
 !/Native/Desktop/Windows/App.xaml
 !/Native/Desktop/Windows/StartupSplash.xaml
 !/Native/Desktop/Windows/WorkspaceTheme.css
+!/Native/Desktop/Windows/Localization/
+!/Native/Desktop/Windows/Localization/WorkspaceStrings.json
 !/Native/Desktop/Windows/app.manifest
 !/Native/Desktop/Windows/build.ps1
 !/Native/Desktop/Windows/Installer.nsi
@@ -118,6 +120,47 @@
 !/Tools/restore_liltoon.py
 !/Tools/restore_official_shaders.py
 !/Tools/LilToonPackBuilder.cs
+
+# Reproducible local verification inputs.
+!/AGENTS.md
+!/Docs/
+!/Docs/verification.md
+!/Docs/formal-verification.md
+!/Tools/verify_formal.py
+!/Tools/verify_local.py
+!/Tools/verify_smoke.py
+!/Tools/TLA/
+!/Tools/TLA/NOTICE.md
+!/Tools/TLA/tla2tools-1.7.4.jar
+!/Formal/
+!/Formal/*.tla
+!/Formal/*.cfg
+!/Native/skinned-triangle.fbx
+!/Tests/
+!/Tests/*Harness/
+!/Tests/*Harness/*.cs
+!/Tests/*Harness/*.csproj
+!/Tests/*Harness/NuGet.Config
+!/Tests/*Harness/Core/
+!/Tests/*Harness/Core/*.csproj
+!/Tests/SongLipHarness/Fixtures/
+!/Tests/SongLipHarness/Fixtures/nodo-template.tssprj
+!/Tests/*Tests.cs
+!/Tests/DesktopSmokePointer.cs
+!/Tests/check_desktop_*.ps1
+!/Tests/check_desktop_ime.py
+!/Tests/check_desktop_rtl.py
+!/Tests/check_desktop_workflow.py
+!/Tests/desktop_ime_input.py
+!/Tests/check_main_window.py
+!/Tests/check_movie_output.py
+!/Tests/check_project.py
+!/Tests/measure_startup.py
+!/Tests/test_ava_mcp.py
+!/Tests/make_production_fixture.py
+!/Tests/make_smoke_package.py
+!/Tests/make_spring_bone_fixture.py
+!/Tests/liltoon-lts.unitypackage
 
 # Third-party license notices included with the application.
 !/ThirdPartyNotices/

@@ -5,15 +5,12 @@ using System.IO;
 
 namespace AvaAvaDance.Import
 {
-    // Read the TextureImporter subset used by the Windows runtime PNG loader.
     internal sealed class PackageTextureSettings
     {
         internal bool Linear, NormalMap, FlipGreen, Mipmaps, IgnoreAlpha;
         internal int MaxSize = 1024, Filter = 1, WrapU, WrapV, Aniso = 1;
         internal float MipBias;
 
-        // One material-application pass owns this cache. Asset metadata is immutable;
-        // a replacement asset (even with the same GUID) must get its own settings.
         internal sealed class Cache
         {
             readonly Dictionary<(UnityPackageReader.PackageAsset asset, bool linear), PackageTextureSettings> entries = new();

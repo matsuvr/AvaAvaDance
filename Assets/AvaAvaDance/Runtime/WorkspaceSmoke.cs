@@ -342,8 +342,6 @@ namespace AvaAvaDance
 
         System.Collections.IEnumerator WaitForWpfLayout(Func<bool> arranged = null)
         {
-            // Exercise the same generation handshake as a resize. Old geometry
-            // cannot satisfy the wait when the next inspector page has just opened.
             desktopDelivery.Resize();
             double deadline = Time.realtimeSinceStartupAsDouble + 35;
             while ((mainMeasuredLayout != desktopDelivery.Layout || viewport.worldBound.width <= 0 ||
@@ -519,7 +517,6 @@ namespace AvaAvaDance
         }
         void CheckAutomaticEffects(string input,string dir)
         {
-            // Put the same source model and a sibling material program in an isolated fixture folder.
             var folder=Directory.CreateDirectory(Path.Combine(dir,"source")).FullName;
             var archive=Path.Combine(folder,"test.unitypackage");File.Copy(input,archive,true);
             var package=Import.UnityPackageReader.Read(archive);
@@ -600,7 +597,9 @@ namespace AvaAvaDance
             SelectInspector(InspectorTab.Curve);
             SetKeyframeTab(1);
             showInlineCurve=showRibbonCurve=true;PresentRibbonLayout(true);SyncCurve();curveChannel.index=0;
-            yield return null;yield return null;
+            var graph = inlineCurve.Q("segment");
+            yield return WaitForWpfLayout(() => graph.contentRect.width > FrameWidth * 5 && graph.contentRect.height > 12
+                && curveGraph.contentRect.width > 12 && curveGraph.contentRect.height > 12);
             void Check(bool ok,string label){if(!ok)throw new InvalidDataException(label);}
             void Shape(int at,int axis,EaseCurve expected){
                 var pose=(BonePose)track.KeyAt(at);var actual=CurveSet.Get(pose.Curves,axis);
@@ -622,7 +621,7 @@ namespace AvaAvaDance
                 ClickSmokeButton(allCurves);
                 foreach(int at in new[]{0,5,10})for(int axis=0;axis<4;axis++)Shape(at,axis,curveSlots[6]);
                 SaveMotion(Path.Combine(directory,"palette-all.avamotion"));
-                var updated=Controls(78,20,127,64);var graph=inlineCurve.Q("segment");var h=graph.contentRect.height-12;
+                var updated=Controls(78,20,127,64);var h=graph.contentRect.height-12;
                 Check(h>0 && graph.contentRect.width>FrameWidth*5,"Inline curve bounds");
                 int before=undo.Count;
                 Drag(graph,new Rect((.5f-firstFrame)*FrameWidth,6,FrameWidth*5,h),curveSlots[6],updated);

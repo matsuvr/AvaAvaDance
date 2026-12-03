@@ -8,8 +8,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // The WPF dispatcher receives labels and opaque command indices. The actual
-        // edit stays bound to its original target on the Unity thread.
         sealed class DesktopContext
         {
             internal WorkspaceNode element;
@@ -154,7 +152,7 @@ namespace AvaAvaDance
                     AddContextCommand(ctx, Command.PlayBookmarks);
                     ctx.Item(englishMenus ? "Loop playback" : "ループ再生", () => repeat.value = !repeat.value, true, repeat.value);
                     ctx.Separator();
-                    AddContextCommand(ctx, Command.ConfigureToolbar);
+                    ctx.Item(SceneLabel("コマンドバー設定…", "Configure transport…"), () => Execute(Command.ConfigureToolbar));
                     return;
                 }
                 if (hit.name == "keyframe-header")

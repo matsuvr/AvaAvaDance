@@ -121,8 +121,6 @@ namespace AvaAvaDance.Import
                     for(int v=0;v<vc;v++){int a=v*12;vertices[v]=new Vector3(raw[a],raw[a+1],raw[a+2]);normals[v]=new Vector3(raw[a+3],raw[a+4],raw[a+5]);uv[v]=new Vector2(raw[a+6],raw[a+7]);triangles[Mathf.Clamp(matIds[v],0,mc-1)].Add(v);}
                     var mesh=new Mesh{name=nodes[n].name,indexFormat=IndexFormat.UInt32};assets.Own(mesh);mesh.vertices=vertices;mesh.normals=normals;mesh.uv=uv;mesh.subMeshCount=mc;
                     int bc=ava_bones(scene,n);
-                    // Skinned vertices are drawn in the root bone's space. Account for the
-                    // handedness change between that space and the FBX mesh at bind time.
                     bool reflectedSkin=bc>0 && nodes[n].localToWorldMatrix.determinant<0;
                     for(int m=0;m<mc;m++)
                     {

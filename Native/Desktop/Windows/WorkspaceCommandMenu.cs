@@ -13,11 +13,11 @@ internal sealed partial class WorkspaceView
     private int commandMenuId;
     private long commandDocument;
 
-    private void ApplyCommandMenu(JsonElement snapshot)
+    private void ApplyCommandMenu(JsonElement snapshot, bool languageChanged)
     {
         bool visible = snapshot.TryGetProperty("commandMenu", out var model);
         int id = visible ? model.GetProperty("id").GetInt32() : 0;
-        if (id == commandMenuId && commandDocument == document) return;
+        if (id == commandMenuId && commandDocument == document && !languageChanged) return;
         var previous = commandMenu;
         commandMenu = null;
         commandMenuId = id;
@@ -26,7 +26,8 @@ internal sealed partial class WorkspaceView
         if (!visible || !items.TryGetValue(model.GetProperty("anchor").GetInt32(), out var anchor)) return;
 
         long generation = document;
-        var menu = new ContextMenu { PlacementTarget = anchor.Layout, Placement = PlacementMode.Bottom };
+        var menu = new ContextMenu { PlacementTarget = anchor.Layout, Placement = PlacementMode.Bottom,
+            Language = Locale.Language, FlowDirection = Locale.Direction };
         AutomationProperties.SetAutomationId(menu, "WorkspaceCommandMenu");
         MenuItem? expanded = null;
         void Populate(ItemsControl parent, JsonElement rows)
@@ -34,7 +35,7 @@ internal sealed partial class WorkspaceView
             foreach (var row in rows.EnumerateArray())
             {
                 if (Flag(row, "separator")) { parent.Items.Add(new Separator()); continue; }
-                string label = String(row, "label");
+                string label = Locale.Message(String(row, "label"));
                 string header = label.Replace("_", "__");
                 string access = String(row, "access");
                 if (access.Length == 1)
@@ -47,7 +48,7 @@ internal sealed partial class WorkspaceView
                     IsChecked = Flag(row, "checked") };
                 AutomationProperties.SetName(entry, label);
                 AutomationProperties.SetAutomationId(entry, String(row, "name"));
-                var tip = String(row, "tip");
+                var tip = Locale.Message(String(row, "tip"));
                 if (tip.Length > 0) { entry.ToolTip = tip; ToolTipService.SetShowOnDisabled(entry, true); }
                 parent.Items.Add(entry);
                 if (row.TryGetProperty("items", out var children))

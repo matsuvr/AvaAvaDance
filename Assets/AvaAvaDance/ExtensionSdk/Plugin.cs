@@ -30,7 +30,6 @@ namespace Ava.Extensions
         IDisposable AddCommand(string id, string menu, string caption, Action execute, Func<bool> available = null, Func<bool> check = null);
     }
 
-    // Project access runs on the editor thread. Post schedules work from a window or worker.
     public interface IPluginContext
     {
         void Post(Action operation);

@@ -58,19 +58,19 @@ namespace AvaAvaDance
             perspective = new Toggle("パース"); options.Add(perspective);
             perspective.RegisterValueChangedCallback(e =>
             {
-                var pose = cameraTrack.Current; pose.Perspective = e.newValue; EditCameraPose(pose);
+                var pose = EditingCamera.Current; pose.Perspective = e.newValue; EditCameraPose(pose);
             });
             camera.Add(new Label("視野角"));
             fov = new SliderInt(1, 135) { showInputField = true };
             camera.Add(fov);
-            BindDraftSlider(fov, () => cameraTrack, () => cameraTrack.Target == null);
+            BindDraftSlider(fov, () => EditingCamera, () => EditingCamera.Target == null);
             fov.RegisterValueChangedCallback(e =>
             {
-                var pose = cameraTrack.Current; pose.ViewAngle = e.newValue;
+                var pose = EditingCamera.Current; pose.ViewAngle = e.newValue;
                 navigationView = null;
-                EditDraftSlider(fov, cameraTrack, pose, cameraTrack.Target == null);
+                EditDraftSlider(fov, EditingCamera, pose, EditingCamera.Target == null);
             });
-            Action(camera, "登録", true, () => RegisterKey(cameraTrack));
+            Action(camera, "登録", true, () => RegisterKey(EditingCamera));
 
             light = Panel(bottom, "light", "照明操作");
             BuildLightSelector(light);
@@ -113,10 +113,10 @@ namespace AvaAvaDance
             Action(options, "カメラ", true, () =>
             {
                 if (modelMode) ShowAnimatedCamera();
-                else PreviewCameraPose(cameraTrack.Current);
+                else PreviewCameraPose(EditingCamera.Current);
             });
             gridToggle = new Toggle("座標軸") { value = true }; options.Add(gridToggle);
-            gridToggle.RegisterValueChangedCallback(e => floor.SetActive(e.newValue));
+            gridToggle.RegisterValueChangedCallback(e => floor.SetActive(MovieOutputView.GridVisible(exporting, e.newValue)));
         }
 
         void BuildSceneTracks()
@@ -143,12 +143,12 @@ namespace AvaAvaDance
                     Mathf.Abs(direction.normalized.y) > .999f ? Vector3.forward : Vector3.up);
         }
 
-        CameraPose ActiveView => modelMode && !playing && !exporting && !useCameraView && !viewOptions.follow ? modelView : cameraTrack.Current;
+        CameraPose ActiveView => modelMode && !playing && !exporting && !useCameraView && !viewOptions.follow ? modelView : EditingCamera.Current;
 
         void ApplyView()
         {
             if (previewCamera == null || cameraTrack == null) return;
-            var pose = !playing && !exporting ? ViewportView : cameraTrack.Current;
+            var pose = !playing && !exporting ? ViewportView : OutputCamera.Current;
             Vector3 center = (pose.Center - CameraPose.Initial.Center) * SceneUnit;
             center += ViewTargetFollowOffset();
             var basis = Quaternion.LookRotation(-front, Vector3.up);
@@ -163,15 +163,16 @@ namespace AvaAvaDance
         void EditCameraPose(CameraPose pose)
         {
             navigationView = null;
-            SetDraftValues(new Dictionary<MotionTrack, object> { [cameraTrack] = pose }, cameraTrack.Target == null);
+            SetDraftValues(new Dictionary<MotionTrack, object> { [EditingCamera] = pose }, EditingCamera.Target == null);
         }
 
         void PreviewCameraPose(CameraPose pose)
         {
             StopPlayback();
             navigationView = null;
-            cameraTrack.Preview(pose);
-            SelectTrack(cameraTrack);
+            var target = EditingCamera;
+            target.Preview(pose);
+            SelectTrack(target);
         }
 
         void PreviewView(CameraPose pose)
@@ -190,7 +191,6 @@ namespace AvaAvaDance
             pose.Angles = new Vector3(pitch, yaw, 0); PreviewView(pose);
         }
 
-        // Used by the standalone front/back render check.
         void SetViewYaw(float yaw) => SetViewAngles(0, yaw);
 
         float BonePositionUnit => WorkspacePreferences.GetInt("Workspace.BoneUnit", ribbonProfile ? 1 : 0) == 1 ? 1f : SceneUnit;
@@ -210,7 +210,7 @@ namespace AvaAvaDance
             }
             else
             {
-                var pose = cameraTrack.Current;
+                var pose = EditingCamera.Current;
                 if (axis < 3) pose.Center[axis] = value;
                 else if (axis < 6) pose.Angles[axis-3] = value;
                 else pose.Distance = value;
@@ -221,12 +221,12 @@ namespace AvaAvaDance
         void SyncControls()
         {
             if (cameraTrack == null) return;
-            var cam = cameraTrack.Current;
+            var cam = EditingCamera.Current;
             SyncLightSelector();
             var lamp = EditingLight.Current;
             SyncChannelBox();
-            perspective.SetEnabled(cameraTrack.Target == null);
-            fov.SetEnabled(cameraTrack.Target == null);
+            perspective.SetEnabled(EditingCamera.Target == null);
+            fov.SetEnabled(EditingCamera.Target == null);
             perspective.SetValueWithoutNotify(cam.Perspective);
             fov.SetValueWithoutNotify(Mathf.RoundToInt(cam.ViewAngle));
             for (int i = 0; i < 6; i++)

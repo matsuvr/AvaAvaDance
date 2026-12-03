@@ -18,7 +18,6 @@ namespace AvaAvaDance.Import
         internal static bool External(string guid) => !string.IsNullOrEmpty(guid) &&
             !(guid.StartsWith("0000000000000000", StringComparison.Ordinal) && guid.EndsWith("000000000000000", StringComparison.Ordinal));
 
-        // The official packs' manifests identify their ShaderLab names even before installation.
         internal static Dictionary<string,(string pack,string name)> ReadNames(string manifest)
         {
             var result = new Dictionary<string,(string,string)>(StringComparer.OrdinalIgnoreCase);

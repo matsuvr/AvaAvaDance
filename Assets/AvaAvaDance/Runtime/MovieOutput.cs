@@ -34,6 +34,11 @@ namespace AvaAvaDance
         bool exporting,cancelExport;
         string movieError;
 
+        sealed class MoviePreviewImage : WorkspaceNode
+        {
+            internal string Png;
+        }
+
         void ShowOutputSize() => ShowOutputSize(CopyOutputSettings(movie));
 
         void ShowOutputSize(MovieSettings working)
@@ -66,17 +71,38 @@ namespace AvaAvaDance
         {
             bool avi=path.EndsWith(".avi",StringComparison.OrdinalIgnoreCase);
             ShowDialog((avi?"AVI":"MP4")+"出力設定",out var body);
-            AddOutputPresetFields(body,working,()=>ShowMovieSettings(path,working));
+            const string previewLabel = "出力プレビュー（現在のフレーム）";
+            var preview = new MoviePreviewImage { name = "movie-preview-image", tooltip = previewLabel, pickingMode = PickingMode.Ignore };
+            preview.style.height = 180;
+            var previewError = new Label();
+            previewError.style.whiteSpace = WhiteSpace.Normal;
+            void RefreshPreview()
+            {
+                preview.Png = null;
+                previewError.text = "";
+                if (working.Valid)
+                {
+                    try { preview.Png = RenderMoviePreview(working); }
+                    catch (Exception ex) { previewError.text = "出力プレビュー失敗　" + ex.Message; }
+                }
+                preview.style.display = preview.Png == null ? DisplayStyle.None : DisplayStyle.Flex;
+                previewError.style.display = previewError.text.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+            AddOutputPresetFields(body,working,()=>ShowMovieSettings(path,working), changed: RefreshPreview);
             var range=Box(body,"movie-range","row");range.Add(new Label("録画フレーム"));
             var from=new TextField{name="movie-first",tooltip="録画開始フレーム",value=working.first};
             var to=new TextField{name="movie-last",tooltip="録画終了フレーム",value=working.last};
             range.Add(from);range.Add(new Label("～"));range.Add(to);
             from.RegisterValueChangedCallback(e=>working.first=e.newValue);
             to.RegisterValueChangedCallback(e=>working.last=e.newValue);
-            var audio=new Toggle("WAVEも出力する"){value=working.audio && soundtrack.clip!=null};
-            audio.SetEnabled(soundtrack.clip!=null);body.Add(audio);
+            var audio=new Toggle("WAVEも出力する"){value=working.audio && HasMovieAudio};
+            audio.SetEnabled(HasMovieAudio);body.Add(audio);
             audio.RegisterValueChangedCallback(e=>working.audio=e.newValue);
             body.Add(new Label(avi?"ビデオ形式　非圧縮RGB":"ビデオ圧縮コーデック　H.264"));
+            body.Add(new Label(previewLabel));
+            body.Add(preview);
+            body.Add(previewError);
+            RefreshPreview();
             var error=new Label{name="output-error"};error.style.whiteSpace=WhiteSpace.Normal;body.Add(error);
             var row=Box(body,"movie-actions","row");
             Action(row,"OK",true,()=>{
@@ -120,19 +146,67 @@ namespace AvaAvaDance
             if(hr<0) throw new IOException("MP4エンコーダー　0x"+hr.ToString("X8")+"　"+Marshal.GetExceptionForHR(hr)?.Message);
         }
 
+        void ApplyMovieOutputView(RenderTexture target, MovieSettings settings)
+        {
+            previewCamera.targetTexture = target;
+            previewCamera.aspect = MovieOutputView.Aspect(settings.width, settings.height);
+            floor.SetActive(MovieOutputView.GridVisible(exporting, floor.activeSelf));
+            UpdateBackdrop();
+        }
+
+        string RenderMoviePreview(MovieSettings settings)
+        {
+            if (exporting) throw new InvalidOperationException("出力中です。");
+            var (width, height) = MovieOutputView.ThumbnailSize(settings.width, settings.height);
+            var oldTarget = previewCamera.targetTexture;
+            float oldAspect = previewCamera.aspect;
+            bool oldGrid = floor.activeSelf;
+            var oldActive = RenderTexture.active;
+            var oldClock = (previousClock, previousSample, renderSeconds, renderDelta, syncedSeconds, syncedDelta, outputDelta);
+            RenderTexture target = null;
+            Texture2D image = null;
+            exporting = true;
+            outputDelta = 1f / settings.fps;
+            try
+            {
+                target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+                if (!target.Create()) throw new IOException("録画用RenderTextureを作成できません。");
+                image = new Texture2D(width, height, TextureFormat.RGB24, false);
+                ApplyMovieOutputView(target, settings);
+                ApplyView();
+                previewCamera.Render();
+                RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                return Convert.ToBase64String(image.EncodeToPNG());
+            }
+            finally
+            {
+                previewCamera.targetTexture = oldTarget;
+                previewCamera.aspect = oldAspect;
+                RenderTexture.active = oldActive;
+                if (target != null) { target.Release(); Destroy(target); }
+                if (image != null) Destroy(image);
+                floor.SetActive(oldGrid);
+                exporting = false;
+                movieHistory.Dispose();
+                UpdateScreenMaterials();
+                (previousClock, previousSample, renderSeconds, renderDelta, syncedSeconds, syncedDelta, outputDelta) = oldClock;
+                UpdateBackdrop();
+                ApplyView();
+            }
+        }
+
         sealed class MovieAudio
         {
             readonly AudioClip clip;
             readonly float volume;
             float[] buffer;
-            readonly short[] output;
             readonly int start, audioStart;
-            public MovieAudio(AudioClip clip,int first,int fps,float volume,int audioStartFrame)
+            public MovieAudio(AudioClip clip,int first,float volume,int audioStartFrame)
             {
                 this.clip=clip;this.volume=volume;start=first;audioStart=audioStartFrame;
-                output=new short[(48000/fps+2)*2];
             }
-            public void Write(IntPtr handle,AviWriter avi,int index,int fps)
+            public void Accumulate(float[] mix,int index,int fps)
             {
                 long low=(long)index*48000/fps, high=(long)(index+1)*48000/fps;
                 int count=(int)(high-low);
@@ -140,7 +214,6 @@ namespace AvaAvaDance
                 int offset=(int)Math.Min(clip.samples,Math.Max(0,Math.Floor(origin)));
                 int needed=Math.Min(clip.samples,(int)Math.Ceiling(count*clip.frequency/48000.0)+2);
                 if(buffer==null || buffer.Length!=needed*clip.channels) buffer=new float[needed*clip.channels];
-                Array.Clear(output,0,count*2);
                 if(origin+count*clip.frequency/48000.0>0 && offset<clip.samples) {
                     if(!clip.GetData(buffer,offset)) throw new IOException("WAVサンプルの取得に失敗しました。");
                     for(int i=0;i<count;i++) {
@@ -152,11 +225,40 @@ namespace AvaAvaDance
                         for(int ch=0;ch<2;ch++) {
                             int c=clip.channels==1?0:ch;
                             float v=Mathf.Lerp(buffer[a*clip.channels+c],buffer[b*clip.channels+c],(float)(pos-a));
-                            output[i*2+ch]=(short)Mathf.RoundToInt(Mathf.Clamp(v*volume,-1,1)*32767);
+                            mix[i*2+ch] += v*volume;
                         }
                     }
                 }
-                if(avi!=null)avi.Audio(output,count); else CheckEncoder(ava_movie_audio(handle,output,count));
+
+            }
+        }
+
+        sealed class MovieMix
+        {
+            readonly MovieAudio[] inputs;
+            readonly float[] mix;
+            readonly short[] output;
+
+            public MovieMix(DanceApp app, int first, int fps)
+            {
+                var sources = app.mixTracks.Select(t => new MovieAudio(t.source.clip, first, t.clip.gain, t.clip.start)).ToList();
+                if (app.soundtrack.clip != null) sources.Add(new MovieAudio(app.soundtrack.clip, first, app.soundtrack.volume, app.audioStartFrame));
+                inputs = sources.ToArray();
+                mix = new float[(48000/fps+2)*2]; output = new short[mix.Length];
+            }
+            public short[] Samples(int index, int fps, out int count)
+            {
+                count = (int)(((long)index+1)*48000/fps - (long)index*48000/fps);
+                Array.Clear(mix, 0, count*2);
+                foreach (var input in inputs) input.Accumulate(mix, index, fps);
+                for (int i=0; i<count*2; i++) output[i] = (short)Mathf.RoundToInt(Mathf.Clamp(mix[i],-1,1)*32767);
+                return output;
+            }
+
+            public void Write(IntPtr handle, AviWriter avi, int index, int fps)
+            {
+                Samples(index, fps, out int count);
+                if (avi != null) avi.Audio(output, count); else CheckEncoder(ava_movie_audio(handle, output, count));
             }
         }
 
@@ -181,15 +283,14 @@ namespace AvaAvaDance
             bool edgeTest=Environment.GetCommandLineArgs().Contains("-avaMovieEdgeSmoke");
             RenderTexture rt=null; Texture2D image=null; IntPtr writer=IntPtr.Zero; AviWriter avi=null;
             try {
-                byte[] pixels=null; MovieAudio source=null;
+                byte[] pixels=null; MovieMix source=null;
                 try {
                     rt=new RenderTexture(config.width,config.height,24,RenderTextureFormat.ARGB32);
                     if(!rt.Create())throw new IOException("録画用RenderTextureを作成できません。");
                     pixels=new byte[checked(config.width*config.height*4)];
                     image=new Texture2D(config.width,config.height,TextureFormat.RGBA32,false);
-                    previewCamera.targetTexture=rt; previewCamera.aspect=(float)config.width/config.height;
-                    floor.SetActive(false); UpdateBackdrop(); InvalidateDynamics();
-                    if(config.audio && soundtrack.clip!=null)source=new MovieAudio(soundtrack.clip,first,config.fps,soundtrack.volume,audioStartFrame);
+                    ApplyMovieOutputView(rt, config); InvalidateDynamics();
+                    if(config.audio && HasMovieAudio)source=new MovieMix(this, first, config.fps);
                     int bitrate=Mathf.Clamp((int)((long)config.width*config.height*config.fps/5),1500000,48000000);
                     if(isAvi)avi=new AviWriter(temp,config.width,config.height,config.fps,count,source!=null);
                     else CheckEncoder(ava_movie_open(temp,config.width,config.height,config.fps,bitrate,source!=null?1:0,out writer));
@@ -198,8 +299,6 @@ namespace AvaAvaDance
                 for(int i=0;i<count && movieError==null && !cancelExport;i++) {
                     try { EvaluateAnimation(first+i*30f/config.fps,true); }
                     catch(Exception ex) { movieError=ex.Message; break; }
-                    // Unity updates skinning and blend shapes once per player frame. Let
-                    // every sampled pose reach the renderer, including the first pose.
                     yield return null;
                     yield return new WaitForEndOfFrame();
                     if(cancelExport)break;

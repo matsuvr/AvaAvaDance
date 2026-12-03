@@ -7,8 +7,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // A parent outside the animated hierarchy composes placement after all
-        // local animation, IK and physics, without rewriting any motion key.
         void RestoreModelPlacement(Actor owner, Vector3 position, Vector3 angles, float? scale = null)
         {
             float uniformScale = scale ?? owner.placementScale;

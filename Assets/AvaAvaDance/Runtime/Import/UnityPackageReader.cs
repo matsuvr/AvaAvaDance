@@ -23,7 +23,6 @@ namespace AvaAvaDance.Import
             public string Guid { get; private set; }
             public string Path { get; private set; }
             internal string ContainerPath {get;set;}
-            // Metadata-only folder entries have no asset payload.
             public byte[] Data { get; private set; }
             public string Meta { get; private set; }
             public bool HasAsset { get { return Data != null; } }
@@ -62,11 +61,8 @@ namespace AvaAvaDance.Import
                     ReadExactly(gzip, header, 0, header.Length, ref expanded);
                     if (IsZero(header))
                     {
-                        // POSIX end marker consists of two complete zero records.
                         ReadExactly(gzip, header, 0, header.Length, ref expanded);
                         if (!IsZero(header)) throw Bad("Missing second tar end record.");
-                        // Consume through gzip EOF, both to validate its trailer and to reject
-                        // appended archives/nonzero content. Zero record padding is allowed.
                         int count;
                         long trailing = 0;
                         while ((count = gzip.Read(header, 0, header.Length)) != 0)
@@ -83,7 +79,6 @@ namespace AvaAvaDance.Import
                     string name = Text(header, 0, 100);
                     string prefix = Text(header, 345, 155);
                     if (prefix.Length != 0) throw Bad("Tar path prefixes are unsupported.");
-                    // No links, devices, sparse files, PAX headers or GNU long names.
                     byte type = header[156];
                     if (type != 0 && type != (byte)'0' && type != (byte)'5')
                         throw Bad("Unsupported tar member type.");
@@ -91,7 +86,6 @@ namespace AvaAvaDance.Import
                     long size = Octal(header, 124, 12);
                     if (size > MaxFileBytes) throw Bad("Tar member exceeds 256 MiB.");
                     if (size > MaxExpandedBytes - expanded) throw Bad("Package exceeds expanded size limit.");
-                    // VPM auto-installers created with tar use ./ and ./<guid>/.
                     bool directory = type == (byte)'5';
                     if (directory && size != 0) throw Bad("Directory member has a payload.");
                     if (directory && (name == "./" || name == ".")) continue;
@@ -104,8 +98,6 @@ namespace AvaAvaDance.Import
                     byte[] payload = null;
                     if (member == "preview.png")
                     {
-                        // Consume the complete member and count it against the expansion
-                        // limit even though the application never uses its pixels.
                         var buffer = size <= header.Length ? header : (previewBuffer ??= new byte[64 * 1024]);
                         for (int left = (int)size; left > 0;)
                         {
@@ -171,7 +163,6 @@ namespace AvaAvaDance.Import
 
         private static string ValidateAssetPath(string path)
         {
-            // Unity writes raw UTF-8 pathname bytes, not a NUL-terminated string.
             if (path.Length == 0 || path.Length > 1024 || path.IndexOf('\\') >= 0 || path.IndexOf(':') >= 0)
                 throw Bad("Invalid asset pathname.");
             if (path != "Assets" && !path.StartsWith("Assets/", StringComparison.Ordinal))

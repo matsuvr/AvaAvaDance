@@ -32,13 +32,9 @@ namespace AvaAvaDance
             }
             return Coordinate(a.y, b.y, (low + high) * .5f);
         }
-        // Keep Point's operation order and 16-step inverse, but evaluate only the
-        // coordinate used by the search. This also avoids constructing Vector2s.
         static float Coordinate(float first, float second, float u)
         {
             float v = 1 - u;
-            // Vector2's operator arguments, components and sums each round to
-            // float. Keep those boundaries even on Mono's wider intermediates.
             float firstWeight = (float)(3*v*v*u);
             float secondWeight = (float)(3*v*u*u);
             float firstTerm = (float)(firstWeight*first);
@@ -184,7 +180,7 @@ namespace AvaAvaDance
 
         void SyncCurve()
         {
-            var choices = selectedTrack == cameraTrack ? CameraChannels : selectedTrack is MotionTrack<float> ? MorphChannels : BoneChannels;
+            var choices = selectedTrack is MotionTrack<CameraPose> ? CameraChannels : selectedTrack is MotionTrack<float> ? MorphChannels : BoneChannels;
             if (curveChannel.choices.Count != choices.Count)
             {
                 int index = Mathf.Clamp(curveChannel.index, 0, choices.Count - 1);

@@ -5,14 +5,13 @@ using UnityEngine;
 
 namespace AvaAvaDance.Bindings
 {
-    // Command bindings are ordinary managed objects. WPF supplies client-space
-    // measurements after arranging the controls, including scroll offsets.
     internal class WorkspaceNode
     {
         readonly List<WorkspaceNode> children = new();
         readonly HashSet<string> classes = new();
         readonly Dictionary<(Type, TrickleDown), List<Action<EventBase>>> handlers = new();
         public string name, tooltip;
+        public bool authoredText;
         public object userData;
         public bool focusable;
         public PickingMode pickingMode;
@@ -21,7 +20,6 @@ namespace AvaAvaDance.Bindings
         public WorkspacePanel focusController => panel;
         public bool enabledSelf { get; private set; } = true;
         public bool enabledInHierarchy => enabledSelf && (parent?.enabledInHierarchy ?? true);
-        // Preserve the type name exposed by the original automation protocol for containers.
         public string AutomationType => GetType() == typeof(WorkspaceNode) ? "VisualElement" : GetType().Name;
         public bool Hidden => ClassListContains("hidden") || style.display == DisplayStyle.None ||
             style.visibility == Visibility.Hidden;
@@ -130,7 +128,7 @@ namespace AvaAvaDance.Bindings
         {
             if (HasPointerCapture(id)) panel.SetCapture(null);
         }
-        public void MarkDirtyRepaint() { /* Vector drawings are sampled on each host update. */ }
+        public void MarkDirtyRepaint() {  }
 
         public bool HasCallback<T>() where T : EventBase => handlers.ContainsKey((typeof(T), TrickleDown.TrickleDown)) || handlers.ContainsKey((typeof(T), TrickleDown.NoTrickleDown));
         public void RegisterCallback<T>(Action<T> callback, TrickleDown phase = TrickleDown.NoTrickleDown) where T : EventBase

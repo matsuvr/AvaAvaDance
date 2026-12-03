@@ -11,8 +11,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // Synchronous smoke scenarios assert immediately after each operation.
-        // The VRM workflow below exercises the player-loop implementation.
         void ImportModel(UnityPackageReader.PackageAsset model, List<UnityPackageReader.PackageAsset> assets, UnityPackageReader.PackageAsset prefab)
             => ImportModelAsync(model, assets, prefab, new UniGLTF.ImmediateCaller()).GetAwaiter().GetResult();
 
@@ -190,6 +188,15 @@ namespace AvaAvaDance
                     .Single(a=>a.Prefab!=null && Path.GetFileName(a.Prefab.Path)==args[prefabArg+1]).Prefab
                     : PackageAvatar.LegacyPrefab(package,model);
                 ImportModel(model,package,prefab);
+                int properties = Array.IndexOf(args, "-avaMotionPropertySmoke");
+                if (properties >= 0)
+                {
+                    bool completed = RunMotionProperties(args[properties + 1], directory, () => ImportModel(model, package, prefab));
+                    SaveSmokeVerdict(directory, args[properties], args[input + 1],
+                        completed ? "PASS motion properties" : "FAIL motion properties (see commands.log)");
+                    Application.Quit(completed ? 0 : 1);
+                    yield break;
+                }
                 if(latePack){shaderLibrary.Load(args[packArg+1]);ReapplyPackageShaders();}
                 int fileIo = Array.IndexOf(args, "-avaFileIoSmoke");
                 if (fileIo >= 0)
@@ -420,7 +427,6 @@ namespace AvaAvaDance
             try {
                 foreach(var b in actor.bones)b.Track.Seek(0);
                 InvalidateDynamics();
-                // A quick turn and lateral movement followed by four seconds at rest.
                 for(int tick=0;tick<=300;tick++) {
                     float wave=tick<=60 ? Mathf.Sin(tick*Mathf.PI/30) : 0;
                     root.SetPositionAndRotation(start+Vector3.right*(wave*.15f),Quaternion.AngleAxis(wave*45,Vector3.up)*startRotation);

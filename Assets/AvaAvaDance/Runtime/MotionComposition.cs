@@ -66,7 +66,6 @@ namespace AvaAvaDance
             fadeIn>=0 && (infinite || fadeIn<=Duration) && fadeOut>=0 && (infinite || fadeOut<=Duration) && warp.Valid;
     }
 
-    // A sorted view of base or layer keys, without copying their frame numbers.
     internal readonly struct KeyFrames : IReadOnlyList<int>
     {
         readonly IList<int> frames;

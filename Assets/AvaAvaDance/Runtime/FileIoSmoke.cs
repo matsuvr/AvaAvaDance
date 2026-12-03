@@ -65,7 +65,6 @@ namespace AvaAvaDance
                     try
                     {
                         OfficialShaderStore.VerificationCacheRoot = cache;
-                        // Both pinned sources are already present, so preparation completes offline.
                         var prepared = OfficialShaderStore.PrepareVerifiedPack(release, payload, null, default).GetAwaiter().GetResult();
                         if (!pack.SequenceEqual(prepared.bytes) || prepared.digest != hash || File.Exists(receiptFile))
                             throw new InvalidOperationException("Prepared shader identity or consent order changed");
@@ -81,8 +80,6 @@ namespace AvaAvaDance
             Debug.Log("AVA_SHADER_RESTORE PASS " + count);
         }
 
-        // A real Windows destination that refuses replacement exercises the failure
-        // between serialization and publication for both file writers.
         static void CheckLockedDestination(string path, Action save)
         {
             var original = File.ReadAllBytes(path);
@@ -176,8 +173,6 @@ namespace AvaAvaDance
             LoadMotion(motion);
             Check(cameraTrack.KeyAt(13) != null, "Overwritten motion lost its key");
 
-            // Reopen without the session pack. This exercises the bytes embedded in
-            // the project and forces a fresh shader binding on the restored model.
             ClearAllActors();
             shaderLibrary.Dispose();
             shaderLibrary = new ShaderLibrary();
@@ -189,7 +184,6 @@ namespace AvaAvaDance
             using (var stream = File.Open(badProject, FileMode.Open, FileAccess.ReadWrite))
             {
                 var reader = new ProjectResourceReader(stream, MaxProjectJson);
-                // Leave the first pack readable so Open must undo a partial pack restore.
                 int length = reader.Seek("shader/1", ShaderLibrary.MaxBytes);
                 stream.Write(new byte[length], 0, length);
             }

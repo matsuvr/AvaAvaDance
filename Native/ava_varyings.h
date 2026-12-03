@@ -30,8 +30,6 @@ static std::vector<Varying> varyingSignature(ID3DBlob* bytecode,bool inputs) {
     return fields;
 }
 
-// D3D11 interpolators connect by register and component. Independently compiled legacy entry
-// points can request the same semantic at different registers. Repack only those stage pairs.
 static bool linkVaryings(Program& program,char* error,int capacity) {
     auto vs=varyingSignature(program.vertex.code.Get(),false);
     auto ps=varyingSignature(program.pixel.code.Get(),true);

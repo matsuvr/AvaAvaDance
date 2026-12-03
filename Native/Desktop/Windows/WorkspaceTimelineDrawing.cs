@@ -199,8 +199,6 @@ internal sealed partial class WorkspaceView
                 for (int i=0;i<keys.GetArrayLength();i+=3)
                 {
                     int flags=keys[i+2].GetInt32();
-                    // Sampling a dense run bounds work by the display resolution,
-                    // even when all six hundred thousand project frames are selected.
                     double separation = (flags&1)==0 ? 3 : 1/dpi;
                     int stride = Math.Max(1,(int)Math.Ceiling(separation/spacing));
                     for (int at=keys[i].GetInt32(),last=keys[i+1].GetInt32();at<=last;)

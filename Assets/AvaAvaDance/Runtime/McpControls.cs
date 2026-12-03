@@ -17,7 +17,6 @@ namespace AvaAvaDance
 
         IEnumerable<(string window, WorkspaceNode root)> McpRoots()
         {
-            // Modal and popup layers receive input before the workspace.
             var overlay = (WorkspaceNode)MenuRoot.Q<BindingMenu>() ?? importDialog ?? modal ?? menuLayer;
             yield return ("main", overlay ?? MenuRoot);
             if (overlay != null) yield break;
@@ -151,15 +150,11 @@ namespace AvaAvaDance
                 return;
             }
             var point = element.LocalToWorld(new Vector2((float)args["x"], (float)args["y"]));
-            // WPF has already hit-tested its clipped and potentially scrolled visual
-            // tree. MCP coordinate input still needs to resolve a descendant.
             var target = element.panel.GetCapturingElement(PointerId.mousePointerId) as WorkspaceNode ??
                 (activeRoot != null ? element : element.panel.Pick(point));
             var root = activeRoot ?? McpRoots().First(w => w.root == element || w.root.Contains(element)).root;
             if (target == null || !(target == root || root.Contains(target)) || !target.enabledInHierarchy)
             {
-                // A native pointer event may arrive after its popup closed or the
-                // layout shifted. Keep explicit automation requests diagnostic.
                 if (activeRoot != null) return;
                 throw new InvalidOperationException("Point is outside the active UI.");
             }

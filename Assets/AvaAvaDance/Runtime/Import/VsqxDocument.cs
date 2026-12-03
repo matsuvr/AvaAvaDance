@@ -7,8 +7,6 @@ using System.Xml;
 
 namespace AvaAvaDance.Import
 {
-    // VOCALOID 3/4 use different element names in Yamaha's VSQX namespaces.
-    // Timing/field references: Docs/vsqx.md. No external schema is fetched.
     public static class VsqxDocument
     {
         public const int MaxBytes = 16 * 1024 * 1024;
@@ -106,7 +104,6 @@ namespace AvaAvaDance.Import
             }
             double origin = Seconds(prefixTicks);
 
-            // Match VSQ import: use one vocal track, without mixing backing vocals.
             foreach (var track in Children(root, "vsTrack"))
             {
                 var notes = new List<Note>();

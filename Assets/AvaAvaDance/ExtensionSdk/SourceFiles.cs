@@ -2,7 +2,6 @@ using System;
 
 namespace Ava.Extensions
 {
-    // Paths identify files in the source package or next to the imported asset.
     public sealed class SourceFiles
     {
         public string Owner, Name, Asset, Folder;

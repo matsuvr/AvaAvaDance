@@ -25,9 +25,6 @@ namespace AvaAvaDance
             shaderAddButton = new Button(OpenShaderMenu) { name="shader-add", text="シェーダー追加", tooltip=ShaderButtonHint };
             root.Q("workspace-tools").Insert(0, shaderAddButton);
             SetupDependencyNotice(root.Q("status-line"));
-            // Defer AssetBundle shader instantiation until after the first workspace frame
-            // (or transparently on first ShaderLibrary access). Verification and pass parsing
-            // already ran on a background thread during the splash screen.
             var targetLibrary = shaderLibrary;
             targetLibrary.SetDeferredRestore(
                 () => RestoreRemainingOfficialShaders(targetLibrary),
@@ -56,7 +53,6 @@ namespace AvaAvaDance
 
         private System.Collections.IEnumerator RestoreOfficialShadersAfterStartup(ShaderLibrary target)
         {
-            // Yield past the initial layout/render frames so startup readiness is unaffected.
             yield return null;
             yield return null;
             while (!OfficialShaderStore.PreloadCompleted) yield return null;
@@ -104,8 +100,6 @@ namespace AvaAvaDance
             return message ?? "このパッケージには、読込中のモデルが必要とするマテリアル・PNG、または ShaderLab シェーダーがありません。";
         }
 
-        // Keep only referenced payloads with the actor, so its normal project save/open
-        // path also restores supplements. A supplied material can introduce new textures.
         private int ApplyDependencyAssets(List<UnityPackageReader.PackageAsset> package)
         {
             var incoming = package.Where(a=>a.HasAsset).ToDictionary(a=>a.Guid,StringComparer.OrdinalIgnoreCase);
@@ -233,7 +227,6 @@ namespace AvaAvaDance
                     else if (name != null && !bindings.Remaps.TryGetValue(name,out materialGuid))
                     {
                         materialsByName.TryGetValue(name,out data);
-                        // FBX can append a numeric duplicate suffix to an importer remap name.
                         if (data == null && System.Text.RegularExpressions.Regex.IsMatch(name,@"\.[0-9]{3}$") &&
                             bindings.Remaps.TryGetValue(name.Substring(0,name.Length-4),out materialGuid))
                             name=name.Substring(0,name.Length-4);
@@ -261,8 +254,6 @@ namespace AvaAvaDance
 
                     if (shader != null)
                     {
-                        // Switching the fallback shader in place retains its gray _Color and other
-                        // overrides when the source .mat relies on a shader default.
                         if (material.shader != shader)
                         {
                             materials[i] = material = new Material(shader) { name = material.name };
@@ -451,7 +442,6 @@ namespace AvaAvaDance
                         for (int i=0; i<pixels.Length; i++)
                         {
                             var c = pixels[i];
-                            // Windows shaders unpack X from R*A, Y from G; source alpha is not a normal component.
                             pixels[i] = settings.NormalMap ? new Color32(255,settings.FlipGreen?(byte)(255-c.g):c.g,255,c.r)
                                                           : new Color32(c.r,c.g,c.b,255);
                         }

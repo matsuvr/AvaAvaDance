@@ -5,7 +5,6 @@ using System.Runtime.InteropServices;
 
 namespace Ava.Extensions
 {
-    // Fixed-width motion names use Windows-31J on every system locale.
     public static class MmdText
     {
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int MultiByteToWideChar(uint cp, uint flags, byte[] src, int size, [Out] StringBuilder dst, int chars);
@@ -30,7 +29,6 @@ namespace Ava.Extensions
         {
             var b = Encode(s); var result = new byte[size];
             int n = Math.Min(size,b.Length);
-            // Do not split a CP932 lead/trail byte pair at the fixed field boundary.
             for (int i=0;i<n;i++) if (b[i] >= 0x81 && b[i] <= 0x9f || b[i] >= 0xe0 && b[i] <= 0xfc)
                 if (++i == n) n--;
             Array.Copy(b,result,n); return result;

@@ -5,8 +5,6 @@
 #include <stdexcept>
 #include <vector>
 
-// Each imported model has its own timeline. Triggers keep the emitter transform
-// at creation, while the frame, auto and test instances follow the controller.
 struct EffectPlayback {
     Effekseer::ManagerRef manager;
     Effekseer::EffectRef effect;
@@ -75,8 +73,6 @@ struct EffectPlayback {
         auto append = [&](Handle h, float age) {
             if (h < 0 || !manager->Exists(h)) return;
             if (age > lifetime) { manager->StopEffect(h); return; }
-            // A typed position or speed can traverse more than the whole editor
-            // timeline in one draw. Never use an unbounded float as a loop count.
             if (!std::isfinite(age) || age > 600000) throw std::out_of_range("Effekseer simulation frame");
             steps.emplace_back(h,std::max(0.f,age));
         };
@@ -91,8 +87,6 @@ struct EffectPlayback {
             for (auto h : triggers) manager->StopRoot(h);
         }
         auto gpu = manager->GetGpuParticleSystem();
-        // Step all live emitters together. A held bone gets a zero delta even while
-        // another handle in the same effect is emitting or running its test loop.
         bool more;
         do {
             bool moved = false;

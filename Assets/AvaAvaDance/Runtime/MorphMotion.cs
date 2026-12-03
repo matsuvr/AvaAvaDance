@@ -81,6 +81,7 @@ namespace AvaAvaDance
             foreach (var group in morphGroups)
             {
                 group.List.choices = group.Tracks.Select(MorphName).ToList();
+                group.List.authoredChoiceStart = 0;
                 group.List.SetValueWithoutNotify(group.List.choices.FirstOrDefault() ?? "なし");
             }
             SyncMorphControls();

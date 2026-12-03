@@ -97,7 +97,7 @@ namespace AvaAvaDance
                     nodes.Add(node);
                 }
                 windows.Add(new JObject {
-                    ["id"] = item.Id, ["name"] = item.Name, ["title"] = f.Title,
+                    ["id"] = item.Id, ["name"] = item.Name, ["title"] = f.Title, ["language"] = workspaceLanguage,
                     ["width"] = f.Width, ["height"] = f.Height, ["top"] = false, ["nodes"] = nodes,
                     ["acceptsFiles"] = f.DropFile != null, ["revision"] = f.Revision,
                     ["placementDirectory"] = item.Owner.SettingsDirectory

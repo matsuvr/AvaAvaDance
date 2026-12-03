@@ -104,6 +104,7 @@ namespace AvaAvaDance
             propVisible=new Toggle("表示");accessory.Add(propVisible);
             propVisible.RegisterValueChangedCallback(e=>EditProp(p=>{p.Hidden=!e.newValue;return p;}));
             propParent=Choice(accessory,new[]{"地面"});
+            propParent.authoredChoiceStart=1;
             propParent.RegisterValueChangedCallback(e=>EditProp(p=>{
                 var choice=propParent.index<=0?default:propParents[propParent.index-1];
                 var t=activeProp.Object.transform;var parent=choice.bone?.Joint;
@@ -139,6 +140,7 @@ namespace AvaAvaDance
         {
             if(propList==null)return;
             var list=props.Select(p=>p.Data.name).ToList();if(list.Count==0)list.Add("アクセサリ未読込");
+            propList.authoredChoiceStart=props.Count==0?1:0;
             propList.choices=list;propList.SetValueWithoutNotify(activeProp?.Data.name??list[0]);propList.SetEnabled(props.Count>1);
             bool ready=activeProp!=null;
             propRemove.SetEnabled(ready);propRegister.SetEnabled(ready);propVisible.SetEnabled(ready);
@@ -234,7 +236,6 @@ namespace AvaAvaDance
         {
             sourceRevision++;
             if(string.IsNullOrEmpty(data.id))data.id=Guid.NewGuid().ToString("N");
-            // Older projects derive the effect filename from the original display name.
             data.sourceName ??= data.EffectFile;
             var mesh=DirectXMesh.Load(data.mesh,out var surfaces,out var maps);
             var colors=surfaces.Select(s=>s.diffuse).ToArray();
@@ -294,7 +295,7 @@ namespace AvaAvaDance
         void ShowAccessoryEdit()
         {
             ShowDialog("アクセサリ編集",out var body);
-            var list=new DropdownField(props.Select(p=>p.Data.name).ToList(),Math.Max(0,props.IndexOf(activeProp)));body.Add(list);
+            var list=new DropdownField(props.Select(p=>p.Data.name).ToList(),Math.Max(0,props.IndexOf(activeProp))) { authoredChoiceStart=0 };body.Add(list);
             void Move(int step) {
                 int i=list.index,j=Mathf.Clamp(i+step,0,props.Count-1);if(i==j)return;
                 var prop=props[i];props.RemoveAt(i);props.Insert(j,prop);list.choices=props.Select(p=>p.Data.name).ToList();list.SetValueWithoutNotify(prop.Data.name);

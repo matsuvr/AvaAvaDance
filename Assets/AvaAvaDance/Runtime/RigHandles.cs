@@ -27,7 +27,7 @@ namespace AvaAvaDance
         bool ProjectPoint(Vector3 world,out Vector2 screen)
         {
             var p=previewCamera.WorldToViewportPoint(world);
-            screen=new Vector2(p.x*overlay.contentRect.width,(1-p.y)*overlay.contentRect.height);
+            screen=ProjectInScene(p);
             return p.z>previewCamera.nearClipPlane;
         }
         Vector3 HandleAxis(BoneBinding b,int axis)

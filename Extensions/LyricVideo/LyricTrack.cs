@@ -26,7 +26,6 @@ namespace Ava.LyricVideo
         [DataMember] public string Name;
         [DataMember] public List<LyricKey> Keys = new List<LyricKey>();
 
-        // First key strictly after the sample, including fractional movie frames.
         int Next(float frame)
         {
             int low = 0, high = Keys.Count;

@@ -59,13 +59,11 @@ Var Upgrading
 !macroend
 
 !macro LockSetup busy
-  ; Keep the lock open until process exit. The file belongs to this Windows user.
   System::Call 'kernel32::CreateFileW(w "$LOCALAPPDATA\matsuvr.AvaAvaDance.Setup.lock", i 0x40010000, i 0, p 0, i 4, i 0x04000100, p 0) p.r0'
   IntCmp $0 -1 ${busy}
 !macroend
 
 !macro CheckDirectory directory failed
-  ; Accept a missing path or a plain directory. Avoid following junctions.
   System::Call 'kernel32::GetFileAttributesW(w "${directory}") i.r0'
   ${If} $0 != -1
     IntOp $0 $0 & 0x410
@@ -153,7 +151,6 @@ Section "Install"
   IfErrors registrationFailed
 
   ${If} $Upgrading == 1
-    ; The previous uninstaller has the file list for that build.
     ExecWait '$\"$Retired\Uninstall.exe$\" /S /RETIRED _?=$Retired' $0
     ${IfNot} ${Errors}
     ${AndIf} $0 == 0

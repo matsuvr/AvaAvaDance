@@ -8,7 +8,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // Uses the redistributable production fixture and the PhysBone solver.
         void CheckPhysicsBaking(string directory)
         {
             void Require(bool value, string message)
@@ -108,8 +107,6 @@ namespace AvaAvaDance
                 changed.Revision = revision;
                 Require(Content() == unchanged && undo.Count == 0 && !physicsBaking, "revision change discards pending bake");
 
-                // The first sample also yields when it is the last one. An edit
-                // or cancel at that point must still prevent the pending commit.
                 Run(BakePhysics(actor, bones, 0, 0), _ => changed.Revision++);
                 changed.Revision = revision;
                 Require(Content() == unchanged && undo.Count == 0, "last-sample revision change discards completed bake");

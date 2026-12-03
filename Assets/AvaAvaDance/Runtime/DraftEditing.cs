@@ -49,7 +49,7 @@ namespace AvaAvaDance
         void BeginDraftGesture()
         {
             IEnumerable<MotionTrack> tracks;
-            if (!modelMode) tracks = new[]{selectedTrack is MotionTrack<AccessoryPose> ? selectedTrack : cameraTrack};
+            if (!modelMode) tracks = new[]{selectedTrack is MotionTrack<AccessoryPose> ? selectedTrack : EditingCamera};
             else tracks = boneSelection.Select(b=>(MotionTrack)b.Track).Append(actor.selectedBone?.Track);
             BeginDraftGesture(tracks, true);
         }

@@ -7,7 +7,6 @@ using UnityEngine;
 
 namespace AvaAvaDance
 {
-    // Measurements are attached to the rest skeleton and follow that joint during motion sampling.
     internal sealed class RigMeasurements
     {
         sealed class Point
