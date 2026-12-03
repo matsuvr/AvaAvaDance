@@ -49,7 +49,6 @@ namespace AvaAvaDance.Import
                 ReferencedModels(asset).Contains(model.Guid, StringComparer.OrdinalIgnoreCase));
         }
 
-        // Older projects stored only the model GUID. Recover the unique corresponding prefab.
         internal static Asset LegacyPrefab(IEnumerable<Asset> assets,Asset model)
         {
             var choices=Choices(assets,new[]{model});

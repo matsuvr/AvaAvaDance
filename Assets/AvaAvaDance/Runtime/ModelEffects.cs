@@ -47,19 +47,6 @@ namespace AvaAvaDance
             descriptor.alias = source.Path;
             descriptor.modelEffectProvider = modelEffectFormats.First(pair => pair.Value == format).Key;
             var assets = new List<Asset> { source };
-            string companion = format.CompanionModel(path);
-            if (companion != null)
-            {
-                descriptor.markerAsset = "__controller/model.pmd";
-                var marker = ReadVrmFile(companion, "制御モデル");
-                assets.Add(new Asset(marker.Guid, descriptor.markerAsset, marker.Data, null));
-                var directory = Path.GetDirectoryName(Path.GetFullPath(companion));
-                foreach (var texture in EffectMarkerModel.Read(marker.Data).Textures)
-                {
-                    var bytes = ReadLocalAsset(Path.Combine(directory, texture), new[]{directory + Path.DirectorySeparatorChar});
-                    assets.Add(new Asset(Guid.NewGuid().ToString("N"), "__controller/" + texture, bytes, null));
-                }
-            }
             var model = new Asset(Guid.NewGuid().ToString("N"), Path.ChangeExtension(source.Path, ".avaeffect"),
                 Encoding.UTF8.GetBytes(JsonUtility.ToJson(descriptor)), null) { ContainerPath = source.ContainerPath };
             assets.Insert(0, model);

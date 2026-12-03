@@ -290,13 +290,6 @@ namespace AvaAvaDance
                     (nested?pluginItems:menus).Add(heading);
                 }
             }
-            if(packages.Count>0)
-            {
-                var settings=(Command)dynamicId++;
-                Bind(settings,ManageExtensions);
-                pluginItems.Add(new MmdMenu.Entry(settings,"拡張の管理","Manage extensions"));
-
-            }
             var pluginIndex = menus.FindIndex(menu => menu.Id == Command.WindowsMenu);
             menus.Insert(pluginIndex, new MmdMenu.Entry((Command)dynamicId++, pluginMenu, "Plugins(&E)", pluginItems.ToArray()));
             combinedMenus=menus.ToArray();
@@ -304,7 +297,8 @@ namespace AvaAvaDance
 
         void ManageExtensions()
         {
-            ShowDialog("拡張の管理",out var body);
+            ShowDialog("プラグイン マネージャ",out var body);
+            if (packages.Count == 0) body.Add(new Label("インストール済みのプラグインはありません。"));
             foreach(var package in packages)
             {
                 var toggle=new Toggle((package.manifest.displayName??package.manifest.id)+"   "+package.manifest.version){value=package.active};body.Add(toggle);

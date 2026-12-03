@@ -7,8 +7,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // Called by the Windows/Unity menu smoke test. The standalone harness
-        // exercises frame arithmetic; this checks the real transport and UI state.
         void CheckPlaybackModes()
         {
             CheckMotionPerformance();

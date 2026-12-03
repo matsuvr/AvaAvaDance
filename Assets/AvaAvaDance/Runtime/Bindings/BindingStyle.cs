@@ -28,7 +28,6 @@ namespace AvaAvaDance.Bindings
         public static implicit operator StyleLength(Length value) => new(value);
         public override string ToString() => css ?? "auto";
     }
-    // Inline overrides only; WPF owns the workspace's style sheet and layout.
     internal sealed class BindingStyle
     {
         readonly Dictionary<string,string> declarations = new();

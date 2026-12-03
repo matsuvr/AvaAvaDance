@@ -29,9 +29,7 @@ namespace AvaAvaDance
             first=source.first, last=source.last, audio=source.audio
         };
 
-        // The form owns its working settings. Cancelling it never changes the
-        // project, and opening the preset editor preserves all in-progress fields.
-        void AddOutputPresetFields(WorkspaceNode body, MovieSettings working, Action reopen, bool image=false)
+        void AddOutputPresetFields(WorkspaceNode body, MovieSettings working, Action reopen, bool image=false, Action changed=null)
         {
             var presets=ReadOutputPresets();
             var choices=new List<string>{"カスタム"};
@@ -47,14 +45,15 @@ namespace AvaAvaDance
                 int index=Array.FindIndex(presets,p=>p.width==working.width && p.height==working.height && (image || p.fps==working.fps));
                 picker.SetValueWithoutNotify(choices[index+1]);
             }
-            width.RegisterValueChangedCallback(e=>{working.width=e.newValue;SyncPicker();});
-            height.RegisterValueChangedCallback(e=>{working.height=e.newValue;SyncPicker();});
-            fps.RegisterValueChangedCallback(e=>{working.fps=e.newValue;SyncPicker();});
+            width.RegisterValueChangedCallback(e=>{working.width=e.newValue;SyncPicker();changed?.Invoke();});
+            height.RegisterValueChangedCallback(e=>{working.height=e.newValue;SyncPicker();changed?.Invoke();});
+            fps.RegisterValueChangedCallback(e=>{working.fps=e.newValue;SyncPicker();changed?.Invoke();});
             picker.RegisterValueChangedCallback(_=>{
                 if(picker.index<=0)return;
                 var preset=presets[picker.index-1];
                 working.width=preset.width;working.height=preset.height;working.fps=preset.fps;
                 width.SetValueWithoutNotify(working.width);height.SetValueWithoutNotify(working.height);fps.SetValueWithoutNotify(working.fps);
+                changed?.Invoke();
             });
             SyncPicker();
         }
@@ -62,7 +61,29 @@ namespace AvaAvaDance
         void EditOutputPresets(MovieSettings current, Action returnToOutput)
         {
             ShowDialog("出力プリセット",out var body);
-            modal.userData=(Action)(()=>{CloseDialog();returnToOutput();});
+            void Return() { CloseDialog(); returnToOutput(); }
+            modal.userData = (Action)Return;
+            var read = BuildOutputPresetPreferences(body, current);
+            var buttons=Box(body,"preset-actions","row");
+            Action(buttons,"OK",true,()=>{
+                var items = read();
+                if (items == null) return;
+                SaveOutputPresets(items);
+                Return();
+            });
+            Action(buttons,"キャンセル",true,Return);
+        }
+
+        void SaveOutputPresets(OutputPreset[] items)
+        {
+            var serialized = JsonUtility.ToJson(new SavedOutputPresets { items = items });
+            var previous = JsonUtility.ToJson(new SavedOutputPresets { items = ReadOutputPresets() });
+            if (serialized != previous) WorkspacePreferences.SetString(OutputPresetPreference, serialized);
+        }
+
+        Func<OutputPreset[]> BuildOutputPresetPreferences(WorkspaceNode body, MovieSettings current)
+        {
+            var error=new Label{name="output-error"};error.style.whiteSpace=WhiteSpace.Normal;body.Add(error);
             var rows=Box(body,"output-presets","output-presets");
             var entries=new List<(TextField name,IntegerField width,IntegerField height,IntegerField fps)>();
             void Add(OutputPreset value) {
@@ -84,16 +105,14 @@ namespace AvaAvaDance
             var tools=Box(body,"preset-tools","row");
             Action(tools,"追加",true,()=>Add(new OutputPreset{name="新規",width=current.width,height=current.height,fps=current.fps}));
             Action(tools,"初期値",true,()=>{entries.Clear();rows.Clear();foreach(var preset in OutputPreset.Defaults())Add(preset);});
-            var error=new Label{name="output-error"};error.style.whiteSpace=WhiteSpace.Normal;body.Add(error);
-            var buttons=Box(body,"preset-actions","row");
-            Action(buttons,"OK",true,()=>{
+            return () => {
                 var items=entries.Select(e=>new OutputPreset{name=e.name.value.Trim(),width=e.width.value,height=e.height.value,fps=e.fps.value}).ToArray();
                 int bad=Array.FindIndex(items,p=>!p.Valid);
-                if(bad>=0){error.text=(bad+1)+"行目：名前、幅・高さ（1以上）、fps（1～120）を確認してください。";return;}
-                WorkspacePreferences.SetString(OutputPresetPreference,JsonUtility.ToJson(new SavedOutputPresets{items=items}));
-                CloseDialog();returnToOutput();
-            });
-            Action(buttons,"キャンセル",true,()=>{CloseDialog();returnToOutput();});
+                if (bad < 0) return items;
+                error.text=(bad+1)+"行目：名前、幅・高さ（1以上）、fps（1～120）を確認してください。";
+                body.GetFirstAncestorOfType<ScrollView>().scrollOffset = Vector2.zero;
+                return null;
+            };
         }
     }
 }

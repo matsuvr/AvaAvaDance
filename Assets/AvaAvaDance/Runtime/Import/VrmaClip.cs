@@ -8,8 +8,6 @@ using UnityEngine;
 
 namespace AvaAvaDance.Import
 {
-    // Read the semantic channels directly: a VRMA can contain just a face or gaze
-    // and need not have the complete skeleton required by Unity's humanoid Animator.
     internal sealed class VrmaClip
     {
         internal sealed class Node
@@ -60,7 +58,6 @@ namespace AvaAvaDance.Import
             {
                 if (q.sqrMagnitude < 1e-10f || !float.IsFinite(q.sqrMagnitude))
                     throw new InvalidDataException("VRMA の回転が不正です。");
-                // VRM 1.0 and VRMA both mirror glTF's X axis in Unity.
                 return new Quaternion(q.x, -q.y, -q.z, q.w).normalized;
             }
 
@@ -108,8 +105,6 @@ namespace AvaAvaDance.Import
         internal readonly Node Gaze;
         internal readonly int LastFrame;
 
-        // NativeArray bounds checks are disabled in release players. Validate the
-        // view, stride and sparse indices before UniGLTF reads an external accessor.
         static void CheckAccessor(GltfData data, glTFAccessor a)
         {
             int width = a.TypeCount * sizeof(float);
@@ -163,7 +158,6 @@ namespace AvaAvaDance.Import
                         throw new InvalidDataException("VRMA のノード階層が不正です。");
                     nodes[child].Parent = nodes[i];
                 }
-            // Resolve parents first, including intermediate nodes outside the human bone map.
             var visited = new HashSet<Node>();
             foreach (var node in nodes)
             {

@@ -67,7 +67,6 @@ internal sealed class StudioWindow : Window
             bridge.Send(new { type = "close" });
             if (!receivedWorkspace)
             {
-                // Also allows dismissal of a version-mismatched or failed engine startup.
                 nint parent = bridge.UnityParent;
                 nint child = parent != 0 ? FindWindowEx(parent, 0, "UnityWndClass", null) : 0;
                 if (child != 0) PostMessage(child, 0x10, 0, 0);
@@ -112,7 +111,6 @@ internal sealed class StudioWindow : Window
     {
         return Dispatcher.InvokeAsync(() =>
         {
-            // A new semantic snapshot can arrive between dispatcher ticks and this request.
             Present();
             if (finished || !receivedWorkspace || status.IsVisible || document != shownDocument || layout != shownLayout)
                 throw new InvalidOperationException("Workspace is unavailable.");
@@ -171,8 +169,13 @@ internal sealed class StudioWindow : Window
                         AvaAvaDance.Desktop.WindowState.ResizeClient(hwnd, previous.Width, previous.Height);
                     }
                     view.Apply(snapshot);
-                    if (snapshot.TryGetProperty("title", out var caption) && caption.GetString() is string title && Title != title)
-                        Title = title;
+                    Language = view.Locale.Language;
+                    if (snapshot.TryGetProperty("title", out var caption) && caption.GetString() is string title)
+                    {
+                        if (snapshot.TryGetProperty("untitled", out var untitled) && untitled.ValueKind == JsonValueKind.True)
+                            title = view.Locale.Message(title);
+                        if (Title != title) Title = title;
+                    }
                     UpdateWindows(snapshot);
                     shownDocument = doc;
                     shownLayout = layout;
@@ -229,7 +232,8 @@ internal sealed class StudioWindow : Window
     private void ShowError(string message)
     {
         DismissSplash();
-        status.Text = message;
+        status.Text = view.Locale.Message(message);
+        status.FlowDirection = view.Locale.Direction;
         status.Visibility = Visibility.Visible;
     }
 

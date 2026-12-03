@@ -42,8 +42,6 @@ namespace AvaAvaDance
             }else if(pose is ShadowPose shadow){
                 key.Channel=TrackChannel.Shadow;key.ShadowMode=shadow.Mode;key.Range=shadow.Range;
             }else throw new ArgumentException("トラックの種類を取得できません。");
-            // Unity can restore an absent channel array as empty. Expose the same
-            // representation of default interpolation before and after a reload.
             if (curves?.channels?.Length > 0)
                 key.Curves = curves.channels.Select(e => new BezierCurve {
                     Custom = e.custom, First = new N.Vector2(e.a.x, e.a.y), Second = new N.Vector2(e.b.x, e.b.y)
@@ -64,7 +62,6 @@ namespace AvaAvaDance
             }
             var k=edit.Value;
             int count=k.Channel==TrackChannel.Bone?4:k.Channel==TrackChannel.Camera?6:k.Channel==TrackChannel.Morph?1:0;
-            // Bone and camera snapshots use up to six stored axis slots.
             if(edit.Curves!=CurveAction.Replace || (k.Curves?.Length??0)>(count==4?6:count))throw new InvalidDataException("補間データが不正です。");
             var result=new CurveSet{channels=k.Curves?.Select(c=>new EaseCurve{
                 custom=c.Custom,a=new Vector2(c.First.X,c.First.Y),b=new Vector2(c.Second.X,c.Second.Y)}).ToArray()};

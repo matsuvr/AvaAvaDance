@@ -16,6 +16,7 @@ namespace AvaAvaDance
             layerBar=Box(parent,"layer-target","row");
             layerBar.Add(new Label("編集対象"));
             layerChoice=Choice(layerBar,new[]{"ベース"});
+            layerChoice.authoredChoiceStart=1;
             layerChoice.RegisterValueChangedCallback(_=>{
                 var track=selectedTrack;
                 if(track==null)return;
@@ -24,6 +25,7 @@ namespace AvaAvaDance
                 ChangeLayerContext();
             });
             clipChoice=Choice(layerBar,new[]{"作品"});
+            clipChoice.authoredChoiceStart=0;
             clipChoice.RegisterValueChangedCallback(_=>{
                 var layer=selectedTrack?.Target;
                 if(layer!=null && clipChoice.index>=0 && clipChoice.index<layer.clips.Count) {

@@ -108,7 +108,6 @@ namespace AvaAvaDance
             }
             while(pending.Count>0){
                 int index=pending.FindIndex(stage=>!pending.Any(other=>other!=stage && stage.reads.Overlaps(other.writes)));
-                // Feedback cycles retain declaration order for the previous-frame inputs.
                 if(index<0)index=0;
                 var next=pending[index];pending.RemoveAt(index);DrawOffscreen(next,camera);
             }

@@ -13,7 +13,8 @@ namespace AvaAvaDance
         WorkspaceNode menuLayer;
         WorkspaceNode subList;
         MmdMenu.Entry menuGroup, submenu, highlight, focusedHeading;
-        bool englishMenus;
+        string workspaceLanguage = "en";
+        bool englishMenus => workspaceLanguage == "en";
 
         sealed class Binding
         {
@@ -85,7 +86,9 @@ namespace AvaAvaDance
         void BuildMmdMenus(WorkspaceNode bar)
         {
             BindFileCommands(); BindEditCommands(); BindViewCommands(); BindOtherCommands(); BindPropCommands(); BindModelCommands(); BindWorkspaceCommands();
-            englishMenus = WorkspacePreferences.GetInt("EnglishMenus") == 1;
+            workspaceLanguage = NativeDesktopActive
+                ? WorkspaceLanguages.Resolve(Environment.GetEnvironmentVariable(WorkspaceLanguages.HostVariable), WorkspaceLanguages.Startup)
+                : WorkspaceLanguages.Startup;
             PresentMenus(bar);
         }
 
@@ -133,17 +136,11 @@ namespace AvaAvaDance
             Bind(Command.OperationPanel, ToggleDock, () => NativeDesktopActive);
             Bind(Command.ConfigureToolbar, ConfigureTransport);
             Bind(Command.ShortcutPreferences, EditShortcuts);
+            Bind(Command.Preferences, () => ShowPreferences());
+            Bind(Command.PerformanceSettings, ShowPerformanceSettings);
+            Bind(Command.PlugInManager, ManageExtensions);
             Bind(Command.ResetWorkspace, ResetRibbonLayout);
-            Bind(Command.BoneUnit, () => {
-                ShowDialog("ボーンの位置単位", out var body);
-                var unit = Choice(body, new[] { "0.1 m", "1 m" });
-                unit.index = BonePositionUnit == 1 ? 1 : 0;
-                Action(body, "適用", true, () => {
-                    WorkspacePreferences.SetInt("Workspace.BoneUnit", unit.index);
-                    SyncControls(); CloseDialog();
-                });
-                Action(body, "キャンセル", true, CloseDialog);
-            });
+            Bind(Command.BoneUnit, () => ShowPreferences("units"));
         }
 
         static IEnumerable<MmdMenu.Entry> MenuDescendants(MmdMenu.Entry menu) =>
@@ -172,16 +169,6 @@ namespace AvaAvaDance
             if(group!=null){menuButtons[group.Id].Focus();menuButtons[group.Id].AddToClassList("open-menu");}
         }
 
-        void SwitchLanguage()
-        {
-            englishMenus = !englishMenus;
-            foreach (var group in combinedMenus) UpdateMenuHeading(group);
-            if (inspectorTabs != null)
-                for (int i = 0; i < inspectorTabs.Length; i++) inspectorTabs[i].text = InspectorTabName(i);
-            if (viewportNote != null) viewportNote.text = ViewportImportHint();
-            WorkspacePreferences.SetInt("EnglishMenus", englishMenus ? 1 : 0); RefreshTimelineLabels();
-        }
-
         WorkspaceNode MenuRoot => mainPanel.visualTree;
         void CloseMenu()
         {
@@ -204,8 +191,6 @@ namespace AvaAvaDance
             menuLayer.Focus();
         }
 
-        // Automation and shortcuts address the same commands as the native menu.
-        // WPF owns the popup, placement, highlighting and scrolling.
         WorkspaceNode BindMenuCommands(MmdMenu.Entry group)
         {
             var list = new WorkspaceNode();

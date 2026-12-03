@@ -14,6 +14,7 @@ namespace AvaAvaDance
             return output>=0 && output+1<args.Length?Path.Combine(Path.GetFullPath(args[output+1]),"settings"):null;
         }
         internal static string ExtensionRoot=>checkDirectory??Application.persistentDataPath;
+        internal static string MotionBricksDirectory => Path.Combine(checkDirectory ?? Application.persistentDataPath, "MotionBricks");
         internal static string WindowDirectory=>Path.Combine(checkDirectory??Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AvaAvaDance"),"Windows");
 

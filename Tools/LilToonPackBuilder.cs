@@ -8,7 +8,6 @@ using UnityEngine.Rendering;
 
 namespace AvaAvaDance.Editor
 {
-    // Installed by restore_liltoon.py into the separate pack-authoring project.
     public static class LilToonPackBuilder
     {
         static readonly string[] EditorOnlyShaders = { "ltspass_baker.shader", "ltspass_bakeramp.shader", "ltspass_dummy.shader", "ltspass_proponly.shader" };

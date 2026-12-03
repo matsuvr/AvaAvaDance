@@ -11,7 +11,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // The PMD companion supplies the visible dummy, its control names and PMD morph panels.
         sealed class EffectMarkerModel
         {
             internal ControlBone[] Bones;

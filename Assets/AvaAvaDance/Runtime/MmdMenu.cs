@@ -5,13 +5,14 @@ namespace AvaAvaDance
 {
     internal enum Command
     {
-        ScaleKeyframes = 1000, ClearBookmarks, AudioPlacement, BackdropPlacement, ModelPlacement, ViewTargetFollow, BakePhysics,
+        ScaleKeyframes = 1000, ClearBookmarks, AudioPlacement, BackdropPlacement, ModelPlacement, ViewTargetFollow, BakePhysics, ShotCamera, CameraLook, TraceVideo, WaveLip, AudioMixer, VideoPose, SaveVpdPose,
         ImportModel = 1100, ImportProp, SaveRig, AddLight, AddLayer, CutKeys, CopyKeys, PasteKeys, PasteMirroredKeys,
         DeleteKeys, InsertTimelineColumn, DeleteTimelineColumn, UndoKeys, RedoKeys, ToggleBookmark, PreviousBookmark,
         NextBookmark, SelectUnregistered, SelectColumn, SelectTimelineRange, MirrorPose, HandPose, ExternalParent, RegisterKeys,
         CurvePreferences, PlayStop, PlayBeginning, PlayBookmarks, ToggleMarkers, ToggleHandles, ToggleExtendedHandles,
         ChannelInspector, ExpressionInspector, SceneInspector, CurveInspector, TimelineWindow, AudioWindow, OperationPanel,
         ConfigureToolbar, ShortcutPreferences, ResetWorkspace, BoneUnit, Outliner, SelectMenu, ModifyMenu, CreateMenu, WindowsMenu,
+        SettingsPreferences, Preferences, PlugInManager, WorkspacesMenu, PerformanceSettings,
         Separator = 0, File, Edit, View, Background, Facial, Physics, Help, Enhance,
         Quit,
         About,
@@ -73,8 +74,7 @@ namespace AvaAvaDance
         InsertMorph,
         DeleteMorphColumn,
         ModelNames,
-        Language,
-        ToonTexture,
+        ToonTexture = ModelNames + 2,
         EditPhysics,
         ShowBodies,
         PhysicsAlways,
@@ -143,8 +143,10 @@ namespace AvaAvaDance
                 new Entry(Command.SaveMotion, "モーション保存（.avamotion）(&L)", "Save motion (.avamotion)(&L)"),
                 new Entry(Command.SaveVrma, "VRMA 書き出し", "Export VRMA"),
                 new Entry(Command.LoadPose, "ポーズデータ読込(&P)", "Import pose(&P)"),
+                new Entry(Command.SaveVpdPose, "VPDポーズを書き出す…", "Export VPD pose…"),
                 new Entry(Command.SavePose, "ポーズデータ保存(&Q)", "Export pose(&Q)"),
                 Separator,
+                new Entry(Command.AudioMixer, "音声ミキサー…", "Audio mixer…"),
                 new Entry(Command.AudioPlacement, "音声の開始フレーム…", "Audio start frame…"),
                 new Entry(Command.LoadWave, "WAVファイル読込(&W)", "Import WAV audio(&W)"),
                 new Entry(Command.ScrubWave, "フレーム移動時に音声を再生(&F)", "Audition audio while scrubbing(&F)"),
@@ -193,6 +195,8 @@ namespace AvaAvaDance
                 Separator,
                 new Entry(Command.Grid, "座標軸を表示(&G)", "Show coordinate axes(&G)"),
                 new Entry(Command.Information, "フレーム情報を表示(&D)", "Show frame information(&D)"),
+                new Entry(Command.ShotCamera, "撮影カメラとカット…", "Cameras and cuts…"),
+                new Entry(Command.CameraLook, "ピント・発光・色調…", "Focus, glow and color…"),
                 new Entry(Command.ViewTargetFollow, "モデル・ボーンに視点追従…", "Follow model or bone…"),
                 new Entry(Command.FollowCamera, "モデル編でカメラと照明を反映(&C)", "Use scene camera and lighting in model view(&C)"),
                 Separator,
@@ -216,6 +220,8 @@ namespace AvaAvaDance
                 new Entry(Command.SavePower, "非アクティブ時に省電力", "Reduce frame rate in background")),
             new Entry(Command.Background, "背景(&B)", "Background(&B)",
                 new Entry(Command.Black, "背景を黒にする(&D)", "Use black background(&D)"),
+                new Entry(Command.TraceVideo, "動画トレース表示…", "Video tracing view…"),
+                new Entry(Command.VideoPose, "人物動画からモーションを生成…", "Estimate motion from video…"),
                 new Entry(Command.BackdropPlacement, "背景の移動・拡大縮小…", "Background placement…"),
                 new Entry(Command.LoadImage, "背景画像を開く(&R)", "Import background image(&R)"),
                 new Entry(Command.ShowImage, "背景画像を表示(&P)", "Show background image(&P)"),
@@ -234,6 +240,7 @@ namespace AvaAvaDance
                 new Entry(Command.RegisterMorphs, "全表情にキーを登録 (H)", "Key all expressions (H)"),
                 new Entry(Command.ResetMorphs, "表情の値をリセット", "Reset expression weights"),
                 Separator,
+                new Entry(Command.WaveLip, "WAVの音量から口の開閉を生成…", "Generate mouth opening from WAV…"),
                 new Entry(Command.LipSync, "VSQ / VSQX / TSSPRJから口の動きを生成", "Generate lip sync from VSQ / VSQX / TSSPRJ"),
                 new Entry(Command.ShiftLips, "リップのキーを移動", "Shift lip keys"),
                 new Entry(Command.Blink, "まばたきのキーを生成", "Generate blink keys"),
@@ -262,8 +269,6 @@ namespace AvaAvaDance
                 Separator,
                 new Entry(Command.AboutPhysics, "物理エンジン情報(&A)", "Physics engine details(&A)")),
             new Entry(Command.Help, "ヘルプ(&H)", "Help(&H)",
-                new Entry(Command.Language, "English Mode(&E)", "日本語(&J)"),
-                Separator,
                 new Entry(Command.Enhance, "モデル拡張(&M)", "Model settings(&M)",
                     new Entry(Command.ModelNames, "英語名編集(&E)", "Edit English names(&E)"),
                     new Entry(Command.ToonTexture, "トゥーンテクスチャ(&T)", "Toon textures(&T)"),
@@ -283,8 +288,9 @@ namespace AvaAvaDance
             var modify = new[] { Command.AdjustBones, Command.ModelPlacement, Command.VrmConstraints, Command.MotionSizing, Command.CenterBias,
                 Command.AdjustMorphs, Command.AdjustCamera };
             var windows = new[] { Command.SeparateWindow, Command.Topmost, Command.Fullscreen };
+            var performance = new[] { Command.Limit30, Command.Limit60, Command.Unlimited, Command.SavePower };
             return new[] {
-                new Entry(Command.File, Bar[0].Japanese, Bar[0].English, Bar[0].Children.Concat(new[] {
+                new Entry(Command.File, Bar[0].Japanese, Bar[0].English, Bar[0].Children.Where(e => e.Id != Command.PreviousFolder).Concat(new[] {
                     New(Command.SaveRig, "リグ保存…", "Export rig…") }).ToArray()),
                 new Entry(Command.Edit, Bar[1].Japanese, Bar[1].English, new[] {
                     New(Command.UndoKeys, "元に戻す", "Undo"), New(Command.RedoKeys, "やり直し", "Redo"),
@@ -314,17 +320,25 @@ namespace AvaAvaDance
                     New(Command.ExternalParent, "外部親…", "External parent…"),
                     new Entry(Command.Enhance, "モデル設定", "Model settings", Entries(6, Command.Enhance)[0].Children),
                 }).ToArray()),
-                new Entry(Command.View, Bar[2].Japanese, "Display(&V)", Bar[2].Children.Where(e => !windows.Contains(e.Id))
+                new Entry(Command.View, Bar[2].Japanese, "Display(&V)", Bar[2].Children.Where(e => !windows.Contains(e.Id) && !performance.Contains(e.Id))
                     .Concat(new[] { Bar[3], New(Command.ToggleMarkers, "ボーンマーカー", "Bone markers"),
                         New(Command.ToggleHandles, "IK ポーズハンドル", "IK pose handles"),
                         New(Command.ToggleExtendedHandles, "拡張ハンドル", "Extended handles") }).ToArray()),
                 new Entry(Command.Facial, "アニメーション(&M)", "Animation(&M)", new[] {
-                    New(Command.RegisterKeys, "キー登録", "Set key"), New(Command.CurvePreferences, "補間曲線パレット…", "Curve palette…"),
+                    New(Command.RegisterKeys, "キー登録", "Set key"),
                     New(Command.PlayStop, "再生 / 停止", "Play / Stop"), New(Command.PlayBeginning, "最初から再生", "Play from beginning"),
                     New(Command.PlayBookmarks, "ブックマーク間を再生", "Play between bookmarks"), Separator
                 }.Concat(Bar[4].Children).ToArray()),
                 new Entry(Command.Physics, "物理演算(&P)", "FX / Physics(&P)", Bar[5].Children),
                 new Entry(Command.WindowsMenu, "ウィンドウ(&W)", "Windows(&W)", Entries(2, windows).Concat(new[] {
+                    new Entry(Command.SettingsPreferences, "設定/プリファレンス(&S)", "Settings/Preferences(&S)",
+                        New(Command.Preferences, "プリファレンス(&P)", "Preferences(&P)"),
+                        New(Command.PerformanceSettings, "パフォーマンス設定(&F)", "Performance Settings(&F)"),
+                        New(Command.ShortcutPreferences, "ホットキー エディタ(&H)", "Hotkey Editor(&H)"),
+                        New(Command.PlugInManager, "プラグイン マネージャ(&M)", "Plug-in Manager(&M)")),
+                    new Entry(Command.WorkspacesMenu, "ワークスペース", "Workspaces",
+                        New(Command.ResetWorkspace, "レイアウトを初期化", "Reset workspace layout")),
+                    Separator,
                     New(Command.ChannelInspector, "Channel Box", "Channel Box"),
                     New(Command.ExpressionInspector, "Expressions", "Expressions"),
                     New(Command.SceneInspector, "Scene / Render", "Scene / Render"),
@@ -333,10 +347,6 @@ namespace AvaAvaDance
                     New(Command.TimelineWindow, "独立タイムライン", "Detached timeline"),
                     New(Command.AudioWindow, "独立オーディオ", "Detached audio"),
                     New(Command.OperationPanel, "独立操作パネル", "Detached operation panel"),
-                    New(Command.ConfigureToolbar, "コマンドバー設定…", "Configure transport…"),
-                    New(Command.ShortcutPreferences, "キー設定…", "Hotkeys…"),
-                    New(Command.BoneUnit, "ボーンの位置単位…", "Bone position units…"),
-                    New(Command.ResetWorkspace, "レイアウトを初期化", "Reset workspace layout"),
                 }).ToArray()),
                 Bar[6],
             };

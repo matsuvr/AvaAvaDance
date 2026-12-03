@@ -95,14 +95,12 @@ def click(pid, window, control, double, x, y):
     if not (0 <= x < rect.width() and 0 <= y < rect.height()):
         raise ValueError("Point outside control.")
     if center and not double and win32gui.GetClassName(window).startswith("HwndWrapper["):
-        # WPF can ignore posted mouse messages when the physical pointer is elsewhere.
         for name, action in (("toggle", "Toggle"), ("selection_item", "Select"), ("invoke", "Invoke")):
             interface = pattern(control, name)
             if interface is not None:
                 getattr(interface, action)()
                 return
     point = (rect.left + x, rect.top + y)
-    # Descend within this window, even if another app covers it. Never send global mouse input.
     hwnd = window
     while True:
         pos = win32gui.ScreenToClient(hwnd, point)
@@ -154,7 +152,6 @@ def send_input(pid, window, key, kind, x, y, button, wheel, virtual_key, text, c
     if element is None or not element.is_enabled():
         raise ValueError("Native control is stale or disabled.")
     rect = element.rectangle()
-    # UI Automation list items may share the HWND of their containing control.
     target = element
     while not target.handle:
         target = target.parent()
@@ -218,8 +215,6 @@ def read_window_bitmap(hwnd):
         win32gui.DeleteObject(bitmap.GetHandle())
 
 def client_is_uniform(hwnd, image, origin):
-    # Exclude the non-client title, shadows and rounded corners. DWM may have
-    # drawn them before WPF renders its first frame.
     left, top, right, bottom = win32gui.GetClientRect(hwnd)
     x0, y0 = win32gui.ClientToScreen(hwnd, (left, top))
     x1, y1 = win32gui.ClientToScreen(hwnd, (right, bottom))
@@ -241,8 +236,6 @@ def picture(pid, hwnd):
         if (not win32gui.GetClassName(hwnd).startswith("HwndWrapper[")
                 or not client_is_uniform(hwnd, image, origin) or time.monotonic() >= deadline):
             break
-        # A newly enumerated HWND can return success with a completely blank
-        # client. A deliberately solid preview is also valid after this wait.
         time.sleep(0.075)
     image.thumbnail((1600, 1600))
     output = BytesIO()

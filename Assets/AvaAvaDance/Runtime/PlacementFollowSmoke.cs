@@ -5,13 +5,13 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // Run in Unity: uses actual Transform parenting and camera evaluation.
         void CheckPlacementAndFollow()
         {
             void Check(bool pass, string label) { if (!pass) throw new InvalidOperationException("Placement/follow: " + label); }
             var priorActor = actor;
             var priorFollowActor = viewFollowActor; var priorTarget = viewFollowTarget; var priorOrigin = viewFollowOrigin;
             var priorExporting = exporting;
+            var binding = (viewOptions.followActor, viewOptions.followBone, viewOptions.followOrigin);
             var parent = new GameObject("placement-smoke-parent");
             var root = new GameObject("placement-smoke-avatar"); root.transform.SetParent(parent.transform, false);
             var target = new GameObject("placement-smoke-bone"); target.transform.SetParent(root.transform, false);
@@ -41,11 +41,20 @@ namespace AvaAvaDance
                 actor = priorActor;
                 Check(Vector3.Distance(ViewTargetFollowOffset(), Vector3.up) < .0001f, "changing selection keeps chosen target");
                 exporting = true; Check(ViewTargetFollowOffset() == Vector3.zero, "movie camera is unaffected"); exporting = false;
+                actor = model; FollowViewTarget(false, true); actor = priorActor;
+                root.transform.localPosition += Vector3.right;
+                exporting = true;
+                Check(Vector3.Distance(ViewTargetFollowOffset(), Vector3.right) < .0001f, "output follows chosen model");
+                viewFollowActor = null; viewFollowTarget = null;
+                RestoreTargetFollow();
+                Check(Vector3.Distance(ViewTargetFollowOffset(), Vector3.right) < .0001f, "stored binding restores original anchor");
+                exporting = false;
                 drawOrder.Remove(model); Check(ViewTargetFollowOffset() == Vector3.zero, "removed target is ignored");
             }
             finally
             {
                 actor = priorActor; exporting = priorExporting;
+                (viewOptions.followActor, viewOptions.followBone, viewOptions.followOrigin) = binding;
                 viewFollowActor = priorFollowActor; viewFollowTarget = priorTarget; viewFollowOrigin = priorOrigin;
                 drawOrder.Remove(model); DestroyImmediate(parent); ApplyView();
             }

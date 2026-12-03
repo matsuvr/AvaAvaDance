@@ -6,7 +6,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // Run by the real Player menu smoke test. Not a substitute for GPU validation.
         void CheckSceneLights()
         {
             var before = CaptureProject();
@@ -32,8 +31,13 @@ namespace AvaAvaDance
                     added.Id == identity && added.Frames.Contains(10), "rename preserves light identity and keys");
                 ApplyHistory(false); Require(added.Name == name, "rename undo");
                 ApplyHistory(true); Require(added.Name == "Key Light", "rename redo");
+                item.Settings = new LampSettings { type=2, position=Vector3.right, range=8, cone=35, power=2 };
+                ApplyLamp(item,added.Current);
+                Require(item.Lamp.type==LightType.Spot && item.Lamp.transform.position==Vector3.right && item.Lamp.spotAngle==35,"spot cone and location");
+                var savedLamps=CaptureProject().lamps;
                 var savedNames = CaptureAdditionalLights(); var saved = CaptureMotion(false);
-                RestoreAdditionalLights(null); RestoreAdditionalLights(savedNames); RestoreMotion(saved,false);
+                RestoreAdditionalLights(null); RestoreAdditionalLights(savedNames,savedLamps); RestoreMotion(saved,false);
+                Require(additionalLights.Single().Lamp.type==LightType.Spot && additionalLights.Single().Lamp.range==8,"saved local light");
                 Require(additionalLights.Count == 1 && additionalLights[0].Track.Frames.Contains(10),"motion restore");
                 editingLight = additionalLights[0].Track; SelectTrack(editingLight);
                 RemoveSceneLight(); Require(additionalLights.Count == 0 && !item.Lamp.gameObject.activeSelf,"remove");
@@ -47,7 +51,7 @@ namespace AvaAvaDance
                 editingLight=lightTrack;SelectTrack(lightTrack);RemoveSceneLight();
                 Require(sceneTracks.Contains(lightTrack),"primary light cannot be removed");
             } finally {
-                RestoreAdditionalLights(before.additionalLights); RestoreMotion(before.sceneMotion,false);
+                RestoreAdditionalLights(before.additionalLights,before.lamps); RestoreMotion(before.sceneMotion,false);
                 ResetHistory(); foreach(var group in history.Reverse())undo.Push(group);foreach(var group in future.Reverse())redo.Push(group);
                 ChangeMode(originalMode);SelectTrack(originalTrack);SetFrame(originalFrame);RestoreMotion(before.sceneDraft,false,true);
                 SyncControls();RefreshKeyButtons();

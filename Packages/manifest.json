@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "com.github.asus4.onnxruntime": "0.4.9",
     "com.unity.nuget.newtonsoft-json": "3.2.1",
     "com.vrmc.gltf": "https://github.com/vrm-c/UniVRM.git?path=/Packages/UniGLTF#v0.131.4",
     "com.vrmc.vrm": "https://github.com/vrm-c/UniVRM.git?path=/Packages/VRM10#v0.131.4",
@@ -17,6 +18,13 @@
       "url": "https://package.openupm.com",
       "scopes": [
         "io.github.hatayama.uloopmcp"
+      ]
+    },
+    {
+      "name": "npm",
+      "url": "https://registry.npmjs.org",
+      "scopes": [
+        "com.github.asus4.onnxruntime"
       ]
     }
   ]

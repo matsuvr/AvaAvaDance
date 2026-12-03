@@ -8,8 +8,6 @@ namespace AvaAvaDance.Bindings
     internal static class PointerId { public const int mousePointerId = 0; }
     [Flags] internal enum InputModifiers { None = 0, Shift = 1, Control = 2, Alt = 4 }
 
-    // Positions are window-local DIPs. Each binding reads the position relative
-    // to its most recent host measurement while an event propagates.
     internal class EventBase
     {
         public WorkspaceNode target, currentTarget;

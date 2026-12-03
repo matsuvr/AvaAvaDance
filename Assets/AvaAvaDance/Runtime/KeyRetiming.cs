@@ -4,8 +4,6 @@ using System.Linq;
 
 namespace AvaAvaDance
 {
-    // A complete, non-mutating edit plan. Payloads include their curves and import metadata;
-    // retiming changes only the integer frame at which the payload is stored.
     internal static class KeyRetiming
     {
         internal readonly struct Change<T>
@@ -54,15 +52,11 @@ namespace AvaAvaDance
             for (int i = 0; i < frames.Length; i++)
             {
                 int at = frames[i];
-                // Base tracks always retain an initial key. Layer sources may move their
-                // zero key normally, since an empty layer has an identity contribution.
                 double destination = preserveFrameZero && at == 0 ? 0 :
                     Math.Round(origin + (at - (double)origin) * factor, MidpointRounding.AwayFromZero);
                 if (double.IsNaN(destination) || double.IsInfinity(destination) || destination < 0 || destination > maxFrame)
                     throw new ArgumentOutOfRangeException(nameof(factor), "伸縮後のキーが0～" + maxFrame + "フレームを超えます。");
 
-                // Dense imported motions naturally collide when compressed. Visiting the
-                // original frames in ascending order makes the later original key win.
                 int target = (int)destination;
                 if (destinations.Count > 0 && destinations[destinations.Count - 1] == target)
                     values[values.Count - 1] = originals[i];
@@ -75,8 +69,6 @@ namespace AvaAvaDance
 
             var changes = new List<Change<T>>();
             var comparer = EqualityComparer<T>.Default;
-            // A positive scale preserves order, including a pinned zero because all
-            // accepted destinations are nonnegative. Merge the two sorted sequences.
             int source = 0, dest = 0, overwritten = 0;
             while (source < frames.Length || dest < destinations.Count)
             {

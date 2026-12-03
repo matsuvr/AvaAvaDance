@@ -89,7 +89,6 @@ namespace AvaAvaDance.Import
             ClearPacks();
             for (int i = 0; i < bytes.Length; i++)
                 await LoadPackAsync(bytes[i], keys[i], false, asynchronous);
-            // Saved packs take precedence over overlapping session shaders.
             foreach (var pair in selected)
                 if (Needed(pair.Value.manifest))
                     await LoadPackAsync(pair.Value.bytes, pair.Key, false, asynchronous);
@@ -151,10 +150,9 @@ namespace AvaAvaDance.Import
                 foreach (var entry in manifest.shaders)
                 {
                     if (byGuid.TryGetValue(entry.guid,out var existingShader) && existingShader.name==entry.name)
-                        continue; // Packs can share a dependency. Keep existing material instances bound to it.
+                        continue;
                     if (existingShader!=null || byName.ContainsKey(entry.name))
                         throw new InvalidDataException("Conflicting shader GUID or name: " + entry.name);
-                    // Never use LoadAllAssets(), LoadAsset<GameObject>(), or instantiate bundle content.
                     Shader shader;
                     if (asynchronous)
                     {
@@ -198,8 +196,6 @@ namespace AvaAvaDance.Import
         internal Shader ResolveMaterial(string guid, long fileId, string exactName)
         {
             EnsureRestored();
-            // A serialized .mat identifies an asset, including built-in subassets with a shared GUID.
-            // VRM 0 materialProperties identifies a shader by its exact ShaderLab name.
             Shader shader = exactName == null
                 ? (fileId == 4800000 ? Resolve(guid) : null) ?? Bundled?.Find(guid,fileId)
                 : Resolve(null,exactName) ?? Shader.Find(exactName);

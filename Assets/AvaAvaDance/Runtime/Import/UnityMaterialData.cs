@@ -266,7 +266,6 @@ namespace AvaAvaDance.Import
         {float n;if(!float.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out n)||float.IsNaN(n)||float.IsInfinity(n))throw Bad("Invalid float material value.");return n;}
         private static float VectorComponent(string text)
         {
-            // Unity serializes shader vectors in m_Colors. Particle fade reciprocals can be infinite.
             if (text == "Infinity") return float.PositiveInfinity;
             if (text == "-Infinity") return float.NegativeInfinity;
             return Number(text);

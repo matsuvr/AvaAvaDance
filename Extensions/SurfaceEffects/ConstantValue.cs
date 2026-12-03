@@ -48,7 +48,6 @@ namespace Ava.SurfaceEffects
                 return true;
             }
             var result=new List<float>();
-            // An initializer may enclose a vector or a single scalar expression in parentheses.
             int start=at;bool grouped=Take("{") || Take("(");string end=grouped && tokens[start]=="{"?"}":")";
             if(grouped && end==")"){
                 int depth=1,close=at;

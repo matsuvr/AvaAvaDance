@@ -41,7 +41,6 @@ namespace AvaAvaDance
                 if (string.IsNullOrEmpty(text) || (color & 255) == 0 || size <= 0) return;
                 if (font == null) font = Resources.Load<Font>("MPLUS1p-Regular");
                 if (font == null) return;
-                // Keep glyphs within the font atlas even on tall export targets.
                 float pixelHeight = Mathf.Max(1, size * Height);
                 int rasterSize = Mathf.Clamp(Mathf.RoundToInt(pixelHeight), 1, 256);
                 float scale = pixelHeight / rasterSize;

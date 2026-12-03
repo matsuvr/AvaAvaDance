@@ -14,7 +14,6 @@ namespace AvaAvaDance
 
         internal static int ViewportShare(int preset, int viewport) => preset == 1 ? Math.Max(67, viewport) : viewport;
 
-        // Coordinates are relative to the work area. Retain physical pixels at the same DPI.
         internal static (int position, int size) Fit(int available, int offset, int size, int oldDpi, int newDpi, bool center)
         {
             long Scale(int value) => (long)Math.Round((double)value * newDpi / oldDpi, MidpointRounding.AwayFromZero);

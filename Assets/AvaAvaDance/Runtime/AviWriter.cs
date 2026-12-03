@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 
 namespace AvaAvaDance
 {
-    // Video for Windows handles the RIFF headers and stream index for uncompressed AVI.
     internal sealed class AviWriter : IDisposable
     {
         const string Lib = "avifil32.dll";

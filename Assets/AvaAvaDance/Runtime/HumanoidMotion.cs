@@ -100,8 +100,6 @@ namespace AvaAvaDance
 
         void BakeMuscles(HumanoidAnimCurves curves)
         {
-            // Evaluate Mecanim on a temporary T-pose skeleton, independent of the live playhead,
-            // preview scale, IK, physics, and any edits to the avatar.
             var roles=actor.humanBones.OrderBy(k=>Depth(k.Value)).ToArray();
             if (Enumerable.Range(0,(int)HumanBodyBones.LastBone).Any(i=>HumanTrait.RequiredBone(i) && !actor.humanBones.ContainsKey((HumanBodyBones)i)))
                 throw new InvalidDataException("anim には Unity Humanoid の必須ボーンが揃ったモデルが必要です。");

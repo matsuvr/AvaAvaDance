@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Native/Desktop/Windows/WorkspacePlot.cs" Link="WorkspacePlot.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceFileDialog.cs" Link="WorkspaceFileDialog.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceStyle.cs" Link="WorkspaceStyle.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspacePanel.cs" Link="WorkspacePanel.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceNativeLayout.cs" Link="WorkspaceNativeLayout.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceTimelineDrawing.cs" Link="WorkspaceTimelineDrawing.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceRange.cs" Link="WorkspaceRange.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceRibbonIcon.cs" Link="WorkspaceRibbonIcon.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceCommandMenu.cs" Link="WorkspaceCommandMenu.cs" />
+    <EmbeddedResource Include="../../Native/Desktop/Windows/WorkspaceTheme.css" LogicalName="WorkspaceTheme.css" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceLocale.cs" Link="WorkspaceLocale.cs" />
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/WorkspaceLanguages.cs" Link="WorkspaceLanguages.cs" />
+    <EmbeddedResource Include="../../Native/Desktop/Windows/Localization/WorkspaceStrings.json" LogicalName="WorkspaceStrings.json" />
+    <Compile Include="../../Native/Desktop/Windows/PixelConversion.cs" Link="PixelConversion.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceView.cs" Link="WorkspaceView.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceInput.cs" Link="WorkspaceInput.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceContextMenu.cs" Link="WorkspaceContextMenu.cs" />
+    <Compile Include="../../Native/Desktop/Windows/EngineBridge.cs" Link="EngineBridge.cs" />
+  </ItemGroup>
+</Project>

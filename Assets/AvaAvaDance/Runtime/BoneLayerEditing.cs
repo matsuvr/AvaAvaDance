@@ -90,7 +90,6 @@ namespace AvaAvaDance
             return (track, forward) =>
             {
                 var target = track.Layers.Find(item => item.id == id);
-                // Layer identity stays stable for active clips, key history and saved sources.
                 target.groupId = forward ? groupId : previousGroupId;
                 target.group = forward ? name : previousGroup;
                 target.name = forward && previousName == previousGroup ? name : previousName;
@@ -130,7 +129,6 @@ namespace AvaAvaDance
 
             void Replay(MotionTrack _, bool forward)
             {
-                // A failed project open can rebuild the model before restoring its history.
                 var model = drawOrder.First(item => item.id == owner);
                 var currentTracks = model.bones.ToDictionary(b => b.Track.Id, b => b.Track);
                 var targets = moves.Select(move => (move.apply, track: currentTracks[move.track.Id])).ToArray();

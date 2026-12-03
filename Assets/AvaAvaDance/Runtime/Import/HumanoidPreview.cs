@@ -7,7 +7,6 @@ namespace AvaAvaDance.Import
 {
     internal static class HumanoidPreview
     {
-        // ModelImporter records the avatar's bone mapping even when the FBX uses localized names.
         internal static bool TryPose(GameObject avatar, string meta, out Vector3 facing)
         {
             facing=Vector3.forward;
@@ -48,7 +47,6 @@ namespace AvaAvaDance.Import
         {
             if (!elbow) return;
             var direction=(elbow.position-shoulder.position).normalized;
-            // Relax a horizontal bind pose only. Preserve an existing posed arm.
             if (Vector3.Dot(direction,outward)>0.85f)
                 shoulder.rotation=Quaternion.FromToRotation(direction,(outward*.48f+Vector3.down).normalized)*shoulder.rotation;
         }

@@ -66,8 +66,7 @@ namespace AvaAvaDance
                 image=new Texture2D(width,height,TextureFormat.RGB24,false);
                 previewCamera.targetTexture=target;previewCamera.aspect=(float)width/height;
                 floor.SetActive(false);UpdateBackdrop();
-                // Keep the current camera and unregistered pose. Re-evaluating the
-                // timeline here would discard the exact pose the user is exporting.
+                if (shotTrack != null || !string.IsNullOrEmpty(viewOptions.followActor)) ApplyView();
                 previewCamera.Render();RenderTexture.active=target;
                 image.ReadPixels(new Rect(0,0,width,height),0,0);image.Apply();
                 string extension=Path.GetExtension(path).ToLowerInvariant();
@@ -78,7 +77,7 @@ namespace AvaAvaDance
                 previewCamera.targetTexture=previousTarget;previewCamera.aspect=previousAspect;
                 RenderTexture.active=previousActive;
                 if(target!=null){target.Release();Destroy(target);}if(image!=null)Destroy(image);
-                floor.SetActive(previousGrid);exporting=false;movieHistory.Dispose();UpdateScreenMaterials();UpdateBackdrop();
+                floor.SetActive(previousGrid);exporting=false;ApplyView();movieHistory.Dispose();UpdateScreenMaterials();UpdateBackdrop();
                 RenderTexture.active=previousActive;
                 (previousClock,previousSample,renderSeconds,renderDelta,syncedSeconds,syncedDelta,outputDelta)=previousClockState;
             }

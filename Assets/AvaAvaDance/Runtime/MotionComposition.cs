@@ -55,7 +55,9 @@ namespace AvaAvaDance
             float progress=offset*rate/span;
             float cycle=repeat && (infinite || progress>1) ? progress-Mathf.Floor(progress) : Mathf.Clamp01(progress);
             if(repeat && !infinite && offset==duration && progress>0 && (cycles>0 || cycle==0)) cycle=1;
-            local=sourceStart+span*warp.Evaluate(cycle);
+            local=rate==1 && !repeat && !warp.custom
+                ? sourceStart+Mathf.Min(offset,span)
+                : sourceStart+span*warp.Evaluate(cycle);
             influence=weight*Mathf.Min(fadeIn>0?Mathf.Clamp01(offset/fadeIn):1,!infinite && fadeOut>0?Mathf.Clamp01((duration-offset)/fadeOut):1);
             return true;
         }
@@ -66,7 +68,6 @@ namespace AvaAvaDance
             fadeIn>=0 && (infinite || fadeIn<=Duration) && fadeOut>=0 && (infinite || fadeOut<=Duration) && warp.Valid;
     }
 
-    // A sorted view of base or layer keys, without copying their frame numbers.
     internal readonly struct KeyFrames : IReadOnlyList<int>
     {
         readonly IList<int> frames;

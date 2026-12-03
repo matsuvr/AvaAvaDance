@@ -28,7 +28,6 @@ namespace AvaAvaDance
             }
 
             var combiner = FastSpringBoneService.Instance.BufferCombiner;
-            // The combined solver buffer starts with the model settings each time it is rebuilt.
             combiner.ReconstructIfDirty(default).Complete();
             var combined = combiner.Combined;
             if (combined == null) return;

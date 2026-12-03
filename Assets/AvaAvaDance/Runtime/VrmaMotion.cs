@@ -29,8 +29,6 @@ namespace AvaAvaDance
                 changes.Add(new KeyChange { Track = track, Frame = start + f, After = value });
             }
 
-            // Combine rotations from optional source joints missing on this avatar
-            // (e.g. upperChest) into the next mapped joint in each branch.
             foreach (var (id, source) in clip.Bones)
             {
                 if (!actor.humanBones.TryGetValue(id, out var target) || !bindings.TryGetValue(target, out var bone)) continue;
@@ -111,8 +109,6 @@ namespace AvaAvaDance
 
         void CommitHumanoidMotion(List<KeyChange> changes, HashSet<Transform> driven, int start, int end)
         {
-            // MMD's default foot IK would pin the feet to their original positions.
-            // Only disable chains affected by FK, preserving visibility and other IK keys.
             var ik = actor.ikChains.Where(c => driven.Any(t => c.Tip.IsChildOf(t))).Select(c => c.Handle.Track.Name).ToArray();
             if (ik.Length > 0)
             {

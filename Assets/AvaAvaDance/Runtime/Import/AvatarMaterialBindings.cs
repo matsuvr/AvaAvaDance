@@ -7,7 +7,6 @@ using System.Text.RegularExpressions;
 
 namespace AvaAvaDance.Import
 {
-    // Read visual data only. No prefab component, script or referenced asset is instantiated.
     internal sealed class AvatarMaterialBindings
     {
         internal sealed class Slots
@@ -21,9 +20,6 @@ namespace AvaAvaDance.Import
         internal readonly Dictionary<string, Slots> Renderers = new Dictionary<string, Slots>(StringComparer.Ordinal);
         internal readonly Dictionary<string, string> Remaps = new Dictionary<string, string>(StringComparer.Ordinal);
         static readonly Regex GuidField = new Regex(@"\bguid: ([a-fA-F0-9]{32})\b");
-        // Keep these readers independent of the small process-wide Regex cache.
-        // Material and bone importers use other expressions between prefab reads.
-        // Models without a prefab need only the GUID reader above.
         static class PrefabPatterns
         {
             internal static readonly Regex Documents = new Regex(@"(?m)^--- !u!");

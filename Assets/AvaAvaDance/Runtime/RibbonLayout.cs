@@ -30,14 +30,16 @@ namespace AvaAvaDance
                 entry.button.EnableInClassList("hidden",hiddenTransport.Contains(entry.id));
             }
         }
-        void ConfigureTransport()
+        void ConfigureTransport() => ShowPreferences("interface");
+
+        System.Action BuildTransportPreferences(WorkspaceNode body)
         {
-            ShowDialog("コマンドバーの設定",out var body);
+            body.Add(new Label("コマンドバーの設定") { name = "preferences-section-title" });
             var order=transportOrder.ToList();var hidden=new HashSet<string>(hiddenTransport);var list=new WorkspaceNode();body.Add(list);
             void Draw(){
                 list.Clear();
                 foreach(var key in order.ToArray()){
-                    var row=new WorkspaceNode();row.style.flexDirection=FlexDirection.Row;list.Add(row);
+                    var row=Box(list, "transport-preference-row", "transport-preference-row");
                     var check=new Toggle(transportDefaults.First(b=>b.id==key).label){value=!hidden.Contains(key)};check.style.flexGrow=1;row.Add(check);
                     check.RegisterValueChangedCallback(e=>{if(e.newValue)hidden.Remove(key);else hidden.Add(key);});
                     void Move(int step){int index=order.IndexOf(key);order.RemoveAt(index);order.Insert(index+step,key);Draw();}
@@ -47,10 +49,12 @@ namespace AvaAvaDance
             }
             Draw();
             Action(body,"初期配置",true,()=>{order=transportDefaults.Select(b=>b.id).ToList();hidden.Clear();Draw();});
-            Action(body,"OK",true,()=>{transportOrder.Clear();transportOrder.AddRange(order);hiddenTransport.Clear();hiddenTransport.UnionWith(hidden);
+            return () => {
+                if (order.SequenceEqual(transportOrder) && hidden.SetEquals(hiddenTransport)) return;
+                transportOrder.Clear();transportOrder.AddRange(order);hiddenTransport.Clear();hiddenTransport.UnionWith(hidden);
                 WorkspacePreferences.SetString("Ribbon.Toolbar",string.Join(",",order));WorkspacePreferences.SetString("Ribbon.HiddenTools",string.Join(",",hidden));
-                ArrangeTransport();CloseDialog();});
-            Action(body,"キャンセル",true,CloseDialog);
+                ArrangeTransport();
+            };
         }
         void ResetRibbonLayout()
         {

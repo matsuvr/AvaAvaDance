@@ -8,7 +8,6 @@ namespace AvaAvaDance
         public string name;
         public int width, height, fps;
 
-        // Keep the existing movie encoder limits separate from still images.
         internal static bool ValidMovieSize(int width, int height) =>
             width>=16 && height>=16 && width<=4096 && height<=4096 && ((width|height)&1)==0;
         internal static bool ValidRate(int fps) => fps>=1 && fps<=120;

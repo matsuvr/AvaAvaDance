@@ -32,7 +32,7 @@
                 </Image>
                 <TextBlock Text="AvaAvaDance" Margin="0,18,0,0" HorizontalAlignment="Center"
                            FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="35" Foreground="#F1F7FA"/>
-                <TextBlock Text="起動中…" Margin="0,11,0,0" HorizontalAlignment="Center"
+                <TextBlock x:Name="Activity" Margin="0,11,0,0" HorizontalAlignment="Center"
                            AutomationProperties.AutomationId="StartupActivity" FontSize="13" Foreground="#BCD0DC"/>
                 <Canvas Width="108" Height="2" Background="#385462" ClipToBounds="True"
                         Margin="0,12,0,0" HorizontalAlignment="Center" IsHitTestVisible="False">

@@ -1,6 +1,5 @@
 namespace Ava.Extensions
 {
-    // Numeric values follow D3D11 state enumerations. DepthComparison uses reversed Z.
     public sealed class SurfaceStates
     {
         public int SrcBlend=5,DestBlend=6,BlendOp=1,SrcBlendAlpha=2,DestBlendAlpha=6,BlendOpAlpha=1;

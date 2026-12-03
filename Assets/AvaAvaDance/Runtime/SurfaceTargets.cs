@@ -237,8 +237,6 @@ namespace AvaAvaDance
             {
                 if(step.Operation==SurfaceOperation.SceneColor){
                     if(postPrefix){
-                        // Continue scene rendering over the color prepared by this outer pass.
-                        // The camera draws its geometry between the two command buffers.
                         if(colors[0]!=null){
                             commands.Blit(colors[0],cameraTarget);
                             commands.SetRenderTarget(cameraTarget);

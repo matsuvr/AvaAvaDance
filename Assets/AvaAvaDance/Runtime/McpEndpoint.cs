@@ -12,7 +12,6 @@ using Newtonsoft.Json.Linq;
 
 namespace AvaAvaDance
 {
-    // One authenticated call per connection. Only Pump may touch the live Unity document.
     internal sealed class McpEndpoint : IDisposable
     {
         sealed class Call
@@ -43,7 +42,6 @@ namespace AvaAvaDance
             try
             {
                 int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-                // Avoid triggering Newtonsoft.Json JIT on the startup critical path.
                 string escapedPath = EscapeJson(appPath);
                 string payload = "{\"protocol\":1,\"pid\":" + pid + ",\"editor\":false,\"appPath\":\"" + escapedPath + "\",\"token\":\"" + secret + "\",\"port\":" + port + "}";
                 File.WriteAllText(descriptor + ".tmp", payload);

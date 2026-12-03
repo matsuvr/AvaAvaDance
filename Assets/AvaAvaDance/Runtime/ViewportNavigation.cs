@@ -64,8 +64,8 @@ namespace AvaAvaDance
                     }
                 }
                 foreach (var prop in props.Where(prop => selectedRows.Contains(prop.Track))) IncludeObject(prop.Object, false);
-                if (selectedTrack == cameraTrack)
-                    Include(new Bounds((cameraTrack.Current.Center - CameraPose.Initial.Center) * SceneUnit, Vector3.one));
+                if (selectedTrack is MotionTrack<CameraPose>)
+                    Include(new Bounds((EditingCamera.Current.Center - CameraPose.Initial.Center) * SceneUnit, Vector3.one));
             }
             if (!selection || !bounds.HasValue)
             {

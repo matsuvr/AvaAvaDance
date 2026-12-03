@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/ShaderProfiles.cs" Link="ShaderProfiles.cs" />
+    <Reference Include="AssetsTools.NET">
+      <HintPath>../../Assets/Plugins/AssetsTools.NET.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

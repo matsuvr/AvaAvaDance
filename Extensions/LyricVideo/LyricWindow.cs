@@ -92,11 +92,11 @@ namespace Ava.LyricVideo
             Add(Next, "button", "次のキー");
             for (int i = 0; i < Columns; i++)
             {
-                Add(Header + i, "label", ""); // centered, clickable and vertically centered
+                Add(Header + i, "label", "");
                 Add(Cell + i, "label", "");
             }
             Add(Caption, "label", "歌詞　Enterで登録・Shift+Enterで改行・空欄で非表示");
-            Add(Words, "multiline", ""); // multiline, vertical scroll, accepts Return
+            Add(Words, "multiline", "");
             for (int i = 0; i < labels.Length; i++)
             {
                 Add(60 + i, "label", labels[i]); Add(X + i, "text", "");

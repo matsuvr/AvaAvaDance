@@ -55,8 +55,7 @@ namespace AvaAvaDance
                 poses[bone]=pose;
             }
             if(poses.Count==0)throw new InvalidDataException("一致するボーンがありません。");
-            StopPlayback(); foreach(var item in poses)item.Key.Track.Preview(item.Value);
-            InvalidateDynamics(); RefreshRigPreview(); SyncControls(); RedrawOverlay();
+            SetDraftValues(poses.ToDictionary(item => (MotionTrack)item.Key.Track, item => (object)item.Value));
             status.text = poses.Count + " ボーンのポーズを適用";
         }
     }

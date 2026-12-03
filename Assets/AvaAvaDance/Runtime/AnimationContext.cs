@@ -10,8 +10,6 @@ namespace AvaAvaDance
     {
         string AnimationLabel(string ja, string en) => englishMenus ? en : ja;
 
-        // A board is one native control even when scrolling or switching tracks
-        // changes every target inside it. Compare its displayed map before picking.
         sealed class TimeHitMap
         {
             internal (Vector2 origin, Vector2 size, float spacing, float gutter, int first, int top, bool namesOnly) geometry;
@@ -175,8 +173,6 @@ namespace AvaAvaDance
             var rows = row?.members ?? (track != null ? new[] { track } : CurrentTimelineRows());
             if (hasRow)
             {
-                // Keys store source-local times. A layer or clip switch invalidates the
-                // old selection even if the new source has a key with the same index.
                 var prior = selectedKeys.ToArray();
                 bool changedLayer = false;
                 foreach (var item in rows)
@@ -255,7 +251,6 @@ namespace AvaAvaDance
 
         void SelectContextKeys((MotionTrack track, int frame)[] hits, bool insideSpan = false)
         {
-            // A right-click inside a marquee selection keeps the whole selection.
             if (!rangeSelected || !insideSpan && (hits.Length == 0 || !hits.All(selectedKeys.Contains)))
             {
                 selectedKeys.Clear();
@@ -287,6 +282,7 @@ namespace AvaAvaDance
                 if (oneRow) PasteKeys(); else PasteOriginalKeys(false);
             }), oneRow ? CanPaste(at) : PreparePaste(false, destination: at));
             ctx.Item(AnimationLabel("キーを削除", "Delete keys"), DeleteKeys, canRemove);
+            ctx.Item(AnimationLabel("AI中割り…", "AI inbetweening…"), () => ShowInbetween(at), CanInbetween());
             ctx.Group(AnimationLabel("キーの編集", "Edit keys"), () => {
                 if (oneRow) ctx.Item(AnimationLabel("元の行に貼り付け", "Paste to original tracks"), () => AtClick(() => PasteOriginalKeys(false)), PreparePaste(false, destination: at));
                 ctx.Item(AnimationLabel("左右反転して貼り付け", "Paste mirrored keys"), () => AtClick(() => PasteOriginalKeys(true)),
@@ -297,7 +293,7 @@ namespace AvaAvaDance
                 ctx.Item(AnimationLabel("この位置の1列を削除", "Delete frame here"), () => AtClick(() => ShiftColumn(false, false, rows)), rows.Length > 0 && at > 0);
             });
             if (keys.Count > 0 && selectedTrack != null &&
-                (selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<float> || selectedTrack == cameraTrack))
+                (selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<float> || selectedTrack is MotionTrack<CameraPose>))
             {
                 var hit = keys.Where(k => k.track == selectedTrack).Select(k => k.frame).DefaultIfEmpty(-1).First();
                 if (hit >= 0) ctx.Group(AnimationLabel("補間曲線", "Interpolation"), () => AddCurveContext(ctx, hit));
@@ -328,7 +324,7 @@ namespace AvaAvaDance
         void AddCurveContext(DesktopContext ctx, int local)
         {
             bool editable = local >= 0 && selectedTrack?.EditKey(local) != null &&
-                (selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<float> || selectedTrack == cameraTrack);
+                (selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<float> || selectedTrack is MotionTrack<CameraPose>);
             var keys = rangeSelected && selectedKeys.Count > 0 ? selectedKeys.ToArray() : new[] { (selectedTrack, local) };
             void Apply(EaseCurve curve, bool all = false) => WriteCurveToKeys(curve, all, keys);
             ctx.Item(AnimationLabel("線形補間", "Linear"), () => Apply(default), editable);

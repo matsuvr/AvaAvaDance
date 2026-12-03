@@ -9,8 +9,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // Snapshots contain document frames, key state and row selection. The
-        // desktop draws the same data in either the docked or floating sheet.
         readonly ConditionalWeakTable<WorkspaceNode, Func<JObject>> timelinePlots = new();
 
         JObject TransportRulerState()
@@ -59,8 +57,6 @@ namespace AvaAvaDance
                     int local = line?.layer == null ? at : activeLayer && track.LocalTime(at, out var mapped) ? mapped : -1;
                     bool selected = activeLayer && selectedKeys.Contains((track, local));
                     if (clippedLayer && selected) { min = Math.Min(min, at); max = Math.Max(max, at); }
-                    // Bit 0 marks selected keys, bit 1 the current key, bit 2
-                    // physics and bit 3 a disabled key. Runs retain draw order.
                     int flags = (selected ? 1 : 0) | (!rangeSelected && selectedTrackRow && frame == at ? 2 : 0) |
                         (dynamicTrack && track.KeyAt(at) is BonePose pose && !pose.PhysicsOff ? 4 : 0) |
                         (track != null && !track.EnabledKey(local) ? 8 : 0);

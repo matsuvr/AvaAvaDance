@@ -65,7 +65,6 @@ namespace AvaAvaDance.Import
             using var input = new MemoryStream(json, offset, json.Length - offset, false);
             using var reader = JsonReaderWriterFactory.CreateJsonReader(input, new XmlDictionaryReaderQuotas { MaxDepth = 32, MaxStringContentLength = 1024 * 1024 });
             var root = XElement.Load(reader);
-            // JSON object keys beginning with digits use the XML JSON mapping's item/name form.
             XElement Member(XElement parent, string key) => parent?.Elements().SingleOrDefault(e => e.Name.LocalName == key || (string)e.Attribute("item") == key);
             var release = Member(Member(Member(root, "packages"), VpmInstaller.LilToon), "versions");
             release = Member(release, LilToon.Version);

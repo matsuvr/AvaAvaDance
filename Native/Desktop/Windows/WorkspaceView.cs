@@ -47,7 +47,6 @@ internal sealed partial class WorkspaceView
         protected override AutomationPeer? OnCreateAutomationPeer() => NamedGroupPeer(this, nameof(Canvas));
     }
 
-    // Expose named layout regions through UI Automation and skip decorative shapes.
     private static AutomationPeer? NamedGroupPeer(FrameworkElement element, string className) =>
         string.IsNullOrEmpty(AutomationProperties.GetName(element)) ? null
             : new WorkspaceNodePeer(element, AutomationControlType.Group, className);
@@ -87,17 +86,23 @@ internal sealed partial class WorkspaceView
     }
 
     private long? dropRevision;
+    internal WorkspaceLocale Locale { get; private set; } = WorkspaceLocale.For(WorkspaceLanguages.Startup);
 
     internal void Apply(JsonElement snapshot, long? ownerDocument = null)
     {
+        var nextLocale = WorkspaceLocale.For(String(snapshot, "language"));
+        bool languageChanged = nextLocale != Locale;
+        Locale = nextLocale;
+        stage.Language = Locale.Language;
         if (!snapshot.TryGetProperty("nodes", out var rows) || rows.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException("Unity から受信した画面データの形式が異なります。");
+            throw new InvalidDataException(Locale.Text("Unity から受信した画面データの形式が異なります。"));
         dropRevision = snapshot.TryGetProperty("acceptsFiles", out var accepts) && accepts.GetBoolean()
             ? snapshot.GetProperty("revision").GetInt64() : null;
         long nextDocument = ownerDocument ?? snapshot.GetProperty("document").GetInt64();
         applying = true;
         try
         {
+            if (languageChanged) CancelContext();
             if (document != nextDocument)
             {
                 CancelContext();
@@ -105,8 +110,6 @@ internal sealed partial class WorkspaceView
                 capture = null;
                 ResetSlider();
                 stage.ReleaseMouseCapture();
-                // Retire the active TextBox and its native editor before removing
-                // the visual tree. LostFocus is suppressed for the old document.
                 stage.Focus();
                 stage.Children.Clear();
                 ResetGeometry();
@@ -145,7 +148,7 @@ internal sealed partial class WorkspaceView
                 }
                 else Panel.SetZIndex(item.Layout, index++);
                 string raw = row.GetRawText();
-                if (raw == item.Previous && !styleChanged) continue;
+                if (raw == item.Previous && !styleChanged && !languageChanged) continue;
                 Update(item, row);
                 if (semantic) UpdateNativeItem(item, row);
                 item.Previous = raw;
@@ -156,7 +159,7 @@ internal sealed partial class WorkspaceView
                 items.Remove(id);
             }
             ApplyContext(snapshot);
-            ApplyCommandMenu(snapshot);
+            ApplyCommandMenu(snapshot, languageChanged);
             QueueGeometry();
         }
         finally { applying = false; }
@@ -195,6 +198,7 @@ internal sealed partial class WorkspaceView
                 { IsMoveToPointEnabled = true, IsSnapToTickEnabled = true, SmallChange = 1, LargeChange = 10,
                   AutoToolTipPlacement = AutoToolTipPlacement.TopLeft },
             "icon" => new Image { Stretch = Stretch.Uniform },
+            "image" => new Image { Stretch = Stretch.Uniform, FlowDirection = FlowDirection.LeftToRight },
             "viewport" => new Image { Stretch = window == "preview" ? Stretch.Uniform : Stretch.Fill, Source = bitmap },
             "plot" => new WorkspacePlot(),
             "canvas" => new WorkspaceCanvas(),
@@ -227,7 +231,6 @@ internal sealed partial class WorkspaceView
                 toggle.Unchecked += (_, _) => Action(item, "set", false);
                 break;
             case ComboBox choice:
-                // Keep a placeholder separate from the choice items and their UI Automation indices.
                 choice.HorizontalAlignment = HorizontalAlignment.Stretch;
                 choice.VerticalAlignment = VerticalAlignment.Stretch;
                 var placeholder = new TextBlock
@@ -278,8 +281,6 @@ internal sealed partial class WorkspaceView
                     if (field.Text != item.LastText) item.Dirty = true;
                     if (!item.Dirty || !Commit(item, field))
                     {
-                        // An external seek or Undo may have updated the model while this
-                        // editor had focus. Refresh its display without replaying old text.
                         RestoreText(item, field);
                     }
                     Action(item, "unfocus");
@@ -384,10 +385,16 @@ internal sealed partial class WorkspaceView
         item.Wheel = Flag(row, "wheel");
         if (item.Rules == null) layout.IsHitTestVisible = Flag(row, "hit", true) && (Flag(row, "enabled", true) || disabledTip);
         string label = String(row, "text"), tip = String(row, "tip"), name = String(row, "name");
-        ToolTipService.SetToolTip(e, tip.Length == 0 ? null : tip);
+        if (!Flag(row, "authoredText"))
+        {
+            label = Locale.Message(label);
+            tip = Locale.Message(tip);
+        }
+        if (ToolTipService.GetToolTip(e) is not string oldTip || oldTip != tip)
+            ToolTipService.SetToolTip(e, tip.Length == 0 ? null : tip);
         ToolTipService.SetShowOnDisabled(e, disabledTip);
         AutomationProperties.SetAutomationId(e, name.Length == 0 ? item.Id.ToString() : name);
-        string accessible = String(row, "accessibleName");
+        string accessible = Locale.Text(String(row, "accessibleName"));
         AutomationProperties.SetName(e, accessible.Length > 0 ? accessible : label.Length > 0 ? label : tip.Length > 0 ? tip : name);
         var background = Brush(String(row, "background"), "#00000000");
         var foreground = Brush(String(row, "color"), "#FFFFFFFF");
@@ -409,11 +416,29 @@ internal sealed partial class WorkspaceView
             case Image icon when item.Kind == "icon":
                 icon.Source = WorkspaceRibbonIcon.ImageFor(String(row,"icon"));
                 break;
+            case Image image when item.Kind == "image":
+                using (var source = new MemoryStream(Convert.FromBase64String(String(row, "png"))))
+                {
+                    var preview = new BitmapImage();
+                    preview.BeginInit();
+                    preview.CacheOption = BitmapCacheOption.OnLoad;
+                    preview.StreamSource = source;
+                    preview.EndInit();
+                    preview.Freeze();
+                    image.Source = preview;
+                }
+                break;
             case Button button:
-                if (item.ChildPanel == null || item.ChildPanel.Children.Count == 0) button.Content = label;
+                if (item.ChildPanel == null || item.ChildPanel.Children.Count == 0)
+                {
+                    button.Content = label;
+                    button.FlowDirection = label.AsSpan().IndexOfAny("◀▶‹›<>") >= 0
+                        ? FlowDirection.LeftToRight : Locale.Direction;
+                }
                 break;
             case CheckBox toggle:
                 toggle.Content = label;
+                toggle.FlowDirection = Locale.Direction;
                 toggle.IsChecked = value.ValueKind == JsonValueKind.True;
                 break;
             case ComboBox choice:
@@ -421,10 +446,14 @@ internal sealed partial class WorkspaceView
                     ? captions.EnumerateArray().Select(j => j.ToString()).ToArray() : [];
                 item.Choices = row.GetProperty("choices").EnumerateArray().Select(j => j.ToString()).ToArray();
                 if (labels.Length != item.Choices.Length) labels = item.Choices;
+                int authoredStart = (int)Number(row, "authoredChoiceStart", labels.Length);
+                labels = labels.Select((display, index) => index < authoredStart ? Locale.ChoiceLabel(display) : display).ToArray();
+                choice.FlowDirection = Locale.Direction;
                 if (choice.ItemsSource is not string[] old || !old.SequenceEqual(labels)) choice.ItemsSource = labels;
                 choice.SelectedIndex = Array.IndexOf(item.Choices, value.ToString());
                 var placeholder = item.Placeholder!;
-                placeholder.Text = String(row, "selectedLabel");
+                placeholder.Text = Locale.ChoiceLabel(String(row, "selectedLabel"));
+                placeholder.FlowDirection = Locale.Direction;
                 placeholder.FontSize = font;
                 placeholder.Foreground = foreground;
                 placeholder.Visibility = choice.SelectedIndex < 0 && placeholder.Text.Length > 0
@@ -440,13 +469,14 @@ internal sealed partial class WorkspaceView
                 slider.Value = Number(row, "value", min);
                 break;
             case TextBox field:
+                field.FlowDirection = item.Kind is "text" or "multiline" ? Locale.Direction : FlowDirection.LeftToRight;
                 item.Delayed = Flag(row, "delayed");
                 field.IsReadOnly = Flag(row, "readOnly");
                 field.MaxLength = (int)Number(row, "maxLength", 0);
                 item.ModelValue = value.ValueKind == JsonValueKind.Null ? "" : value.ToString();
                 if (item.Kind == "number" && value.ValueKind == JsonValueKind.Number)
                     item.ModelValue = value.GetDouble().ToString(String(row, "format"), CultureInfo.CurrentCulture);
-                if (!field.IsKeyboardFocusWithin && field.Text != item.ModelValue)
+                if ((!field.IsKeyboardFocusWithin || Flag(row, "keyCapture")) && field.Text != item.ModelValue)
                 {
                     RestoreText(item, field);
                 }
@@ -464,8 +494,10 @@ internal sealed partial class WorkspaceView
                 if (border.Child is TextBlock text)
                 {
                     if (name == "hover-help") hoverHint = text; else text.Text = label;
+                    text.FlowDirection = Locale.Direction;
                     text.FontSize = font; text.Foreground = foreground;
                     text.TextWrapping = Flag(row, "wrap") ? TextWrapping.Wrap : TextWrapping.NoWrap;
+                    text.TextTrimming = Flag(row, "wrap") ? TextTrimming.None : TextTrimming.CharacterEllipsis;
                     text.TextAlignment = align == "center" ? TextAlignment.Center : align == "right" ? TextAlignment.Right : TextAlignment.Left;
                 }
                 break;
@@ -488,7 +520,6 @@ internal sealed partial class WorkspaceView
         uint rgba = uint.Parse(code.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         brush = new SolidColorBrush(Color.FromArgb((byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8), (byte)rgba));
         brush.Freeze();
-        // User-adjustable colors can yield a distinct shade on every frame.
         if (brushes.Count < 1024) brushes.Add(code, brush);
         return brush;
     }
@@ -503,8 +534,6 @@ internal sealed partial class WorkspaceView
         int index = 0;
         foreach (var path in paths.EnumerateArray())
         {
-            // Timeline updates normally change only a few paths (such as the playhead).
-            // Preserve unchanged shapes and their WPF rendering resources by draw order.
             string raw = path.GetRawText();
             var shape = index < canvas.Children.Count ? (System.Windows.Shapes.Path)canvas.Children[index] : null;
             index++;

@@ -83,7 +83,7 @@ namespace AvaAvaDance
                 if(changed || text!=previousMemo){memo.SetValueWithoutNotify(text);previousMemo=text;}
                 string[] pose=app.transformFields.Take(6).Select(f=>f.value.ToString("G6",CultureInfo.CurrentCulture)).ToArray();
                 string snapshot=string.Join("|",pose);if(!changed && snapshot==previousPose)return;previousPose=snapshot;
-                bool editable=app.selectedTrack is MotionTrack<BonePose> || app.selectedTrack==app.cameraTrack;
+                bool editable=app.selectedTrack is MotionTrack<BonePose> || app.selectedTrack is MotionTrack<CameraPose>;
                 for(int i=0;i<6;i++){values[i].SetValueWithoutNotify(pose[i]);values[i].SetEnabled(editable);}
                 apply.SetEnabled(editable);
             }

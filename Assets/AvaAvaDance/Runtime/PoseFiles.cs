@@ -89,8 +89,6 @@ namespace AvaAvaDance
                 if (matches.Length != 1) { if (matches.Length == 0) missing++; else ambiguous++; continue; }
                 var track = matches[0].Track;
                 if (values.ContainsKey(track)) throw new InvalidDataException("同じボーンがポーズ内で重複しています。");
-                // Native poses contain local offsets for the authored rig. Keep the
-                // target's interpolation and physics flags; loading does not add keys.
                 var value = track.Current; value.Position = saved.position; value.Rotation = saved.rotation;
                 values.Add(track, value); bones++;
             }

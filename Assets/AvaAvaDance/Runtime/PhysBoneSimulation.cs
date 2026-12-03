@@ -54,7 +54,6 @@ namespace AvaAvaDance
             foreach(var chain in data.Chains) {
                 var children=new Dictionary<PB.Node,PB.Node[]>();
                 int Visit(PB.Node n,int depth) {
-                    // Chain membership includes terminals that have no simulated segment of their own.
                     chainJoints.Add(n.Joint);
                     var next=n.Children.Where(c=>c.Joint!=null && c.Active && !chain.Ignore.Contains(c)
                         && !(chain.IgnoreOtherRoots && roots.Contains(c))).ToArray();
@@ -71,7 +70,6 @@ namespace AvaAvaDance
                     foreach(var child in next)Bind(child,depth+1);
                     if(links.ContainsKey(n.Joint) || (next.Length>1 && chain.MultiChild==0) ||
                         (next.Length==0 && chain.Endpoint==Vector3.zero))return;
-                    // A depth curve runs from the first simulated segment to the last.
                     float t=Mathf.Clamp01((float)depth/Mathf.Max(1,maxDepth-1));
                     var f=chain.Parameters;
                     float Val(string name,float fallback=0) => f.Value(name,fallback,t);
@@ -139,7 +137,6 @@ namespace AvaAvaDance
             Vector3 pivotCenter=a+axis*Mathf.Clamp01(Vector3.Dot(pivot-a,axis)/Mathf.Max(axisSquared,1e-12f));
             float contactRadius=radius+particleRadius;
             if(!c.BonesAsSpheres && !c.Inside && edge.sqrMagnitude>1e-12f && (pivot-pivotCenter).sqrMagnitude>contactRadius*contactRadius) {
-                // Closest points on the two finite segments (the other can be a sphere).
                 float cross=Vector3.Dot(edge,axis), projection=Vector3.Dot(edge,pivot-a);
                 float denom=edge.sqrMagnitude*axisSquared-cross*cross;
                 float along=denom>1e-12f ? Mathf.Clamp01((cross*Vector3.Dot(axis,pivot-a)-projection*axisSquared)/denom) : 0;
@@ -159,7 +156,6 @@ namespace AvaAvaDance
 
         static void AimTip(Transform joint,Vector3 rest,Vector3 target)
         {
-            // Work in the parent's scaled space, including mirrored FBX armatures.
             Vector3 from=joint.parent.InverseTransformVector(rest-joint.position);
             Vector3 to=joint.parent.InverseTransformVector(target-joint.position);
             if(from.sqrMagnitude>1e-16f && to.sqrMagnitude>1e-16f)
@@ -194,8 +190,6 @@ namespace AvaAvaDance
                         Vector3 transported=referencePosition+turn*(s.Position-s.ReferencePosition);
                         current=Vector3.Lerp(s.Position,transported,link.Immobile);
                         Vector3 velocity=Vector3.Lerp(s.Velocity,turn*s.Velocity,link.Immobile);
-                        // Forces are relative to segment length. A short fringe and a long
-                        // skirt therefore have the same response to the same gravity setting.
                         float attenuation=1-link.Falloff*Mathf.Clamp01(Vector3.Dot(restDir,(current-pivot).normalized));
                         float pull=link.Pull*.14f;
                         Vector3 gravityOffset=gravity*(link.Gravity*attenuation*length);
@@ -222,12 +216,9 @@ namespace AvaAvaDance
                     AimTip(joint,rest,next);
                     s.LengthRatio=targetLength/length;
                     link.ApplyLength(s.LengthRatio);
-                    // Cache the achievable tip, not a penetration correction as free velocity.
                     s.Position=link.TipPosition;
                     var motion=s.Position-current;
                     if(contact) {
-                        // A constraint can eject a tip even at rest. Only carry the part
-                        // of the predicted step which survived collision, with contact drag.
                         Vector3 tangent=Vector3.ProjectOnPlane(predictedVelocity,(s.Position-pivot).normalized);
                         motion=tangent.sqrMagnitude<1e-14f ? Vector3.zero :
                             tangent*Mathf.Clamp01(Vector3.Dot(motion,tangent)/tangent.sqrMagnitude)*.5f;

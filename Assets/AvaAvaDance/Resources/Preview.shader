@@ -5,7 +5,6 @@ Shader "AvaAvaDance/Preview"
   Tags { "RenderType"="Opaque" }
   Cull Off
   CGPROGRAM
-  // Unresolved slots use the app's fallback self-shadow pass, even on mixed renderers.
   #pragma surface surf Lambert noshadow
   sampler2D _MainTex; fixed4 _Color;
   struct Input { float2 uv_MainTex; };

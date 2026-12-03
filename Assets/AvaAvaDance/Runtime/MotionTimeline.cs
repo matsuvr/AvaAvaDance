@@ -203,7 +203,7 @@ namespace AvaAvaDance
             if (modelMode) actor.modelSelection = track;
             if (modelMode && track is MotionTrack<BonePose>)
                 actor.selectedBone = actor.bones.Find(b => b.Track == track);
-            if (!modelMode) sceneSelection = track;
+            if (!modelMode) { sceneSelection = track; if (shotTrack != null) ApplyView(); }
             int index = ribbonProfile ? ribbonRows.FindIndex(row=>track!=null && row.track==track && row.layer==track.Target) : VisibleTracks.IndexOf(track);
             if (index >= 0 && (index < firstRow || index >= firstRow + VisibleRows))
                 firstRow = Mathf.Clamp(index, 0, MaxFirstRow());
@@ -287,15 +287,19 @@ namespace AvaAvaDance
                 return new KeyChange{Track=target,Layer=target.ActiveLayer,Frame=local+k.Frame-keyClipboard[0].Frame,
                     DocumentFrame=frame,After=k.After};
             });
-            CommitKeys(edits);
+            ReportPaste(CommitKeys(edits));
         }
+
+        void ReportPaste(IReadOnlyList<KeyChange> changes, IReadOnlyList<string> missing = null) =>
+            status.text = PasteFeedback.Message<MotionTrack>(
+                changes.Select(key => (key.Track, key.Layer, key.SourceId, key.Frame)), missing);
 
         void DeleteKeys()
         {
             CommitKeys(EditKeys().Where(k => k.frame > 0 || k.track.Target!=null).Select(k => new KeyChange { Track = k.track, Layer=k.track.ActiveLayer, Frame = k.frame, DocumentFrame=frame }));
         }
 
-        void CommitKeys(IEnumerable<KeyChange> edits, IEnumerable<KeyChange> draftEdits = null)
+        IReadOnlyList<KeyChange> CommitKeys(IEnumerable<KeyChange> edits, IEnumerable<KeyChange> draftEdits = null)
         {
             var changes = new List<KeyChange>();
             foreach (var edit in edits)
@@ -310,7 +314,7 @@ namespace AvaAvaDance
                 if (!Equals(change.Before, change.After)) changes.Add(change);
             }
             if (draftEdits != null) changes.AddRange(draftEdits);
-            if (changes.Count == 0) return;
+            if (changes.Count == 0) return changes;
             StopPlayback();
             foreach (var c in changes.Where(c => !c.IsDraft)) ApplyKeyChange(c,c.After);
             selectedKeys.Clear(); rangeSelected = false;
@@ -327,6 +331,7 @@ namespace AvaAvaDance
             }
             undo.Push(changes.ToArray()); redo.Clear();
             ForEachActor(affected,RefreshRigPreview); SyncControls(); SyncRibbonSeek(); RefreshKeyButtons(); timeline.MarkDirtyRepaint(); RedrawOverlay();
+            return changes;
         }
 
         static void ApplyKeyChange(KeyChange c,object value)
@@ -405,8 +410,6 @@ namespace AvaAvaDance
                 ruler.pickingMode = PickingMode.Ignore;
                 ruler.AddToClassList("dope-ruler");
             }
-            // WPF reports measurements asynchronously by binding ID. Keep each
-            // visible row's binding while updating the track shown in that slot.
             int count = Mathf.Clamp(TimelineRows - top, 0, rows);
             while (board.childCount > count + 1)
                 board[board.childCount - 1].RemoveFromHierarchy();
@@ -425,6 +428,7 @@ namespace AvaAvaDance
                 }
                 label.text = line?.label ?? DisplayName(track);
                 label.tooltip = track?.Name ?? line?.label;
+                label.authoredText = line?.layerGroup == true || line?.layer != null || IsAuthoredTrackName(track);
                 label.EnableInClassList("layer-group", line?.layerGroup==true);
                 label.style.width = NameWidth;
                 label.EnableInClassList("selected-track", track!=null && selectedRows.Contains(track) && (line==null || line.layer==track.Target));
@@ -547,8 +551,6 @@ namespace AvaAvaDance
                 }
             }
             if (viewOptions.information) UpdateViewInfo();
-            // Visibility changes update the backdrop immediately. Visible media can
-            // still change texture or aspect as video prepares or the view resizes.
             if (viewOptions.showVideo || viewOptions.showImage) UpdateBackdrop();
         }
 
@@ -566,7 +568,7 @@ namespace AvaAvaDance
             if (!playing) return;
             playing = false;
             playButton.text = "▶ 再生";
-            soundtrack.Stop();
+            StopAllAudio();
             ApplyView();
             RedrawOverlay();
         }

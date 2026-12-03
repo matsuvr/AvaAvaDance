@@ -9,7 +9,6 @@ using UnityEngine;
 
 namespace AvaAvaDance.Import
 {
-    // Read Unity's serialized Animator float bindings. m_EditorCurves is an editor-only duplicate.
     internal sealed class HumanoidAnimCurves
     {
         readonly AnimationCurve[] curves = new AnimationCurve[HumanTrait.MuscleCount+7];
@@ -22,7 +21,6 @@ namespace AvaAvaDance.Import
             for (int i=0; i<muscles.Length; i++)
             {
                 names[muscles[i]] = i;
-                // Unity serializes e.g. "Left Index 1 Stretched" as "LeftHand.Index.1 Stretched".
                 var parts = muscles[i].Split(' ');
                 if (parts.Length >= 3 && Array.IndexOf(new[]{"Thumb","Index","Middle","Ring","Little"},parts[1])>=0)
                     names[parts[0]+"Hand."+parts[1]+"."+string.Join(" ",parts,2,parts.Length-2)] = i;

@@ -21,7 +21,6 @@ namespace Ava.MotionSizing
             var separation=Vector3.Transform(source.World(leftSource).p-source.World(rightSource).p,facing);
             if(options.AlignHands && separation.Length()<=options.ContactDistance){
                 var middle=(target.World(left).p+target.World(right).p)*.5f;
-                // Keep the small authored separation, rather than collapsing both hands into one point.
                 target.Solve(leftUpper,leftLower,left,middle+separation*.5f);
                 target.Solve(rightUpper,rightLower,right,middle-separation*.5f);
             }
@@ -151,7 +150,6 @@ namespace Ava.MotionSizing
                     if(!SameRotation(twist,Quaternion.Identity)){
                         pose.Values[arm].Rotation=Unit(Quaternion.Inverse(rest)*delta*Quaternion.Inverse(twist)*rest);pose.Invalidate();
                         var correction=e.q*Quaternion.Inverse(pose.World(elbow).q);pose.SetWorldRotation(roll,correction*pose.World(roll).q);
-                        // Off-axis helper bones are not roll joints. Preserve the authored contact pose in that case.
                         if(Vector3.DistanceSquared(pose.World(elbow).p,e.p)>1e-9f || Vector3.DistanceSquared(pose.World(hand).p,h.p)>1e-9f){pose.Values[arm]=a;pose.Values[roll]=r;pose.Invalidate();}
                     }
                 }
@@ -213,8 +211,6 @@ namespace Ava.MotionSizing
                 return count>0?length/count:Vector3.TransformNormal(Vector3.UnitY*rig.LegLength(),matrix).Length();
             }
             float fromLength=Length(source.Rig,sourceToScene),toLength=Length(target.Rig,targetToScene),ratio=fromLength>1e-7f?toLength/fromLength:1;
-            // CameraPose uses SceneUnit (.1 m) and its initial center (0,10,0)
-            // is the native origin; bone offsets do not use these camera units.
             const float cameraUnit=.1f;var origin=new Vector3(0,10,0);
             var aim=(camera.Position-origin)*cameraUnit;
             camera.Position=origin+(Vector3.Transform(target.World(b).p,targetToScene)+(aim-Vector3.Transform(source.World(a).p,sourceToScene))*ratio)/cameraUnit;

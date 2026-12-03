@@ -21,19 +21,26 @@ namespace AvaAvaDance
             Bind(Command.ExportAvi, () => ChooseMovie(true));
             Bind(Command.ExportMp4, () => ChooseMovie(false));
             Bind(Command.ExportImage, ChooseImageOutput);
-            Bind(Command.LoadPose, () => FileAction("ポーズデータ読込", "avapose", false, LoadPoseFile), ModelBones);
+            Bind(Command.LoadPose, () => FileAction("ポーズデータ読込", "avapose;vpd", false, p => { if (p.EndsWith(".vpd", StringComparison.OrdinalIgnoreCase)) LoadVpd(p); else LoadPoseFile(p); }), ModelBones);
             Bind(Command.SavePose, () => FileAction("ポーズデータ保存", "avapose", true, SavePoseFile), ModelBones);
             Bind(Command.LoadMotion, () => FileAction("モーション読込（VRMA・BVH・FBX・ANIM・AvaMotion 対応、VMD 非対応）", "vrma;bvh;fbx;anim;avamotion", false, ImportMotionFile));
             Bind(Command.SaveMotion, () => FileAction("モーションデータ保存", "avamotion", true, SaveMotion));
             Bind(Command.LoadAvaMotion, () => FileAction("AvaAvaDanceモーション読込", "avamotion", false, LoadMotion));
             Bind(Command.SaveAvaMotion, () => FileAction("AvaAvaDanceモーション保存", "avamotion", true, SaveMotion));
             Bind(Command.SaveVrma, () => FileAction("VRMA 書き出し", "vrma", true, SaveVrma), () => ModelBones() || HasMorphs());
+            Bind(Command.SaveVpdPose, () => FileAction("VPDポーズを書き出す", "vpd", true, SaveVpd), ModelBones);
+            Bind(Command.ShotCamera, ShowShotCamera);
+            Bind(Command.CameraLook, ShowCameraLook);
+            Bind(Command.TraceVideo, ShowTraceOptions);
+            Bind(Command.VideoPose, ChooseVideoPose, ModelBones);
+            Bind(Command.AudioMixer, ShowAudioMixer, () => !loadingWave);
+            Bind(Command.WaveLip, ChooseWaveLip, () => HasMorphs() && !loadingWave);
             Bind(Command.AudioPlacement, ShowAudioPlacement, ()=>soundtrack.clip!=null && !loadingWave);
             Bind(Command.LoadWave, () => FileAction("WAVファイル読込", "wav", false, p => StartCoroutine(LoadWave(p))), () => !loadingWave);
             Bind(Command.ScrubWave, () => scrubSound = !scrubSound, check: () => scrubSound);
             Bind(Command.MuteWave, () => {
                 muteWave = !muteWave;
-                if (muteWave) soundtrack.Stop(); else if (playing) PlayAudioAt(frame);
+                if (muteWave) StopAllAudio(); else if (playing) PlayAudioAt(frame);
             }, check: () => muteWave);
             Bind(Command.PreviousFolder, () => PackageFileDialog.RememberFolder = !PackageFileDialog.RememberFolder,
                 check: () => PackageFileDialog.RememberFolder);
@@ -62,10 +69,10 @@ namespace AvaAvaDance
             Bind(Command.EditTransform, () => NumericTransform(), () => !modelMode || actor.selectedBone != null);
             Bind(Command.ZeroAngles, () => {
                 if (modelMode) { var p = actor.selectedBone.Track.Current; p.Rotation = Quaternion.identity; PreviewBone(p); }
-                else { var p = cameraTrack.Current; p.Angles = Vector3.zero; PreviewCameraPose(p); }
+                else { var p = EditingCamera.Current; p.Angles = Vector3.zero; PreviewCameraPose(p); }
             }, () => !modelMode || actor.selectedBone != null);
             Bind(Command.DeleteUnused, DeleteUnusedKeys);
-            Bind(Command.SelectCamera, () => SelectTrackKeys(cameraTrack), SceneMode);
+            Bind(Command.SelectCamera, () => SelectTrackKeys(EditingCamera), SceneMode);
             Bind(Command.SelectLight, () => SelectTrackKeys(EditingLight), SceneMode);
             Bind(Command.SelectShadow, () => SelectTrackKeys(shadowTrack), SceneMode);
             Bind(Command.SelectGravity, () => SelectTrackKeys(gravityTrack), SceneMode);
@@ -115,7 +122,6 @@ namespace AvaAvaDance
             Bind(Command.DynamicBone, () => ToggleDynamicBone(actor.selectedBone), () => ModelBones() && actor.selectedBone!=null && actor.authoredLinks.ContainsKey(actor.selectedBone.Joint), () => actor.dynamicLinks.Any(d => d.Bone == actor.selectedBone));
             Bind(Command.AddIK, () => AddSelectedIK(actor.selectedBone), ModelBones);
             Bind(Command.AboutPhysics, () => Message("物理エンジンについて","VRM Spring Bone / VRChat PhysBone 互換物理"));
-            Bind(Command.Language, SwitchLanguage);
             Bind(Command.About, ShowAbout);
         }
 

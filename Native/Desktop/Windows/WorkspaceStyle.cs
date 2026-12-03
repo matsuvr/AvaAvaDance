@@ -6,7 +6,6 @@ using System.Windows;
 
 namespace AvaAvaDance.Desktop;
 
-// The host resolves layout rules against application controls; no engine measurements or styles are required.
 internal sealed class WorkspaceStyle
 {
     private sealed record Token(string Type, string Name, string[] Classes, bool DirectParent)
@@ -108,7 +107,6 @@ internal sealed class WorkspaceStyle
         values[edges.Left] = parts.Length == 4 ? parts[3] : right;
     }
 
-    // Computed at construction for fast lookup during Measure/Arrange.
     private readonly Dictionary<string, string> values = new();
     private readonly string type, name;
     private readonly HashSet<string> classes;
@@ -126,8 +124,6 @@ internal sealed class WorkspaceStyle
             foreach (var prop in inline.EnumerateObject()) Put(values, prop.Name, prop.Value.ToString());
         if (name == "workspace" && classes.Contains("scroll-content"))
         {
-            // ScrollContentPresenter stretches its content to the current WPF viewport.
-            // The initial engine dimensions may still describe the previous monitor.
             values.Remove("width");
             values.Remove("min-height");
             values["flex-grow"] = "1";

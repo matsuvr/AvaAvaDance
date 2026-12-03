@@ -15,7 +15,7 @@ namespace AvaAvaDance
 
         MotionTrack InspectorContextTrack(WorkspaceNode e)
         {
-            if (InScenePanel(camera, e)) return cameraTrack;
+            if (InScenePanel(camera, e)) return EditingCamera;
             if (InScenePanel(light, e)) return EditingLight;
             if (InScenePanel(accessory, e)) return activeProp?.Track;
             if (InScenePanel(shadowPanel, e)) return shadowTrack;
@@ -132,7 +132,7 @@ namespace AvaAvaDance
             void Target() => SelectSceneTracks(clicked, targets);
             ctx.Item(SceneLabel("選択", "Select") + "  " + (clicked == owner?.modelSwitch ? owner.label : clicked.Name),
                 () => SelectSceneTracks(clicked));
-            if (clicked is MotionTrack<BonePose> || clicked == owner?.modelSwitch || clicked is MotionTrack<AccessoryPose> || clicked == cameraTrack)
+            if (clicked is MotionTrack<BonePose> || clicked == owner?.modelSwitch || clicked is MotionTrack<AccessoryPose> || clicked is MotionTrack<CameraPose>)
                 ctx.Item(SceneLabel("対象を画面に収める", "Frame target"), () => { Target(); FrameViewport(true); });
             ctx.Item(SceneLabel("アウトライナーで表示", "Reveal in Outliner"), () => { Target(); RevealOutlinerTrack(clicked); },
                 clicked is not MotionTrack<float>);

@@ -10,7 +10,6 @@ using Asset = AvaAvaDance.Import.UnityPackageReader.PackageAsset;
 
 namespace AvaAvaDance.Import
 {
-    // Resolve serialized prefab data against the selected FBX hierarchy.
     internal sealed class PrefabPhysBones
     {
         internal sealed class Node
@@ -150,8 +149,6 @@ namespace AvaAvaDance.Import
             return result.Shapes.ToArray();
         }
 
-        // The source model supplies the hierarchy for stripped GameObjects and Transforms.
-        // Local references in components still use the prefab's own anchor IDs.
         static IEnumerable<Node> SourceHierarchy(Binding root, Asset model,
             Dictionary<long,long> objectIds, Dictionary<long,long> transformIds,
             Dictionary<long,Node> owners, Dictionary<long,Node> nodes)
@@ -251,8 +248,6 @@ namespace AvaAvaDance.Import
                 }
             }
             if(components.Count==0)return;
-            // A prefab may embed several FBXs with identically named armatures. Locate
-            // the chosen FBX by matching its mesh nodes to renderers referencing its GUID.
             var meshNames = new HashSet<string>(meshOwners.Where(objects.ContainsKey).Select(id => objects[id].name), StringComparer.Ordinal);
             var meshPaths = new Dictionary<string,List<string[]>>(StringComparer.Ordinal);
             void IndexPaths(Binding node,List<string> path)
@@ -312,8 +307,6 @@ namespace AvaAvaDance.Import
             }
             foreach(var p in transforms)if(p.Value.parent==0)Map(p.Key,null,0);
 
-            // Unity's ModelImporter can bake handedness/units into each joint while ufbx
-            // keeps them on its scene root. Register the two bind spaces before posing the arms.
             IEnumerable<Node> mappedNodes = nodes.Values;
             if (sourceInstances.Count == 1 && stripped.Count != 0)
             {

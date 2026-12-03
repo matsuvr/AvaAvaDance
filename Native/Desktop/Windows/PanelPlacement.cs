@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 
 namespace AvaAvaDance.Desktop;
 
-// Persist screen coordinates and the outer window size in DIPs.
 internal sealed class PanelPlacement(nint hwnd, string directory, string title)
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

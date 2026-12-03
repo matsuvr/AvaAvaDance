@@ -22,8 +22,6 @@ namespace AvaAvaDance
             {
                 this.runtime = runtime;
                 this.ordered = ordered;
-                // UniVRM skips a cache entry whose source is absent. Keep the imported components
-                // intact and use a separate entry when the editor is bypassing their evaluation.
                 bypass = instance.gameObject.AddComponent<Vrm10RotationConstraint>();
                 UseOrderedConstraints();
                 instance.UpdateType = Vrm10Instance.UpdateTypes.None;
@@ -55,7 +53,6 @@ namespace AvaAvaDance
                     }
                     if (constraint is Vrm10AimConstraint)
                     {
-                        // The source position and target parent rotation depend on their ancestors.
                         AddAncestors(constraint.ConstraintSource.parent);
                         AddAncestors(constraint.ConstraintTarget.parent);
                     }

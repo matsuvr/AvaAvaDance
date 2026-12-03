@@ -54,8 +54,6 @@ def restore():
     platform_support = REPO / "Assets/AvaAvaDance/Runtime/PlatformSupport.cs"
     if platform_support.is_file():
         copyfile(platform_support, editor / platform_support.name)
-    # Keep the generated filename when upgrading an existing build project.
-    # The pack builder only needs the manifest types, limits and validator.
     copyfile(REPO / "Assets/AvaAvaDance/Runtime/Import/ShaderPackManifest.cs", editor / "ShaderLibrary.cs")
     for source in (
         REPO / "Tools/LilToonPackBuilder.cs",

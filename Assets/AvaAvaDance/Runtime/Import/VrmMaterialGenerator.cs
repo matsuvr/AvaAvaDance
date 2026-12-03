@@ -9,8 +9,6 @@ using ShaderPropertyType = UnityEngine.Rendering.ShaderPropertyType;
 
 namespace AvaAvaDance.Import
 {
-    // UniVRM supplies the glTF/MToon descriptors and their render-state validation.
-    // VRM 0 can additionally store the original Unity shader and its property maps.
     internal sealed class VrmMaterialGenerator : IMaterialDescriptorGenerator
     {
         readonly BuiltInVrm10MaterialDescriptorGenerator defaults = new();
@@ -78,12 +76,9 @@ namespace AvaAvaDance.Import
                 desc.Vectors,desc.Actions,actions);
         }
 
-        // UniVRM translates these historical render modes to supported native descriptors.
         static bool IsMigratedUnlit(string name) => name=="VRM/UnlitTexture" || name=="VRM/UnlitCutout" ||
             name=="VRM/UnlitTransparent" || name=="VRM/UnlitTransparentZWrite";
 
-        // The importer disposes its GLB when loading finishes. Retain just this declaration
-        // and the textures already owned by the runtime VRM instance.
         static MissingMaterialShader Deferred(Material material,string name,string declaration,Dictionary<string,Texture> textures) =>
             new MissingMaterialShader { Material=material, ExactName=name, Label=material.name+" → "+name,
                 Apply=(available,_)=>ApplyLegacy(material,available,JsonParser.Parse(declaration),textures) };
@@ -124,7 +119,6 @@ namespace AvaAvaDance.Import
                         if(pair.Value.GetBoolean())authored.EnableKeyword(key);else authored.DisableKeyword(key);
                     }
                 if(saved.TryGet("renderQueue",out var queue))authored.renderQueue=queue.GetInt32();
-                // Keep the material object that UniVRM's expression bindings reference.
                 target.shader=shader;
                 target.CopyPropertiesFromMaterial(authored);
                 target.SetOverrideTag("RenderType","");

@@ -92,6 +92,7 @@ namespace AvaAvaDance.Bindings
     internal sealed class DropdownField : BaseField<string>
     {
         public List<string> choices = new();
+        public int authoredChoiceStart = -1;
         public Func<string,string> formatListItemCallback, formatSelectedValueCallback;
         public int index
         {

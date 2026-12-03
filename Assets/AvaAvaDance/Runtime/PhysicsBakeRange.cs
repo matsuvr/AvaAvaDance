@@ -3,7 +3,6 @@ using System.Collections.Generic;
 
 namespace AvaAvaDance
 {
-    // Pure planning bounds shared by runtime baking and its headless harness.
     internal static class PhysicsBakeRange
     {
         internal static void Validate(int first, int last, int maxFrame, int bones, long keyLimit)

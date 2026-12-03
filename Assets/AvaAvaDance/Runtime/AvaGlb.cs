@@ -38,8 +38,6 @@ namespace AvaAvaDance
         internal static JObject Read(Stream stream, int jsonLimit, out long binStart, out long binLength) =>
             Read(stream, stream.Length - stream.Position, jsonLimit, out binStart, out binLength);
 
-        // Embedded GLBs share the archive stream. Header and chunk lengths are
-        // local to this resource; positions returned to callers are absolute.
         internal static JObject Read(Stream stream, long byteLength, int jsonLimit, out long binStart, out long binLength)
         {
             using var reader = new BinaryReader(stream, Utf8, leaveOpen: true);

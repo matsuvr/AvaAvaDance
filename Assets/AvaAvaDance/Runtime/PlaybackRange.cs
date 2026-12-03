@@ -3,8 +3,6 @@ using System.Collections.Generic;
 
 namespace AvaAvaDance
 {
-    // Frame calculations are independent of Unity's clock, audio and UI. End is
-    // inclusive; a following bookmark belongs to the next section.
     internal readonly struct PlaybackRange
     {
         internal const int FrameLimit = 600000;
@@ -62,9 +60,6 @@ namespace AvaAvaDance
                 if (mark <= current) first = Math.Max(first, mark);
                 else if (next < 0 || mark < next) next = mark;
             }
-            // At a bookmark, play the section starting there. Missing outer
-            // bookmarks use zero/the motion end; a playhead beyond the motion
-            // end still has a valid section ending at the playhead.
             int end = next < 0 ? Math.Max(current, last) : next - 1;
             return new PlaybackRange(first, end, first);
         }

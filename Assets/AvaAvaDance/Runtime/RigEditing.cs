@@ -132,7 +132,8 @@ namespace AvaAvaDance
             var follow = navigate ? ViewTargetFollowOffset() : Vector3.zero;
             if (!point.HasValue)
             {
-                var ray=previewCamera.ViewportPointToRay(new Vector3(pointer.x/viewport.contentRect.width,1-pointer.y/viewport.contentRect.height,0));
+                if (!TraceSceneArea(viewport.contentRect).Contains(pointer)) return;
+                var ray=SceneRay(pointer);
                 var plane=new Plane(previewCamera.transform.forward,(view.Center-CameraPose.Initial.Center)*SceneUnit + follow);
                 if(!plane.Raycast(ray,out float distance))return;
                 point=ray.GetPoint(distance);

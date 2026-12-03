@@ -12,7 +12,8 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "Native/Desktop/Windows/Installer.nsi"
-ROOT_FILES = ("AvaAvaDance.exe", "UnityPlayer.dll", "UnityCrashHandler64.exe", "LICENSE")
+ROOT_FILES = ("AvaAvaDance.exe", "UnityPlayer.dll", "UnityCrashHandler64.exe", "LICENSE",
+              "DirectWriteForwarder.dll", "System.Printing.dll", "ijwhost.dll", "vcruntime140_cor3.dll")
 APP_DIRS = ("AvaAvaDance_Data", "MonoBleedingEdge", "Extensions", "Mcp", "ShaderPackages", "ThirdPartyNotices")
 REQUIRED_FILES = (
     "AvaAvaDance_Data/globalgamemanagers", "AvaAvaDance_Data/Managed/AvaAvaDance.Runtime.dll",
@@ -23,7 +24,6 @@ REQUIRED_FILES = (
     "ThirdPartyNotices/WPF-LICENSE.txt",
 )
 
-# Official CVE-2025-59489 replacement for the Unity 2022.3.22f1 Windows x64 Mono release Player.
 ORIGINAL_PLAYER = "c2871ee449bef29e658380bf47f1a23839abde7d1e4dcb9bc1ada7a93ae08da6"
 PATCHED_PLAYER = "65eed96432dd0009dbc1dc3b7b664fd295df071b36b90907dc5bc8ecf9bb3ccc"
 PATCH_URL = ("https://security-patches.unity.com/bc0977e0-21a9-4f6e-9414-4f44b242110a/winplayers/"
@@ -65,7 +65,7 @@ def payload_files(app, work):
     for name in APP_DIRS:
         for folder, dirs, names in os.walk(app / name):
             for entry in [Path(folder), *(Path(folder) / item for item in (*dirs, *names))]:
-                if entry.lstat().st_file_attributes & 0x400:  # FILE_ATTRIBUTE_REPARSE_POINT
+                if entry.lstat().st_file_attributes & 0x400:
                     raise ValueError(f"Unexpected link in the build: {entry}")
             dirs[:] = sorted(item for item in dirs if not item.endswith("_DoNotShip") and item != "__pycache__")
             for item in sorted(names):

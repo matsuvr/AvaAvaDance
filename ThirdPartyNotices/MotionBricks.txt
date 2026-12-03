@@ -1,0 +1,14 @@
+MotionBricks Unity sample, Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+MotionBricks.cs and SomaSkeleton.cs were adapted from the sample under Apache-2.0.
+https://github.com/asus4/onnxruntime-unity-examples/tree/ef8c0506c311c3bd5c456e70adf1a697d7bdd063/Assets/Samples/MotionBricks
+
+AvaAvaDance adapted model setup, tensor lifetime and output validation, keeps foot
+contacts and exact endpoints, and provides its own retargeting and timeline integration.
+
+The MotionBricks-SOMA-RP-v1 weights are downloaded from NVIDIA by the application.
+Those weights are subject to the NVIDIA Open Model Agreement.
+https://github.com/NVlabs/motionbricks/blob/54fc563aeaaf819a753d72cc9fdc6713989cdd43/docs/soma_model.md
+
+The interval, stop, contact and key reduction behavior was informed by
+MMD-AINakawari (MIT-0), Copyright 2026 MMD-AINakawari contributors.
+https://github.com/BeamManP/MMD-AINakawari/tree/8706c9231e620053dbaab80515c98bf90390e65f

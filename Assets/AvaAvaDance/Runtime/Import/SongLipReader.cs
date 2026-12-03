@@ -7,7 +7,6 @@ using System.Text;
 
 namespace AvaAvaDance.Import
 {
-    // Score timing only: synthesized/edited phoneme timing and audio are not imported.
     public static class SongLipReader
     {
         public sealed class Note
@@ -76,7 +75,6 @@ namespace AvaAvaDance.Import
             foreach(var note in song.One("Score").Children.Where(n=>n.Name=="Note"))
                 notes.Add(new TickNote {Start=Integer(note.Value("Clock")), Duration=Integer(note.Value("Duration")),
                     Lyric=note.Value("Lyric"),Phoneme=note.Optional("Phoneme").Replace(',', ' ')});
-            // VoiSona uses 960 clocks per quarter note. Preserve the score's leading rests.
             return ConvertNotes(notes,tempos,960,0);
         }
         sealed class Node
@@ -91,8 +89,6 @@ namespace AvaAvaDance.Import
             public string Value(string name) => Values.TryGetValue(name,out var s)?s:throw Invalid();
             public string Optional(string name) => Values.TryGetValue(name,out var s)?s:"";
         }
-        // Bounded JUCE ValueTree reader. Unknown variants are skipped by their declared size.
-        // No JUCE/native libraries, synthesis engine, or voice databases are bundled.
         sealed class TreeReader
         {
             readonly byte[] data; int p, nodes;

@@ -13,7 +13,6 @@ namespace AvaAvaDance
         {
             if (track is MotionTrack<SwitchPose>)
                 return name == SceneModeName || drawOrder.Any(a => a.modelSwitch != track && a.label == name);
-            // An inactive light can return through Undo and needs its name on restore.
             return sceneTracks.Any(t => t != track && t.Name == name) ||
                 retainedLights.Any(l => l.Track != track && l.Track.Name == name);
         }
@@ -24,7 +23,6 @@ namespace AvaAvaDance
             var lamp = additionalLights.Find(l => l.Track == track);
             var prop = props.Find(p => p.Track == track);
             if (owner == null && lamp == null && prop == null) return;
-            // A model or accessory may have been imported with the old name since the edit.
             string unique = name;
             for (int i = 2; SceneNameInUse(track, unique); i++)
             {

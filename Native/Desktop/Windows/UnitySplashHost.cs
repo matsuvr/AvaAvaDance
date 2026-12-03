@@ -4,8 +4,6 @@ using System.Windows.Interop;
 
 namespace AvaAvaDance.Desktop;
 
-// WPF arranges, clips and hides this child HWND with the launch window. The
-// Player draws its built-in splash into a descendant owned by its own STA.
 internal sealed class UnitySplashHost : HwndHost
 {
     protected override HandleRef BuildWindowCore(HandleRef parent)

@@ -43,7 +43,6 @@ namespace AvaAvaDance
             BuildLayerSelector(bar);
             Box(bar, "status-spacer").style.flexGrow = 1;
             var tools = Box(bar, "workspace-tools", "row");
-            Action(tools, "キー設定", true, EditShortcuts).focusable = false;
             MenuRoot.RegisterCallback<KeyUpEvent>(e => {
                 if(symbol.Present)pressedSymbols.Remove(symbol.vk);
                 pressedKeys.Remove(e.keyCode); suppressedKeys.Remove(e.keyCode);
@@ -315,10 +314,10 @@ namespace AvaAvaDance
             switch (key)
             {
                 case KeyCode.Z:
-                    if(!modelMode && selectedTrack==cameraTrack && cameraTrack.Target==null)
-                        CommitKeys(EditKeys().Where(k=>k.track==cameraTrack).Select(k=>{
-                            var cam=(CameraPose)cameraTrack.KeyAt(k.frame);cam.Inactive=!cam.Inactive;
-                            return new KeyChange{Track=cameraTrack,Frame=k.frame,After=cam};
+                    if(!modelMode && selectedTrack is MotionTrack<CameraPose> cameraKeys && cameraKeys.Target==null)
+                        CommitKeys(EditKeys().Where(k=>k.track==cameraKeys).Select(k=>{
+                            var cam=(CameraPose)cameraKeys.KeyAt(k.frame);cam.Inactive=!cam.Inactive;
+                            return new KeyChange{Track=cameraKeys,Frame=k.frame,After=cam};
                         }));
                     break;
                 case KeyCode.Home: SetFrame(0); break;

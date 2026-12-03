@@ -105,7 +105,6 @@ API HRESULT ava_movie_video(Movie* m, const BYTE* rgba, int bytes) {
     CHECK(MFCreateMemoryBuffer(size, &buf));
     BYTE* dest;
     CHECK(buf->Lock(&dest, nullptr, nullptr));
-    // ReadPixels rows begin at the bottom. NV12 scanlines begin at the top.
     for (int y=0; y<h; y+=2) {
         for (int x=0; x<w; x+=2) {
             int r=0,g=0,b=0;

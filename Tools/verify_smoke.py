@@ -1,0 +1,154 @@
+"""Windows integration cases shared by the local and formal verification entry points."""
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+TESTS = ROOT / "Tests"
+
+
+@dataclass(frozen=True)
+class Smoke:
+    route: str
+    fixture: str
+    flags: tuple
+    verdict: str
+    files: tuple = ()
+    markers: tuple = ()
+
+
+CASES = {
+    "motion": Smoke("player", "triangle", ("-avaMotionSmoke",), "registered bone/morph/camera/light"),
+    "sizing": Smoke("player", "triangle", ("-avaFileSizingSmoke",), "PASS AvaMotion file sizing", ("sized.avamotion",)),
+    "file-io": Smoke("player", "shader", ("-avaFileIoSmoke",), "PASS standalone", ("scene.avamotion", "saved.avaproject"),
+                     ("AVA_FILE_IO PASS", "AVA_SHADER_RESTORE PASS", "AVA_SHADER_VALIDATED lilToon")),
+    "host": Smoke("player", "rig", ("-avaPhysicsBakeSmoke", "-avaProjectTransportSmoke", "-avaExtensionSmoke"),
+                  "PASS standalone", ("host.avaproject", "blobs.avaproject"), ("AVA_PHYSICS_BAKING PASS PhysBone", "AVA_PROJECT_TRANSPORT PASS")),
+    "vrm-constraints": Smoke("player", "vrm", ("-avaVrmConstraintSmoke",), "PASS VRM node and spring constraints", ("vrm-constraints.avaproject",)),
+    "movie": Smoke("player", "rig", ("-avaProductionSmoke", "-avaMovieEdgeSmoke"), "project/IK/physics/shadows/MP4",
+                   ("dance.avaproject", "dance.mp4", "segment.mp4"), ("AVA_PRODUCTION_OK",)),
+    "desktop-batch": Smoke("batch", "triangle", ("-avaMotionSmoke",), "registered bone/morph/camera/light"),
+    "workspace-editing": Smoke("desktop", "triangle", ("-avaWorkspaceEditingSmoke",), "PASS workspace editing",
+                               ("scaled.avaproject", "editing-workspace.png", "interpolation-curves.png")),
+    "workspace-layout": Smoke("desktop", "triangle", ("-avaWorkspaceLayoutSmoke",), "PASS workspace layout: 104 ",
+                              ("360x640-Channels.png",)),
+    "menu": Smoke("desktop", "rig", ("-avaMenuSmoke",), "MMD menus/keys/AvaMotion/VPD/AVI",
+                  ("menu.avi", "mmd-menu.png"), ("AVA_MOTION_PERFORMANCE PASS", "AVA_PRODUCTION_TOOLS PASS")),
+    "bone-layers": Smoke("desktop", "rig", ("-avaBoneLayerSmoke",), "PASS standalone",
+                         ("bone-layers.txt", "bone-layers.png")),
+    "curves": Smoke("desktop", "triangle", ("-avaCurveSmoke",), "PASS",
+                    ("curve-start.avaproject", "curve-track.txt", "palette-default.txt")),
+    "motionbricks": Smoke("inference", "inbetween", (), "PASS AI inbetweening",
+                           ("inbetween-vrm.avaproject", "inbetween-prefab.avaproject"), ("AVA_INBETWEEN_MODEL CPU FP32",)),
+}
+
+
+def run(command, log, *, cwd=ROOT, timeout=240, env=None):
+    print(subprocess.list2cmdline([str(part) for part in command]), file=log, flush=True)
+    with subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT) as process:
+        try:
+            code = process.wait(timeout)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            if os.name == "nt" and process.poll() is None:
+                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], stdout=log, stderr=log)
+            if process.poll() is None:
+                process.kill()
+            raise
+        if code:
+            raise subprocess.CalledProcessError(code, command)
+
+
+def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
+    if name == "unhosted":
+        run([exe, "-logFile", out / "player.log", "-avaSmokeOutput", out], log, cwd=exe.parent, timeout=30)
+        if not (out / "player.log").is_file() or (out / "settings").exists():
+            raise ValueError("Expected clean exit from the unhosted Unity Player")
+        return
+    if name == "desktop-placement":
+        run([sys.executable, TESTS / "check_main_window.py", exe, out / "windows"], log, timeout=480)
+        return
+    if name == "desktop-host":
+        env = dict(os.environ, AVA_UI_LANGUAGE="ja_JP")
+        run(["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
+             TESTS / "check_desktop_host.ps1", "-Application", exe, "-Results", out], log, env=env)
+        return
+    if name == "startup":
+        run([sys.executable, TESTS / "measure_startup.py", exe, out / "startup", "--runs", "5"], log, timeout=600)
+        return
+    if name in {"desktop-workflow", "repeated-open", "desktop-rtl"} or name.startswith("ime-"):
+        env = {k: v for k, v in os.environ.items() if k.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
+        if name == "desktop-rtl" or name.startswith("ime-"):
+            env["PYTHONIOENCODING"] = "utf-8"
+            hid = ["--hid-driver", ime_hid_driver] if ime_hid_driver else []
+            script, result, scenarios = ("check_desktop_rtl.py", "rtl", []) if name == "desktop-rtl" else (
+                "check_desktop_ime.py", "ime", [name])
+            run(["uv", "run", "--offline", "--script", TESTS / script, exe, out / result, *scenarios, *hid],
+                log, timeout=180, env=env)
+            return
+        repeat = ["--repeat", "10"] if name == "repeated-open" else []
+        run(["uv", "run", "--offline", "--script", TESTS / "check_desktop_workflow.py", exe, out / "workflow", *repeat],
+            log, timeout=360, env=env)
+        return
+
+    case = CASES[name]
+    fixture = out / "inputs"
+    fixture.mkdir()
+    flags = list(case.flags)
+    if case.fixture == "triangle":
+        package = fixture / "triangle.unitypackage"
+        run([sys.executable, TESTS / "make_smoke_package.py", "--output", package], log)
+        flags += ["-avaSmokePackage", package]
+    elif case.fixture == "rig":
+        run([sys.executable, TESTS / "make_production_fixture.py", "--output", fixture], log)
+        flags += ["-avaSmokePackage", fixture / "rig.unitypackage", "-avaSmokeWav", fixture / "beat.wav"]
+    elif case.fixture == "vrm":
+        for filename, options in [("spring.vrm", []), ("unconstrained.vrm", ["--unconstrained"])]:
+            model = fixture / filename
+            run([sys.executable, TESTS / "make_spring_bone_fixture.py", model, *options], log)
+            flags.append(model)
+    elif case.fixture == "inbetween":
+        vrm = fixture / "humanoid.vrm"
+        package = fixture / "humanoid.unitypackage"
+        run([sys.executable, TESTS / "make_spring_bone_fixture.py", vrm], log)
+        run([sys.executable, TESTS / "make_inbetween_fixture.py", package], log)
+        cache = Path(os.environ["AVA_MOTIONBRICKS_TEST_CACHE"]).resolve() if "AVA_MOTIONBRICKS_TEST_CACHE" in os.environ else fixture / "models"
+        flags += ["-avaInbetweenSmoke", cache, vrm, package]
+    elif case.fixture == "shader":
+        if shader_cases is None:
+            import verify_formal as formal
+            formal.check_jar()
+            for suffix in [".tla", ".cfg"]:
+                shutil.copyfile(formal.SUITE / ("ShaderRestore" + suffix), fixture / ("ShaderRestore" + suffix))
+            (fixture / "tmp").mkdir()
+            shader_cases = fixture / "shader-restore.jsonl"
+            with shader_cases.open("w", encoding="utf-8") as rows:
+                formal.model_check(fixture / "ShaderRestore.cfg", fixture, rows)
+        flags += [shader_cases, "-avaSmokePackage", TESTS / "liltoon-lts.unitypackage",
+                  "-avaExpectedShader", "lilToon", "-avaLateShaderPack", "-avaShaderPack",
+                  exe.parent / "ShaderPackages/liltoon/shaders.avadshader"]
+
+    entry = [] if case.route == "desktop" else ["-batchmode"]
+    run([exe, *entry, "-logFile", out / "player.log", "-avaSmokeOutput", out, *flags], log, cwd=exe.parent)
+    verdict = (out / "result.txt").read_text("utf-8-sig").strip()
+    if not verdict.startswith("PASS") or case.verdict not in verdict:
+        raise ValueError(f"Unexpected {name} verdict: {verdict}")
+    trace = (out / "player.log").read_text("utf-8-sig", errors="replace")
+    for marker in case.markers:
+        if marker not in trace:
+            raise ValueError(f"Missing {marker} in player.log")
+    for filename in case.files:
+        if not (out / filename).stat().st_size:
+            raise ValueError(f"Empty {filename}")
+    if name == "workspace-editing" and (out / case.files[1]).read_bytes() == (out / case.files[2]).read_bytes():
+        raise ValueError("WPF capture did not change after switching editors")
+    if name == "movie":
+        cold = out / "Cold"
+        cold.mkdir()
+        run([exe, "-batchmode", "-logFile", cold / "player.log", "-avaSmokeOutput", cold,
+             "-avaProjectSmoke", out / "dance.avaproject"], log, cwd=exe.parent)
+        if (cold / "result.txt").read_text("utf-8-sig").strip() != "PASS cold project open and export":
+            raise ValueError("Cold project export failed")
+        run([sys.executable, TESTS / "check_movie_output.py", out], log)

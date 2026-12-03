@@ -208,13 +208,14 @@ namespace AvaAvaDance
         string CurrentKeyArea(WorkspaceNode target)=>KeyArea(target)??mainKeyArea;
         void EditShortcuts()
         {
-            ShowDialog("ショートカット設定",out var body);
+            ShowDialog("ホットキー エディタ",out var body);
+            body.GetFirstAncestorOfType<ScrollView>().AddToClassList("hotkey-dialog");
             var names=new List<string>();
             names.AddRange(commands.Keys.Where(c=>(int)c<10000).Select(c=>"core."+c));names.AddRange(extensionCommands.Keys);
             var labels=new Dictionary<string,string>();
             void NameItems(MmdMenu.Entry group,string parent){
                 foreach(var entry in group.Children??Array.Empty<MmdMenu.Entry>()){
-                    if(entry.Japanese==null)continue;
+                    if(entry.Id==Command.Separator)continue;
                     var label=parent+" → "+entry.Label(englishMenus);
                     if(entry.Children?.Length>0)NameItems(entry,label);else{
                         var id=extensionCommands.FirstOrDefault(p=>p.Value==entry.Id).Key??"core."+entry.Id;
@@ -225,9 +226,10 @@ namespace AvaAvaDance
             foreach(var menu in combinedMenus)NameItems(menu,menu.Label(englishMenus));
             if(ribbonProfile)foreach(var binding in ribbonKeys){names.Add(binding.id);labels[binding.id]=binding.caption;}
             string Caption(string id)=>labels.TryGetValue(id,out var label)?label:id;
-            var scope=new DropdownField("操作範囲",keyAreas.ToList(),0);body.Add(scope);
-            var command=new DropdownField("操作",names,0,Caption,Caption);body.Add(command);
-            var keys=new TextField("キー"){isReadOnly=true};body.Add(keys);captureShortcut=keys;
+            var scope=new DropdownField("操作範囲",keyAreas.ToList(),0){name="hotkey-scope"};body.Add(scope);
+            var command=new DropdownField("操作",names,0,Caption,Caption){name="hotkey-command"};body.Add(command);
+            var keys=new TextField("キー"){name="hotkey-binding",isReadOnly=true};body.Add(keys);captureShortcut=keys;
+            keys.RegisterCallback<DetachFromPanelEvent>(_ => { if (captureShortcut == keys) captureShortcut = null; });
             string selectedChord="";
             var detail=new Label();body.Add(detail);
             var replace=new Toggle("この範囲の割当を置き換える");replace.style.display=DisplayStyle.None;body.Add(replace);
@@ -245,8 +247,10 @@ namespace AvaAvaDance
                     e.keyCode!=KeyCode.LeftAlt && e.keyCode!=KeyCode.RightAlt){selectedChord=Chord(e);keys.value=selectedChord;replace.value=false;replace.style.display=DisplayStyle.None;error.text="";}
                 e.StopImmediatePropagation();e.PreventDefault();
             },TrickleDown.TrickleDown);
-            Action(body,"割当を解除",true,()=>{selectedChord="";keys.value="";error.text="";});
-            Action(body,"適用",true,()=>{
+            var actions = Box(body, "hotkey-actions", "row");
+            Action(actions,"割当を解除",true,()=>{selectedChord="";keys.value="";error.text="";replace.style.display=DisplayStyle.None;});
+            Box(actions, "hotkey-spacer").style.flexGrow = 1;
+            Action(actions,"適用",true,()=>{
                 string chord=selectedChord;
                 if(chord.Length>0){
                     keyOverrides.TryGetValue(Prefix()+chord,out var previous);
@@ -261,8 +265,8 @@ namespace AvaAvaDance
                 foreach(var old in keyOverrides.Where(p=>p.Value==command.value && InScope(p.Key)).ToArray())keyOverrides.Remove(old.Key);
                 if(chord.Length>0)keyOverrides[Prefix()+chord]=command.value;
                 WorkspacePreferences.SetString(ShortcutPreference,string.Join("\n",keyOverrides.Select(p=>p.Key+"="+p.Value)));CloseDialog();
-            });
-            Action(body,"キャンセル",true,CloseDialog);
+            }).name="hotkey-apply";
+            Action(actions,"キャンセル",true,CloseDialog);
         }
     }
 }

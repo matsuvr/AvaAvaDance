@@ -17,8 +17,6 @@ namespace AvaAvaDance
 
         internal int NextDesktopWindowId() => ++nextMcpId;
 
-        // Rectangles are measured by WPF in window-local DIPs. Check the window
-        // instance as well as the document so late layouts cannot affect a replacement.
         long mainMeasuredLayout = -1;
 
         void ApplyDesktopGeometry(JObject message)
@@ -73,11 +71,11 @@ namespace AvaAvaDance
                 if (window?.Root?.panel == null) continue;
                 var panelRoot = window.Root.panel.visualTree;
                 var panelNodes = new JArray();
-                // A modal in the main window captures input across all desktop windows.
                 var inputRoot = active == root ? DesktopActiveRoot(panelRoot) : active;
                 AppendDesktopElement(panelRoot, 0, inputRoot, false, panelNodes);
                 var panelState = new JObject {
                     ["name"] = name, ["id"] = McpId(window.Root), ["title"] = window.DesktopTitle, ["top"] = false,
+                    ["language"] = workspaceLanguage,
                     ["width"] = window.DesktopWidth, ["height"] = window.DesktopHeight, ["layout"] = desktopDelivery.Layout, ["nodes"] = panelNodes
                 };
                 AppendCommandMenu(panelState, panelRoot, inputRoot);
@@ -89,7 +87,7 @@ namespace AvaAvaDance
                 var size = previewWindowSize;
                 var bounds = DesktopRect(new Rect(0, 0, size.x, size.y));
                 var preview = new JObject {
-                    ["name"] = "preview", ["id"] = previewWindowId, ["title"] = "AvaAvaDance プレビュー",
+                    ["name"] = "preview", ["id"] = previewWindowId, ["title"] = "AvaAvaDance プレビュー", ["language"] = workspaceLanguage,
                     ["width"] = size.x, ["height"] = size.y, ["top"] = previewTop,
                     ["nodes"] = new JArray(new JObject {
                         ["id"] = previewWindowId, ["kind"] = "viewport", ["bounds"] = bounds, ["clip"] = bounds,
@@ -101,7 +99,8 @@ namespace AvaAvaDance
             }
             var viewBounds = viewport.worldBound;
             var snapshot = new JObject {
-                ["title"] = DesktopDocumentTitle(), ["width"] = width, ["height"] = height,
+                ["title"] = DesktopDocumentTitle(), ["untitled"] = projectPath == null, ["language"] = workspaceLanguage,
+                ["width"] = width, ["height"] = height,
                 ["viewport"] = DesktopRect(float.IsFinite(viewBounds.x + viewBounds.y + viewBounds.width + viewBounds.height) ? viewBounds : Rect.zero),
                 ["viewportId"] = McpId(viewport), ["fullscreen"] = fullPreview, ["nodes"] = nodes, ["windows"] = windows
             };
@@ -131,6 +130,7 @@ namespace AvaAvaDance
                 },
                 ["tip"] = element.tooltip ?? ""
             };
+            if (element.authoredText) node["authoredText"] = true;
             if (!element.enabledInHierarchy && acceptsInput && !string.IsNullOrEmpty(element.tooltip)) node["disabledTip"] = true;
             AppendControlState(element, node);
             desktopTargets[id] = element;
@@ -145,7 +145,7 @@ namespace AvaAvaDance
             if (plotData.TryGetValue(e, out _)) return "plot";
             if (timelinePlots.TryGetValue(e, out _)) return "canvas";
             return e switch {
-                RibbonGlyph => "icon", ScrollView => "scroll", Foldout => "foldout", MinMaxSlider => "range", RadioButtonGroup => "radioGroup",
+                RibbonGlyph => "icon", MoviePreviewImage => "image", ScrollView => "scroll", Foldout => "foldout", MinMaxSlider => "range", RadioButtonGroup => "radioGroup",
                 Button => "button", Toggle => "toggle", RadioButton => "toggle", DropdownField => "choice",
                 Slider => "slider", SliderInt => "slider", IntegerField => "integer", FloatField => "number",
                 TextField field => field.multiline ? "multiline" : "text", TextElement => "label", _ => "panel"
@@ -156,6 +156,7 @@ namespace AvaAvaDance
         {
             if (plotData.TryGetValue(e, out var readPlot)) node["plot"] = readPlot();
             if (e is RibbonGlyph glyph) node["icon"] = glyph.Key;
+            if (e is MoviePreviewImage image) node["png"] = image.Png;
             object value = ControlValue(e);
             string fieldLabel = e switch {
                 FloatField n => n.label, IntegerField i => i.label, TextField s => s.label,
@@ -182,6 +183,7 @@ namespace AvaAvaDance
             if (e is DropdownField choice)
             {
                 node["choices"] = new JArray(choice.choices);
+                if (choice.authoredChoiceStart >= 0) node["authoredChoiceStart"] = choice.authoredChoiceStart;
                 if (choice.formatListItemCallback != null)
                     node["choiceLabels"] = new JArray(choice.choices.Select(choice.formatListItemCallback));
                 if (choice.formatSelectedValueCallback != null)

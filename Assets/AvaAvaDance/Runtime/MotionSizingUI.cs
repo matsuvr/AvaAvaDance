@@ -174,7 +174,6 @@ namespace AvaAvaDance
                         SourceToScene = SizingSceneMatrix(sourceModel.rigToScene),
                         TargetToScene = SizingSceneMatrix(targetModel.rigToScene)
                     };
-                    // All Unity objects are read on the UI thread. The worker owns only SDK values.
                     var snapshot = SnapshotMotion();
                     var sourceRig = JsonUtility.FromJson<RigProfile>(JsonUtility.ToJson(sourceModel.rigProfile));
                     var targetRig = JsonUtility.FromJson<RigProfile>(JsonUtility.ToJson(targetModel.rigProfile));
@@ -192,7 +191,6 @@ namespace AvaAvaDance
                         sourceModel.rigProfile != sourceRigIdentity || targetModel.rigProfile != targetRigIdentity)
                         throw new InvalidOperationException("対象モデルが変更されています。もう一度実行してください。");
                     ValidateSizingInputs(snapshot, request);
-                    // One application is one undo operation, including optional morph/camera edits.
                     ApplyMotionChanges(result.Document, result.Edits);
                     ChooseMode(targetModel.label);
                     if (result.Edits.Length > 0) {
@@ -251,7 +249,6 @@ namespace AvaAvaDance
             }).ToArray();
         }
 
-        // Unity multiplies column vectors; System.Numerics multiplies row vectors.
         static System.Numerics.Matrix4x4 SizingSceneMatrix(Matrix4x4 matrix) => new System.Numerics.Matrix4x4(
             matrix.m00, matrix.m10, matrix.m20, matrix.m30,
             matrix.m01, matrix.m11, matrix.m21, matrix.m31,

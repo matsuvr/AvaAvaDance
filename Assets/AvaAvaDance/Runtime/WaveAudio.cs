@@ -17,7 +17,7 @@ namespace AvaAvaDance
         long audioCycle;
         int audioStartFrame;
         Slider soundVolume;
-        int AudioLastFrame => peaks.Length == 0 ? 0 : Mathf.Min(MaxFrame, audioStartFrame + peaks.Length - 1);
+        int AudioLastFrame => Mathf.Max(MixEnd, peaks.Length == 0 ? 0 : Mathf.Min(MaxFrame, audioStartFrame + peaks.Length - 1));
 
         void BuildWaveControls(WorkspaceNode playback)
         {
@@ -196,17 +196,30 @@ namespace AvaAvaDance
 
         void PlayAudioAt(int atFrame, bool scrub = false)
         {
-            if (soundtrack.clip == null || muteWave) return;
-            long sample = AudioPlacement.SampleAtFrame(atFrame, audioStartFrame, soundtrack.clip.frequency);
+            if (muteWave) return;
+            foreach (var t in mixTracks) PlayClipAt(t.source, atFrame, t.clip.start, scrub);
+            PlayClipAt(soundtrack, atFrame, audioStartFrame, scrub);
+        }
+
+        void StopAllAudio()
+        {
             soundtrack.Stop();
-            if (sample < 0) {
-                if (!scrub) { soundtrack.timeSamples = 0; soundtrack.PlayScheduled(AudioSettings.dspTime + (audioStartFrame - atFrame) / 30.0); }
+            foreach (var t in mixTracks) t.source.Stop();
+        }
+
+        static void PlayClipAt(AudioSource source, int atFrame, int start, bool scrub)
+        {
+            if (source.clip == null) return;
+            long sample = AudioPlacement.SampleAtFrame(atFrame, start, source.clip.frequency);
+            source.Stop();
+            if (atFrame < start) {
+                if (!scrub) { source.timeSamples = 0; source.PlayScheduled(AudioSettings.dspTime + (start - atFrame) / 30.0); }
                 return;
             }
-            if (sample >= soundtrack.clip.samples) return;
-            soundtrack.timeSamples = (int)sample;
-            soundtrack.Play();
-            if (scrub) soundtrack.SetScheduledEndTime(AudioSettings.dspTime + 1.0/30);
+            if (sample >= source.clip.samples) return;
+            source.timeSamples = (int)sample;
+            source.Play();
+            if (scrub) source.SetScheduledEndTime(AudioSettings.dspTime + 1.0/30);
         }
     }
 }

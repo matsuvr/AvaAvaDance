@@ -95,8 +95,6 @@ namespace AvaAvaDance.Import
                 var j = joints[n];
                 var offset = j.Offset;
                 rest[n] = Matrix4x4.Translate(new Vector3(-offset.x,offset.y,offset.z));
-                // Some exporters write absolute local positions (also on child joints).
-                // Select the convention nearest the bind offset on the translated axes.
                 float absolute = 0, relative = 0;
                 for (int c=0; c<j.Channels.Length; c++)
                 {

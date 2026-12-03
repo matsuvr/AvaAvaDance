@@ -39,7 +39,6 @@ namespace AvaAvaDance
             var joints = new HashSet<Transform>(owner.dynamicLinks.Select(link => link.Bone.Joint));
             foreach (var link in owner.dynamicLinks)
                 foreach (var child in link.Children ?? Array.Empty<Transform>()) joints.Add(child);
-            // Spring stretch can move a terminal child which has no dynamic link of its own.
             var bones = owner.bones.Where(b => joints.Contains(b.Joint)).Distinct().ToArray();
             if (bones.Length == 0) throw new ArgumentException("物理ボーンがありません。");
             PhysicsBakeRange.Validate(first, last, MaxFrame, bones.Length, MaxBakeKeys);
@@ -85,8 +84,6 @@ namespace AvaAvaDance
             string failure = null;
             physicsBaking = true;
             try {
-                // Read the track's immutable bind origin rather than deriving it from a
-                // currently physics-displaced joint. Restore every preview immediately.
                 for (int i = 0; i < bones.Length; i++) {
                     var bone = bones[i];
                     var value = bone.Track.Current;
@@ -100,8 +97,6 @@ namespace AvaAvaDance
                 }
                 physicsMode = PhysicsMode.Trace;
                 foreach (var model in actors) ClearSimulation(model);
-                // PhysBone integrates at 60 Hz. Visiting every frame also makes the
-                // warm-up cancellable instead of seeking once across a large interval.
                 var slice = System.Diagnostics.Stopwatch.StartNew();
                 for (int at = 0; at <= last && !cancelPhysicsBake; at++) {
                     try {
@@ -122,8 +117,6 @@ namespace AvaAvaDance
                             }
                     } catch (Exception ex) { failure = ex.Message; break; }
                     if (at == last) complete = true;
-                    // Give the dialog its first frame, then return control between
-                    // samples as soon as this slice has used its main-thread budget.
                     if (at == 0 || slice.ElapsedMilliseconds >= BakeSliceMilliseconds) {
                         progress.text = (at < first ? "事前演算 " : "焼き込み ") + at + " / " + last;
                         yield return null;
@@ -133,8 +126,6 @@ namespace AvaAvaDance
             } finally {
                 physicsMode = oldMode;
                 foreach (var model in actors) if (model.avatar != null) ClearSimulation(model);
-                // Evaluation does not change keys. Cancellation restores the original
-                // frame and drafts; no partial bake is ever committed.
                 for (int i = 0; i < tracks.Length; i++) tracks[i].Restore(drafts[i]);
                 foreach (var item in transforms) if (item.joint != null) {
                     item.joint.localPosition = item.position; item.joint.localRotation = item.rotation; item.joint.localScale = item.scale;

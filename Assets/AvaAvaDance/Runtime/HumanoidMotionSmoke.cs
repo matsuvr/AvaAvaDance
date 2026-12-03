@@ -12,7 +12,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // Sample evaluated joints in avatar-facing space, with standing hip height as the unit.
         string SampleHumanoidSkeleton(string avatarPath,string motionPath,string output)
         {
             if (IsVrm(avatarPath))
@@ -47,7 +46,6 @@ namespace AvaAvaDance
             return $"PASS {end+1} frames, {actor.humanBones.Count} joints";
         }
 
-        // Player regression for the four Go Wild exports; the external files stay with their owner.
         string CheckHumanoidMotion(string avatarPath,string source,string output)
         {
             var asset=ReadVrmFile(avatarPath);
@@ -212,8 +210,6 @@ namespace AvaAvaDance
                 LoadMotion(output);
                 if(Content()!=after)throw new Exception("Sized native motion round trip");
             }finally{
-                // Loading a motion intentionally discards history for its tracks. Keep
-                // this nested smoke independent of the caller's import/undo checks.
                 RestoreMotion(original,true);
                 undo.Clear();foreach(var item in undoBefore)undo.Push(item);
                 redo.Clear();foreach(var item in redoBefore)redo.Push(item);
@@ -222,7 +218,6 @@ namespace AvaAvaDance
             if(Content()!=before)throw new Exception("Native sizing smoke restoration");
         }
 
-        // Quaternion.Angle rounds small discrepancies down to zero.
         static double RotationError(Quaternion a, Quaternion b)
         {
             double Dot(Quaternion x, Quaternion y) => (double)x.x*y.x+(double)x.y*y.y+(double)x.z*y.z+(double)x.w*y.w;

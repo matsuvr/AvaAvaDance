@@ -1,7 +1,5 @@
 namespace AvaAvaDance
 {
-    // A resize invalidates even a frame whose dimensions happen to match again.
-    // Document numbers are owned by the editor and advance on load/new/rollback.
     internal sealed class DesktopDelivery
     {
         internal bool Open { get; private set; } = true;

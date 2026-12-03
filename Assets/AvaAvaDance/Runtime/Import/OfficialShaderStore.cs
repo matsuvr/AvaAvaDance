@@ -45,8 +45,6 @@ namespace AvaAvaDance.Import
         }
         public static string CacheDirectory(OfficialShaderRelease release) => Path.Combine(VerificationCacheRoot ?? Path.Combine(Application.persistentDataPath, "ShaderPackages"), release.Id, release.Version);
 
-        // Pre-verify consented shader packs and pre-parse their pass tables on a worker
-        // thread while the splash screen is running. Verification conditions are unchanged.
         internal static void BeginPreload()
         {
             if (preloadTask != null) return;
@@ -56,8 +54,6 @@ namespace AvaAvaDance.Import
             preloadedCacheRoot = cacheRoot;
             preloadTask = Task.Run(() =>
             {
-                // Warm Newtonsoft.Json (JObject, StringEnumConverter, serialization) and
-                // socket/Winsock JIT off the main thread during the splash screen.
                 var warmObj = JObject.Parse("{\"type\":\"warmup\",\"n\":1}");
                 _ = warmObj.ToString(Formatting.None);
                 var warmSerializer = JsonSerializer.Create(new JsonSerializerSettings {
@@ -136,7 +132,6 @@ namespace AvaAvaDance.Import
             return pack;
         }
 
-        // Path-based API for callers that manage loading themselves.
         public static async Task<string> Prepare(OfficialShaderRelease release, IProgress<string> progress, CancellationToken cancellation)
         {
             string pack = ValidatePayload(release);

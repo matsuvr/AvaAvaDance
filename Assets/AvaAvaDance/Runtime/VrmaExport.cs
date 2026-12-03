@@ -13,8 +13,6 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        // Keep both ends of a hold. Otherwise linear interpolation would start
-        // moving a stationary joint before the frame where it actually moves.
         sealed class RotationSamples
         {
             internal readonly List<int> Frames = new();
@@ -86,7 +84,7 @@ namespace AvaAvaDance
 
         async Task AppendSceneCamera(ExportingGltfData data, glTFAnimation animation, List<int> roots, IAwaitCaller caller, CancellationToken cancellation)
         {
-            var initial = cameraTrack.Sample(0);
+            var initial = SampleShot(0);
             var gltf = data.Gltf;
             var camera = new glTFCamera { name = cameraTrack.Name, type = initial.Perspective ? ProjectionType.Perspective : ProjectionType.Orthographic };
             float yfov = initial.ViewAngle * Mathf.Deg2Rad;
@@ -100,7 +98,7 @@ namespace AvaAvaDance
             gltf.cameras.Add(camera);
             roots.Add(gltf.nodes.Count);
             gltf.nodes.Add(new glTFNode { name = cameraTrack.Name, camera = 0 });
-            int count = cameraTrack.LastFrame + 1;
+            int count = 1 + (shotTrack == null ? cameraTrack.LastFrame : Math.Max(Math.Max(cameraTrack.LastFrame, shotTrack.LastFrame), Math.Max(cameraB.LastFrame, cameraC.LastFrame)));
             var positions = new Vector3[count];
             var rotations = new RotationSamples();
             var basis = Quaternion.LookRotation(-front, Vector3.up);
@@ -111,7 +109,7 @@ namespace AvaAvaDance
                     await caller.NextFrameIfTimedOut();
                     cancellation.ThrowIfCancellationRequested();
                 }
-                var pose = cameraTrack.Sample(f);
+                var pose = SampleShot(f);
                 var rotation = basis * Quaternion.Euler(pose.Angles);
                 var center = (pose.Center - CameraPose.Initial.Center) * SceneUnit;
                 var position = center - rotation * Vector3.forward * (pose.Distance * SceneUnit);
@@ -180,8 +178,6 @@ namespace AvaAvaDance
                     if (children.Length > 0) gltf.nodes[i].children = children;
                 }
 
-                // Sample registered FK, IK and model node constraints in timeline order.
-                // Restore live edits and the solved joint transforms even on failure.
                 var original = owner.bones.Select(b => (b, b.Track.Current, b.Joint.localRotation, b.Joint.localPosition)).ToArray();
                 var switches = owner.modelSwitch.Current;
                 bool visible = owner.avatar.activeSelf;

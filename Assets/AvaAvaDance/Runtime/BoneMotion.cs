@@ -78,7 +78,6 @@ namespace AvaAvaDance
             var extra = constraintJoints == null ? null : new HashSet<Transform>(constraintJoints);
             if (extra != null)
             {
-                // Keep existing track names when a constraint adds another node with the same name.
                 extra.ExceptWith(joints);
                 editable = editable.Concat(hierarchy.Where(extra.Contains));
             }
@@ -111,12 +110,12 @@ namespace AvaAvaDance
                 actor.bones.Find(b => b.Joint.name.Equals("Hips", System.StringComparison.OrdinalIgnoreCase)) ??
                 actor.bones.Find(b => weighted.Contains(b.Joint)) ?? actor.bones.FirstOrDefault();
             boneList.choices = actor.bones.Select(b => b.Track.Name).ToList();
+            boneList.authoredChoiceStart = 0;
             boneTool = BoneTool.Select;
         }
 
         void ReleaseBones()
         {
-            // Model tracks refer to this particular imported hierarchy.
             if (actor.modelTracks.Count > 0)
             {
                 DiscardHistory(undo, actor.modelTracks.Contains); DiscardHistory(redo, actor.modelTracks.Contains);
@@ -305,7 +304,7 @@ namespace AvaAvaDance
             }
             else if (!modelMode)
             {
-                var pose = cameraTrack.Current;
+                var pose = EditingCamera.Current;
                 if (rotate) pose.Angles += axis * degrees;
                 else pose.Center += axis * (distance / SceneUnit);
                 PreviewCameraPose(pose);
@@ -323,7 +322,7 @@ namespace AvaAvaDance
         {
             float height = previewCamera.orthographic ? previewCamera.orthographicSize :
                 Mathf.Abs(ViewportView.Distance * SceneUnit) * Mathf.Tan(previewCamera.fieldOfView * Mathf.Deg2Rad * .5f);
-            return 2 * height / Mathf.Max(1, viewport.contentRect.height);
+            return 2 * height / Mathf.Max(1, TraceSceneArea(viewport.contentRect).height);
         }
 
         void DragBone(Vector2 delta,RotationGesture gesture=RotationGesture.Normal)
@@ -348,7 +347,7 @@ namespace AvaAvaDance
         bool ProjectJoint(Transform joint, out Vector2 point)
         {
             var v = previewCamera.WorldToViewportPoint(joint.position);
-            point = new Vector2(v.x * overlay.contentRect.width, (1 - v.y) * overlay.contentRect.height);
+            point = ProjectInScene(v);
             return v.z > previewCamera.nearClipPlane && v.x >= 0 && v.x <= 1 && v.y >= 0 && v.y <= 1;
         }
 
@@ -386,8 +385,6 @@ namespace AvaAvaDance
                 ProjectRigHandles(rig);
                 if (!showMarkers) return rig;
             }
-            // Determine marker roles once per draw, rather than scanning every
-            // physics link and IK chain for each visible bone.
             HashSet<BoneBinding> dynamicBones=null, ikHandles=null;
             if(showBodies && actor.dynamicLinks.Count>0){
                 dynamicBones=new HashSet<BoneBinding>();

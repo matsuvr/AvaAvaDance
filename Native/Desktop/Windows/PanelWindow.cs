@@ -57,6 +57,9 @@ internal sealed class PanelWindow : Window
         document = generation;
         if (model.TryGetProperty("top", out var top)) Topmost = top.ValueKind == JsonValueKind.True;
         View.Apply(model, generation);
+        Language = View.Locale.Language;
+        string title = View.Locale.Message(model.GetProperty("title").GetString() ?? "");
+        if (Title != title) Title = title;
     }
 
     internal void Dismiss()

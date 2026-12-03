@@ -55,8 +55,6 @@ namespace AvaAvaDance
             {
                 mcp = new McpEndpoint(processId, Application.dataPath, McpDispatch);
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-                // The Windows message loop still runs when an unfocused player suspends Update.
-                // The timer runs on Unity's thread. Dispatch stays in Update, outside native dialogs.
                 mcpWake = (_, __, ___, ____) => WakePendingMcp();
                 mcpTimer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 200, mcpWake);
                 if (mcpTimer == UIntPtr.Zero) throw new InvalidOperationException("Could not install MCP wake timer.");
@@ -137,7 +135,8 @@ namespace AvaAvaDance
                     notes = bookmarkMemos, selectedRows = selectedRows.Select(t => t.Id),
                     selectedKeys = selectedKeys.Select(k => new { track = k.track.Id, k.frame }) });
                 case "audio": return Json(new { name = soundtrack.clip?.name, samples = soundtrack.clip?.samples,
-                    channels = soundtrack.clip?.channels, frequency = soundtrack.clip?.frequency, soundtrack.volume, muteWave, scrubSound, loadingWave });
+                    channels = soundtrack.clip?.channels, frequency = soundtrack.clip?.frequency, soundtrack.volume, muteWave, scrubSound, loadingWave,
+                    tracks = mixTracks.Select(t => new { t.clip.id, t.clip.name, t.clip.start, t.clip.gain, samples = t.source.clip.samples, rate = t.source.clip.frequency }) });
                 case "render": return Json(new { output = JObject.Parse(JsonUtility.ToJson(movie)),
                     view = JObject.Parse(JsonUtility.ToJson(viewOptions)), fpsLimit, screenMode, groundShadow, showSelfShadow, exporting });
                 case "physics": return Json(new { mode = physicsMode, physicalFloor, forceOnPlayback,
@@ -223,8 +222,6 @@ namespace AvaAvaDance
                 }
                 case "sample": return Json(SampleMotion(owner, trackId, (float)args["frame"]));
             }
-            // A confirmation click starts a new action with its own paths. File choices
-            // for one action follow its asynchronous continuations on the Unity thread.
             var paths = new Queue<string>(args["paths"]?.ToObject<string[]>() ?? Array.Empty<string>());
             var action = new McpAction();
             currentMcpAction.Value = action;

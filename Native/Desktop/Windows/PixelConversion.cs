@@ -5,8 +5,6 @@ namespace AvaAvaDance.Desktop;
 
 internal static class PixelConversion
 {
-    // Both formats have the same alpha and green channels. Operate on whole pixels,
-    // leaving any unused bytes in the pooled buffer outside the supplied span alone.
     internal static void RgbaToBgra(Span<byte> bytes)
     {
         var pixels = MemoryMarshal.Cast<byte, uint>(bytes);

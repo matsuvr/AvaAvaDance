@@ -61,7 +61,6 @@ namespace AvaAvaDance
                 var asset=owner.modelAssets.FirstOrDefault(m=>m.Guid==owner.modelGuid);
                 if(asset==null)continue;
                 string folder=string.IsNullOrEmpty(asset.ContainerPath)?null:Path.GetDirectoryName(asset.ContainerPath);
-                // A virtual base also resolves sibling files when the original archive is offline.
                 string root=folder??Path.Combine(Path.GetTempPath(),"ava-project-assets",owner.id);
                 var files=owner.modelAssets.Where(a=>a.HasAsset).GroupBy(a=>Path.GetFullPath(Path.Combine(root,a.Path)),StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
