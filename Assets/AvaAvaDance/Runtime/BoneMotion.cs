@@ -83,16 +83,14 @@ namespace AvaAvaDance
             }
             foreach (var joint in editable)
             {
-                Vector3 restPosition = joint.localPosition;
-                Quaternion restRotation = joint.localRotation;
+                joint.GetLocalPositionAndRotation(out var restPosition, out var restRotation);
                 var vrmGaze = joint == actor.gaze ? actor.vrm : null;
                 string name = string.IsNullOrWhiteSpace(joint.name) ? "ボーン" : joint.name;
                 string label = name;
                 for (int n = 2; !labels.Add(label); n++) label = name + " (" + n + ")";
                 var track = new MotionTrack<BonePose>(label, BonePose.Rest, BonePose.Blend, pose =>
                 {
-                    joint.localPosition = restPosition + pose.Position;
-                    joint.localRotation = restRotation * pose.Rotation;
+                    joint.SetLocalPositionAndRotation(restPosition + pose.Position, restRotation * pose.Rotation);
                     if (vrmGaze != null)
                     {
                         var angles = SignedAngles(pose.Rotation);

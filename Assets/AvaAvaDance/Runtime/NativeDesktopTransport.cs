@@ -6,6 +6,8 @@ using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -35,7 +37,8 @@ namespace AvaAvaDance
     {
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int PollDesktop(IntPtr buffer, int capacity);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void PublishDesktop([In] byte[] bytes, int length);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void PresentDesktop([In] byte[] rgba, int width, int height,
+        /// <summary>The host copies the pixels before returning. The pointer cannot be retained.</summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void PresentDesktop(IntPtr rgba, int width, int height,
             long document, long layout);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int CaptureDesktop(long request, int maxDimension, int windowId, long document, long layout,
             IntPtr destination, int capacity);
@@ -47,7 +50,6 @@ namespace AvaAvaDance
         PresentDesktop presentDesktop;
         Coroutine desktopLoop;
         byte[] desktopInput = new byte[4096];
-        byte[] desktopPixels;
         float desktopWidth, desktopHeight, desktopScale = 1;
         long readbackLayout, readbackDocument;
         AsyncGPUReadbackRequest readback;
@@ -286,11 +288,11 @@ namespace AvaAvaDance
             }
         }
 
-        void SendDesktopPixels(Unity.Collections.NativeArray<byte> data, int w, int h)
+        unsafe void SendDesktopPixels(NativeArray<byte> data, int w, int h)
         {
-            if (desktopPixels == null || desktopPixels.Length != data.Length) desktopPixels = new byte[data.Length];
-            data.CopyTo(desktopPixels);
-            presentDesktop(desktopPixels, w, h, documentGeneration, desktopDelivery.Layout);
+            if (data.Length < (long)w * h * 4) return;
+            var pixels = (IntPtr)NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(data);
+            presentDesktop(pixels, w, h, documentGeneration, desktopDelivery.Layout);
         }
     }
 }

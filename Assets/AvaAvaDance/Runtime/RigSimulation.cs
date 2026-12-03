@@ -122,10 +122,9 @@ namespace AvaAvaDance
             for (int n=2; actor.modelTracks.Any(t=>t.Name==unique); n++) unique=label+" ("+n+")";
             var target = new GameObject(unique).transform;
             target.SetParent(parent,false); target.SetPositionAndRotation(tip.position,tip.rotation);
-            Vector3 rest = target.localPosition; Quaternion rotation = target.localRotation;
-            var track = new MotionTrack<BonePose>(unique,BonePose.Rest,BonePose.Blend,p=>{
-                target.localPosition=rest+p.Position; target.localRotation=rotation*p.Rotation;
-            });
+            target.GetLocalPositionAndRotation(out var rest, out var rotation);
+            var track = new MotionTrack<BonePose>(unique, BonePose.Rest, BonePose.Blend,
+                pose => target.SetLocalPositionAndRotation(rest + pose.Position, rotation * pose.Rotation));
             var binding = new BoneBinding { Joint=target, Track=track, RestRotation=rotation, EditingBasis=Quaternion.identity };
             var chain = new LimbIK { Upper=upper, Lower=lower, Tip=tip, Handle=binding };
             if (lower != null) {

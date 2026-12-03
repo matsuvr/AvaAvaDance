@@ -102,6 +102,11 @@ namespace AvaAvaDance
         CommandBuffer cameraFinish;
         int finishMode = -1;
         static readonly int FinishBuffer = Shader.PropertyToID("_AvaFinishBuffer");
+        static readonly int FinishLook = Shader.PropertyToID("_Look");
+        static readonly int FinishSaturation = Shader.PropertyToID("_Saturation");
+        static readonly int FinishReference = Shader.PropertyToID("_Reference");
+        static readonly int FinishReferencePlacement = Shader.PropertyToID("_ReferencePlacement");
+        static readonly int FinishTrace = Shader.PropertyToID("_Trace");
 
         void PrepareCameraFinish()
         {
@@ -121,12 +126,12 @@ namespace AvaAvaDance
             }
             if (look?.blur > 0) previewCamera.depthTextureMode |= DepthTextureMode.Depth;
             var material = cameraFinishMaterial;
-            material.SetVector("_Look", new Vector4(look?.focus ?? 3, look?.blur ?? 0, look?.glow ?? 0, look?.exposure ?? 0));
-            material.SetFloat("_Saturation", look?.saturation ?? 1);
-            material.SetTexture("_Reference", video);
+            material.SetVector(FinishLook, new Vector4(look?.focus ?? 3, look?.blur ?? 0, look?.glow ?? 0, look?.exposure ?? 0));
+            material.SetFloat(FinishSaturation, look?.saturation ?? 1);
+            material.SetTexture(FinishReference, video);
             var placement = CurrentBackdropPlacement(true);
-            material.SetVector("_ReferencePlacement", new Vector4(placement.x, placement.y, placement.scale, 0));
-            material.SetVector("_Trace", new Vector4(mode, trace?.opacity ?? 0, previewCamera.aspect, video != null ? video.width / (float)Math.Max(1, video.height) : 1));
+            material.SetVector(FinishReferencePlacement, new Vector4(placement.x, placement.y, placement.scale, 0));
+            material.SetVector(FinishTrace, new Vector4(mode, trace?.opacity ?? 0, previewCamera.aspect, video != null ? video.width / (float)Math.Max(1, video.height) : 1));
             if (finishMode >= 0) return;
             finishMode = mode;
             cameraFinish.GetTemporaryRT(FinishBuffer, -1, -1, 0, FilterMode.Bilinear, RenderTextureFormat.Default);

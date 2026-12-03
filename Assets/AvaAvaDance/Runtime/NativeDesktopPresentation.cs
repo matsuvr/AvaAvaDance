@@ -117,10 +117,13 @@ namespace AvaAvaDance
             bool acceptsInput = element == active || active.Contains(element);
             wheel |= element.HasCallback<WheelEvent>();
             var kind = DesktopKind(element);
+            var style = new JObject();
+            foreach (var declaration in element.style.CssValues)
+                style[declaration.Key] = declaration.Value;
             var node = new JObject {
                 ["id"] = id, ["parent"] = parent, ["type"] = element.AutomationType, ["kind"] = kind,
                 ["name"] = element.name ?? "", ["classes"] = new JArray(element.GetClasses()),
-                ["style"] = JObject.FromObject(element.style.CssValues.ToDictionary(pair => pair.Key, pair => pair.Value)),
+                ["style"] = style,
                 ["enabled"] = element.enabledInHierarchy, ["active"] = acceptsInput,
                 ["focusable"] = element.focusable, ["hit"] = element.pickingMode == PickingMode.Position, ["wheel"] = wheel,
                 ["text"] = element switch {

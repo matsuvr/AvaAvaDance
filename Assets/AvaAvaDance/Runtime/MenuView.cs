@@ -183,6 +183,9 @@ namespace AvaAvaDance
         Texture2D backdropImage;
         VideoPlayer videoPlayer;
         Material backdropMaterial;
+        static readonly int BackdropAspect = Shader.PropertyToID("_Aspect");
+        static readonly int BackdropBorder = Shader.PropertyToID("_Border");
+        static readonly int BackdropPlacementProperty = Shader.PropertyToID("_Placement");
         CommandBuffer backdropCommands;
         byte[] imageBytes, videoBytes;
         string cachedVideo;
@@ -260,10 +263,10 @@ namespace AvaAvaDance
             if (backdropCommands == null) return;
             Texture texture = backdrop.Kind == MovieBackdrop.Video ? video : backdrop.Kind == MovieBackdrop.Image ? backdropImage : null;
             if (texture != null) {
-                backdropMaterial.SetFloat("_Aspect", texture.width / (float)texture.height / previewCamera.aspect);
-                backdropMaterial.SetColor("_Border", previewCamera.backgroundColor);
+                backdropMaterial.SetFloat(BackdropAspect, texture.width / (float)texture.height / previewCamera.aspect);
+                backdropMaterial.SetColor(BackdropBorder, previewCamera.backgroundColor);
                 var placement = CurrentBackdropPlacement(backdrop.Kind == MovieBackdrop.Video);
-                backdropMaterial.SetVector("_Placement", new Vector4(placement.x, placement.y, placement.scale, 0));
+                backdropMaterial.SetVector(BackdropPlacementProperty, new Vector4(placement.x, placement.y, placement.scale, 0));
             }
             bool gradient = backdrop.Kind == MovieBackdrop.Gradient;
             if (lastBackdrop == texture && gradientBackdrop == gradient) return;
