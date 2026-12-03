@@ -15,6 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="WorkspaceTheme.css" LogicalName="WorkspaceTheme.css" />
+    <EmbeddedResource Include="McpTools.json" LogicalName="McpTools.json" />
     <EmbeddedResource Include="Localization/WorkspaceStrings.json" LogicalName="WorkspaceStrings.json" />
     <None Include="../../../ThirdPartyNotices/Unity-Trademarks.txt" Link="ThirdPartyNotices/Unity-Trademarks.txt"
           CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

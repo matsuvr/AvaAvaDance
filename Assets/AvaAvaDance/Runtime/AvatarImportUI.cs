@@ -211,6 +211,7 @@ namespace AvaAvaDance
                 actor.bindPose = bindPose;
                 actor.bindPositions = bindPositions;
                 actor.humanForward = HumanoidFacing(human, facing);
+                actor.motionFacing = Quaternion.Inverse(candidate.transform.rotation) * actor.humanForward;
                 if (human.TryGetValue(HumanBodyBones.Hips, out var hips))
                 {
                     actor.hipsParentInverse = hips.parent.worldToLocalMatrix;

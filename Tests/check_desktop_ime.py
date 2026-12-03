@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10,<3.15"
-# dependencies = ["mcp==1.30.0", "pywinauto==0.6.9", "pillow>=11,<13"]
+# dependencies = ["pywinauto==0.6.9", "pillow>=11,<13"]
 # ///
 """Drive the installed Windows IME in the shipping WPF search and lyric fields."""
 import argparse
@@ -13,6 +13,7 @@ import time
 import check_main_window as window
 from desktop_ime_input import (InputProfile, activate_profile, active_profile, desktop_input,
                                guid, profile_manager, send, window_language)
+from desktop_mcp import connect_mcp
 from PIL import ImageGrab
 from pywinauto import Desktop
 from pywinauto.uia_defines import IUIA
@@ -78,7 +79,7 @@ def owned_window(pid, caption):
 
 
 def snapshot(api):
-    state = api.ava_state()
+    state = api.call("state")
     return {key: state[key] for key in ("document", "projectPath", "frame", "playing", "undo", "redo")}
 
 
@@ -212,7 +213,7 @@ def compose(field, case, keys_and_text, prefix="", check_preedit=lambda: None, a
 
 
 def search_value(api):
-    rows = api.ava_ui("outliner-search")["items"]
+    rows = api.call("ui", query="outliner-search")["items"]
     return next(row["value"] for row in rows if row["name"] == "outliner-search")
 
 
@@ -291,14 +292,12 @@ def exercise_lyrics(api, field, case):
 
 def exercise(application, directory, case, hid_driver=None):
     directory.mkdir(parents=True, exist_ok=False)
-    sys.path.insert(0, str(application.parent / "Mcp"))
-    import ava_mcp as api
-
     evidence = directory / "ime.jsonl"
-    with desktop_input(), window.launch(application, directory, "player") as hwnd, profile_manager() as manager:
+    with (desktop_input(), connect_mcp(application) as api,
+          window.launch(application, directory, "player") as hwnd, profile_manager() as manager):
         _, pid = win32process.GetWindowThreadProcessId(hwnd)
-        api.ava_connect(pid)
-        api.ava_command("core.Outliner")
+        api.call("connect", pid=pid)
+        api.call("command", id="core.Outliner")
         search = Field(hwnd, "outliner-search", evidence, "search", hid_driver)
         search.focus()
         original = active_profile(manager)
@@ -313,7 +312,7 @@ def exercise(application, directory, case, hid_driver=None):
                           windows_build=sys.getwindowsversion().build)
             print(f"Active IME: {case.name} {profile.identity()} via {source}", flush=True)
             exercise_search(api, search, case)
-            api.ava_command("ava.lyric-video.edit")
+            api.call("command", id="ava.lyric-video.edit")
             lyrics = wait_for("owned WPF lyrics window", lambda: owned_window(pid, "リリックビデオ"))
             field = Field(lyrics, "lyric-31", evidence, "lyrics", hid_driver)
             wait_for("lyrics IME language", lambda: window_language(lyrics) == case.language)

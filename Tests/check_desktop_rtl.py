@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10,<3.15"
-# dependencies = ["mcp==1.30.0", "pywinauto==0.6.9", "pillow>=11,<13"]
+# dependencies = ["pywinauto==0.6.9", "pillow>=11,<13"]
 # ///
 """Exercise the built-in Arabic keyboard in the real WPF text fields."""
 import argparse
@@ -16,6 +16,7 @@ import check_main_window as window
 from check_desktop_ime import (BACKSPACE, ENTER, RIGHT, SHIFT, SPACE, Field, owned_window,
                                search_value, snapshot, wait_for)
 from desktop_ime_input import arabic_keyboard, desktop_input, window_layout
+from desktop_mcp import connect_mcp
 
 
 HELLO_KEYS, HELLO = "lvpfh", "مرحبا"
@@ -93,7 +94,7 @@ def close_panel(hwnd):
 
 def exercise_lyrics(api, pid, layout, directory, evidence, locale, hid_driver):
     def open_lyrics():
-        api.ava_command("ava.lyric-video.edit")
+        api.call("command", id="ava.lyric-video.edit")
         hwnd = wait_for("owned WPF lyrics window", lambda: owned_window(pid, LYRIC_TITLES[locale]))
         return Field(hwnd, "lyric-31", evidence, "lyrics", hid_driver)
 
@@ -129,10 +130,7 @@ def exercise_lyrics(api, pid, layout, directory, evidence, locale, hid_driver):
 
 def exercise(application, directory, hid_driver):
     directory.mkdir(parents=True, exist_ok=False)
-    sys.path.insert(0, str(application.parent / "Mcp"))
-    import ava_mcp as api
-
-    with desktop_input():
+    with desktop_input(), connect_mcp(application) as api:
         for locale in LYRIC_TITLES:
             results = directory / locale
             results.mkdir()
@@ -140,8 +138,8 @@ def exercise(application, directory, hid_driver):
             env = dict(os.environ, AVA_UI_LANGUAGE=locale)
             with window.launch(application, results, "player", env=env) as hwnd:
                 _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                api.ava_connect(pid)
-                api.ava_command("core.Outliner")
+                api.call("connect", pid=pid)
+                api.call("command", id="core.Outliner")
                 search = Field(hwnd, "outliner-search", evidence, "search", hid_driver)
                 search.focus()
                 with arabic_keyboard(hwnd) as layout:

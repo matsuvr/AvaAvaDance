@@ -1,0 +1,834 @@
+[
+  {
+    "name": "ava_instances",
+    "description": "List running AvaAvaDance desktop applications on this account.",
+    "inputSchema": {"properties": {}, "title": "ava_instancesArguments", "type": "object"}
+  },
+  {
+    "name": "ava_connect",
+    "description": "Select a live instance for this MCP client, including after a player restart.",
+    "inputSchema": {
+      "properties": {"pid": {"title": "Pid", "type": "integer"}},
+      "required": ["pid"],
+      "title": "ava_connectArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_launch",
+    "description": "Open the bundled desktop application and connect to its new session.",
+    "inputSchema": {"properties": {}, "title": "ava_launchArguments", "type": "object"}
+  },
+  {
+    "name": "ava_state",
+    "description": "Read live state. document includes unsaved changes, scene lists owner IDs, rig needs a model owner,\nmaterials is paginated, project is the saved-format snapshot without binary assets. Use a JSON\nPointer to return a subtree, e.g. /sceneMotion/tracks in project. Selected arrays are paginated.",
+    "inputSchema": {
+      "properties": {
+        "section": {
+          "default": "summary",
+          "enum": [
+            "summary",
+            "document",
+            "scene",
+            "timeline",
+            "audio",
+            "render",
+            "physics",
+            "extensions",
+            "materials",
+            "rig",
+            "project"
+          ],
+          "title": "Section",
+          "type": "string"
+        },
+        "owner": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Owner"},
+        "offset": {"default": 0, "minimum": 0, "title": "Offset", "type": "integer"},
+        "limit": {"default": 64, "maximum": 256, "minimum": 1, "title": "Limit", "type": "integer"},
+        "pointer": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Pointer"}
+      },
+      "title": "ava_stateArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_commands",
+    "description": "Discover registered core and extension menu command IDs, Japanese/English labels, enabled and checked states.",
+    "inputSchema": {
+      "properties": {
+        "offset": {"default": 0, "minimum": 0, "title": "Offset", "type": "integer"},
+        "limit": {"default": 128, "maximum": 256, "minimum": 1, "title": "Limit", "type": "integer"}
+      },
+      "title": "ava_commandsArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_command",
+    "description": "Run an enabled menu command. Supply ordered absolute paths for open/save dialogs requested by this step.\nInspect dialog/status and unusedPaths. A subsequent confirmation may request paths on its own click.",
+    "inputSchema": {
+      "properties": {
+        "id": {"title": "Id", "type": "string"},
+        "paths": {
+          "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+          "default": null,
+          "title": "Paths"
+        }
+      },
+      "required": ["id"],
+      "title": "ava_commandArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_ui",
+    "description": "Find visible workspace controls by label, type, name, tooltip, or window. Lists IDs, values,\nchoices, enabled state and bounds in panel points. Set all_elements for unlabelled drawing surfaces\nand internal children. Modal dialogs are listed while open.",
+    "inputSchema": {
+      "properties": {
+        "query": {"default": "", "title": "Query", "type": "string"},
+        "offset": {"default": 0, "minimum": 0, "title": "Offset", "type": "integer"},
+        "limit": {"default": 64, "maximum": 256, "minimum": 1, "title": "Limit", "type": "integer"},
+        "all_elements": {"default": false, "title": "All Elements", "type": "boolean"}
+      },
+      "title": "ava_uiArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_control",
+    "description": "Click a button, change a field/toggle/choice, focus, or scroll to a control by its live ava_ui ID.\nSupply paths when this button opens a file picker. Refresh IDs after switching windows/dialogs.",
+    "inputSchema": {
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "action": {"enum": ["activate", "set", "focus", "reveal"], "title": "Action", "type": "string"},
+        "value": {
+          "anyOf": [{"type": "string"}, {"type": "integer"}, {"type": "number"}, {"type": "boolean"}, {"type": "null"}],
+          "default": null,
+          "title": "Value"
+        },
+        "paths": {
+          "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+          "default": null,
+          "title": "Paths"
+        }
+      },
+      "required": ["id", "action"],
+      "title": "ava_controlArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_input",
+    "description": "Send pointer, wheel or Unity KeyCode events to a live control. x/y are relative to the control's\ntop left, dx/dy are drag/wheel deltas. Pair down/up for clicks and keyDown/keyUp for shortcuts.",
+    "inputSchema": {
+      "properties": {
+        "id": {"title": "Id", "type": "integer"},
+        "kind": {
+          "enum": ["down", "up", "move", "drag", "wheel", "keyDown", "keyUp"],
+          "title": "Kind",
+          "type": "string"
+        },
+        "x": {"default": 0, "title": "X", "type": "number"},
+        "y": {"default": 0, "title": "Y", "type": "number"},
+        "dx": {"default": 0, "title": "Dx", "type": "number"},
+        "dy": {"default": 0, "title": "Dy", "type": "number"},
+        "button": {"default": 0, "enum": [0, 1, 2], "title": "Button", "type": "integer"},
+        "clicks": {"default": 1, "enum": [1, 2], "title": "Clicks", "type": "integer"},
+        "key": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Key"},
+        "shift": {"default": false, "title": "Shift", "type": "boolean"},
+        "ctrl": {"default": false, "title": "Ctrl", "type": "boolean"},
+        "alt": {"default": false, "title": "Alt", "type": "boolean"},
+        "paths": {
+          "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+          "default": null,
+          "title": "Paths"
+        }
+      },
+      "required": ["id", "kind"],
+      "title": "ava_inputArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_transport",
+    "description": "Control the playhead, playback or undo history. Seek requires a frame in 0..600000.",
+    "inputSchema": {
+      "properties": {
+        "action": {"enum": ["seek", "play", "stop", "undo", "redo"], "title": "Action", "type": "string"},
+        "frame": {
+          "anyOf": [{"maximum": 600000, "minimum": 0, "type": "integer"}, {"type": "null"}],
+          "default": null,
+          "title": "Frame"
+        }
+      },
+      "required": ["action"],
+      "title": "ava_transportArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_select",
+    "description": "Select scene, model or accessory by owner ID and optionally a track (see ava_tracks).",
+    "inputSchema": {
+      "properties": {
+        "owner": {"title": "Owner", "type": "string"},
+        "track": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Track"}
+      },
+      "required": ["owner"],
+      "title": "ava_selectArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_order",
+    "description": "Set model draw order, or simulation order when physics=true. Pass all owner IDs from ava_state(scene).",
+    "inputSchema": {
+      "properties": {
+        "document": {"title": "Document", "type": "integer"},
+        "owners": {"items": {"type": "string"}, "title": "Owners", "type": "array"},
+        "physics": {"default": false, "title": "Physics", "type": "boolean"}
+      },
+      "required": ["document", "owners"],
+      "title": "ava_orderArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_tracks",
+    "description": "List motion tracks, channels, revisions and key counts. Use owner and id to query or edit keys.",
+    "inputSchema": {
+      "properties": {
+        "owner": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Owner"},
+        "offset": {"default": 0, "minimum": 0, "title": "Offset", "type": "integer"},
+        "limit": {"default": 64, "maximum": 256, "minimum": 1, "title": "Limit", "type": "integer"}
+      },
+      "title": "ava_tracksArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_keys",
+    "description": "Read current pose, document/revision and a page of complete keyframes, including interpolation.",
+    "inputSchema": {
+      "properties": {
+        "owner": {"title": "Owner", "type": "string"},
+        "track": {"title": "Track", "type": "string"},
+        "offset": {"default": 0, "minimum": 0, "title": "Offset", "type": "integer"},
+        "limit": {"default": 32, "maximum": 256, "minimum": 1, "title": "Limit", "type": "integer"}
+      },
+      "required": ["owner", "track"],
+      "title": "ava_keysArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_sample",
+    "description": "Sample the evaluated channel at an integer or fractional frame without moving the playhead.",
+    "inputSchema": {
+      "properties": {
+        "owner": {"title": "Owner", "type": "string"},
+        "track": {"title": "Track", "type": "string"},
+        "frame": {"maximum": 600000, "minimum": 0, "title": "Frame", "type": "number"}
+      },
+      "required": ["owner", "track", "frame"],
+      "title": "ava_sampleArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_edit_keys",
+    "description": "Apply an undoable batch. Copy a complete Value from ava_keys/ava_sample and modify it, or set\nValue=null to delete. Use the document and track Revision from ava_keys. Frame zero cannot be deleted.",
+    "inputSchema": {
+      "$defs": {
+        "KeyEdit": {
+          "additionalProperties": false,
+          "properties": {
+            "Owner": {"title": "Owner", "type": "string"},
+            "Track": {"title": "Track", "type": "string"},
+            "Revision": {"title": "Revision", "type": "integer"},
+            "Frame": {"maximum": 600000, "minimum": 0, "title": "Frame", "type": "integer"},
+            "Value": {"anyOf": [{"additionalProperties": true, "type": "object"}, {"type": "null"}], "title": "Value"},
+            "Curves": {
+              "default": "Preserve",
+              "enum": ["Preserve", "Replace", "Clear"],
+              "title": "Curves",
+              "type": "string"
+            },
+            "SourceMetadata": {
+              "default": "Preserve",
+              "enum": ["Preserve", "Replace", "Clear"],
+              "title": "Sourcemetadata",
+              "type": "string"
+            }
+          },
+          "required": ["Owner", "Track", "Revision", "Frame", "Value"],
+          "title": "KeyEdit",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "document": {"title": "Document", "type": "integer"},
+        "edits": {"items": {"$ref": "#/$defs/KeyEdit"}, "title": "Edits", "type": "array"}
+      },
+      "required": ["document", "edits"],
+      "title": "ava_edit_keysArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_preview",
+    "description": "Return a PNG of the camera, full workspace including controls, or an open detached UI panel.\nsize is the maximum pixel length of the longer side.",
+    "inputSchema": {
+      "properties": {
+        "size": {"default": 800, "maximum": 1600, "minimum": 64, "title": "Size", "type": "integer"},
+        "surface": {
+          "default": "camera",
+          "enum": ["camera", "workspace", "operations", "timeline", "audio"],
+          "title": "Surface",
+          "type": "string"
+        }
+      },
+      "title": "ava_previewArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_motion_context",
+    "description": "Discover a rig, editable role/track IDs and an absolute interval. Get contextId before compiling.\nRequest selected bones and absolute frames to inspect sampled tracks and evaluated world landmarks.\nUse ranges containing the entire intended edit. Inspect the timeline's lastFrame for append.",
+    "inputSchema": {
+      "properties": {
+        "owner": {"title": "Owner", "type": "string"},
+        "startFrame": {"maximum": 600000, "minimum": 0, "title": "Startframe", "type": "integer"},
+        "endFrame": {"maximum": 600000, "minimum": 0, "title": "Endframe", "type": "integer"},
+        "bones": {
+          "anyOf": [{"items": {"type": "string"}, "maxItems": 64, "type": "array"}, {"type": "null"}],
+          "default": null,
+          "title": "Bones"
+        },
+        "frames": {
+          "anyOf": [
+            {
+              "items": {"maximum": 600000, "minimum": 0, "type": "integer"},
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array"
+            },
+            {"type": "null"}
+          ],
+          "default": null,
+          "title": "Frames"
+        },
+        "keyLimit": {"default": 8, "maximum": 32, "minimum": 0, "title": "Keylimit", "type": "integer"},
+        "keyOffset": {"default": 0, "minimum": 0, "title": "Keyoffset", "type": "integer"}
+      },
+      "required": ["owner", "startFrame", "endFrame"],
+      "title": "ava_motion_contextArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_motion_compile",
+    "description": "Build a draft of ordinary base keys without editing the document. Use relative knot/anchor/contact\nframes. Resolve writeMask from context. Inspect residuals and unsatisfied conditions, preview the draft,\nand recompile corrected targets before applying. Errors include a code and details.",
+    "inputSchema": {
+      "$defs": {
+        "EffectorKnot": {
+          "additionalProperties": false,
+          "properties": {
+            "frame": {
+              "description": "Relative to motion.startFrame",
+              "maximum": 900,
+              "minimum": 0,
+              "title": "Frame",
+              "type": "integer"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "description": "Metres [x,y,z]",
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}],
+                  "type": "array"
+                },
+                {"type": "null"}
+              ],
+              "default": null,
+              "title": "Position"
+            },
+            "interpolation": {
+              "anyOf": [
+                {"enum": ["linear", "easeInOut", "easeIn", "easeOut", "hold"], "type": "string"},
+                {"type": "null"}
+              ],
+              "default": null,
+              "description": "Interpolation arriving at this knot",
+              "title": "Interpolation"
+            },
+            "rotation": {
+              "anyOf": [
+                {
+                  "description": "Unit quaternion [x,y,z,w]",
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}],
+                  "type": "array"
+                },
+                {"type": "null"}
+              ],
+              "default": null,
+              "title": "Rotation"
+            },
+            "pole": {
+              "anyOf": [
+                {
+                  "description": "Metres [x,y,z]",
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}],
+                  "type": "array"
+                },
+                {"type": "null"}
+              ],
+              "default": null,
+              "title": "Pole"
+            },
+            "weight": {
+              "anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}],
+              "default": null,
+              "title": "Weight"
+            }
+          },
+          "required": ["frame"],
+          "title": "EffectorKnot",
+          "type": "object"
+        },
+        "EffectorPath": {
+          "additionalProperties": false,
+          "properties": {
+            "bone": {"title": "Bone", "type": "string"},
+            "space": {
+              "default": "modelStart",
+              "enum": ["world", "modelStart", "modelFrame"],
+              "title": "Space",
+              "type": "string"
+            },
+            "keys": {
+              "items": {"$ref": "#/$defs/EffectorKnot"},
+              "maxItems": 901,
+              "minItems": 1,
+              "title": "Keys",
+              "type": "array"
+            }
+          },
+          "required": ["bone", "keys"],
+          "title": "EffectorPath",
+          "type": "object"
+        },
+        "FootContact": {
+          "additionalProperties": false,
+          "properties": {
+            "bone": {"title": "Bone", "type": "string"},
+            "alignFloor": {"default": false, "description": "Set the world contact point height to the app floor", "type": "boolean"},
+            "start": {
+              "description": "Relative to motion.startFrame",
+              "maximum": 900,
+              "minimum": 0,
+              "title": "Start",
+              "type": "integer"
+            },
+            "end": {
+              "description": "Relative to motion.startFrame",
+              "maximum": 900,
+              "minimum": 0,
+              "title": "End",
+              "type": "integer"
+            },
+            "blendIn": {
+              "default": 0,
+              "description": "Relative to motion.startFrame",
+              "maximum": 900,
+              "minimum": 0,
+              "title": "Blendin",
+              "type": "integer"
+            },
+            "blendOut": {
+              "default": 0,
+              "description": "Relative to motion.startFrame",
+              "maximum": 900,
+              "minimum": 0,
+              "title": "Blendout",
+              "type": "integer"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "description": "Metres [x,y,z]",
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}],
+                  "type": "array"
+                },
+                {"type": "null"}
+              ],
+              "default": null,
+              "description": "Fixed world point. Omit to capture the evaluated foot point at contact start.",
+              "title": "Position"
+            },
+            "rotation": {
+              "anyOf": [
+                {
+                  "description": "Unit quaternion [x,y,z,w]",
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}],
+                  "type": "array"
+                },
+                {"type": "null"}
+              ],
+              "default": null,
+              "description": "Optional fixed absolute world orientation of the foot joint",
+              "title": "Rotation"
+            }
+          },
+          "required": ["bone", "start", "end"],
+          "title": "FootContact",
+          "type": "object"
+        },
+        "MotionReduction": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"default": true, "title": "Enabled", "type": "boolean"},
+            "positionMeters": {
+              "default": 0.002,
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "Positionmeters",
+              "type": "number"
+            },
+            "rotationDegrees": {
+              "default": 0.5,
+              "exclusiveMinimum": 0,
+              "maximum": 45,
+              "title": "Rotationdegrees",
+              "type": "number"
+            }
+          },
+          "title": "MotionReduction",
+          "type": "object"
+        },
+        "MotionSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {"const": 1, "title": "Schemaversion", "type": "integer"},
+            "startFrame": {
+              "description": "Absolute frame",
+              "maximum": 600000,
+              "minimum": 0,
+              "title": "Startframe",
+              "type": "integer"
+            },
+            "durationFrames": {
+              "description": "Inclusive end is startFrame + durationFrames",
+              "maximum": 900,
+              "minimum": 1,
+              "title": "Durationframes",
+              "type": "integer"
+            },
+            "placement": {"enum": ["replace", "append"], "title": "Placement", "type": "string"},
+            "editTarget": {"const": "base", "title": "Edittarget", "type": "string"},
+            "writeMask": {
+              "description": "Role or track ID for every edited bone, including the full IK chain",
+              "items": {"type": "string"},
+              "maxItems": 64,
+              "minItems": 1,
+              "title": "Writemask",
+              "type": "array"
+            },
+            "anchors": {
+              "items": {
+                "description": "Relative to motion.startFrame",
+                "maximum": 900,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 901,
+              "title": "Anchors",
+              "type": "array"
+            },
+            "poseKeys": {"items": {"$ref": "#/$defs/PosePath"}, "maxItems": 64, "title": "Posekeys", "type": "array"},
+            "rootPath": {"anyOf": [{"$ref": "#/$defs/RootPath"}, {"type": "null"}], "default": null},
+            "effectors": {"items": {"$ref": "#/$defs/EffectorPath"}, "maxItems": 4, "title": "Effectors", "type": "array"},
+            "contacts": {"items": {"$ref": "#/$defs/FootContact"}, "maxItems": 1800, "title": "Contacts", "type": "array"},
+            "interpolation": {
+              "default": "linear",
+              "enum": ["linear", "easeInOut", "easeIn", "easeOut", "hold"],
+              "title": "Interpolation",
+              "type": "string"
+            },
+            "reduction": {"$ref": "#/$defs/MotionReduction"}
+          },
+          "required": ["schemaVersion", "startFrame", "durationFrames", "placement", "editTarget", "writeMask"],
+          "title": "MotionSpec",
+          "type": "object"
+        },
+        "PoseKnot": {
+          "additionalProperties": false,
+          "properties": {
+            "frame": {
+              "description": "Relative to motion.startFrame",
+              "maximum": 900,
+              "minimum": 0,
+              "title": "Frame",
+              "type": "integer"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "description": "Metres [x,y,z]",
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}],
+                  "type": "array"
+                },
+                {"type": "null"}
+              ],
+              "default": null,
+              "title": "Position"
+            },
+            "interpolation": {
+              "anyOf": [
+                {"enum": ["linear", "easeInOut", "easeIn", "easeOut", "hold"], "type": "string"},
+                {"type": "null"}
+              ],
+              "default": null,
+              "description": "Interpolation arriving at this knot",
+              "title": "Interpolation"
+            },
+            "rotation": {
+              "anyOf": [
+                {
+                  "description": "Unit quaternion [x,y,z,w]",
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}],
+                  "type": "array"
+                },
+                {"type": "null"}
+              ],
+              "default": null,
+              "title": "Rotation"
+            }
+          },
+          "required": ["frame"],
+          "title": "PoseKnot",
+          "type": "object"
+        },
+        "PosePath": {
+          "additionalProperties": false,
+          "properties": {
+            "bone": {"title": "Bone", "type": "string"},
+            "positionSpace": {
+              "default": "localDelta",
+              "enum": ["localDelta", "world", "modelStart", "modelFrame"],
+              "title": "Positionspace",
+              "type": "string"
+            },
+            "rotationSpace": {
+              "default": "localDelta",
+              "enum": ["localDelta", "anatomicalDelta", "world", "modelStart", "modelFrame"],
+              "title": "Rotationspace",
+              "type": "string"
+            },
+            "keys": {
+              "items": {"$ref": "#/$defs/PoseKnot"},
+              "maxItems": 901,
+              "minItems": 1,
+              "title": "Keys",
+              "type": "array"
+            }
+          },
+          "required": ["bone", "keys"],
+          "title": "PosePath",
+          "type": "object"
+        },
+        "RootKnot": {
+          "additionalProperties": false,
+          "properties": {
+            "frame": {
+              "description": "Relative to motion.startFrame",
+              "maximum": 900,
+              "minimum": 0,
+              "title": "Frame",
+              "type": "integer"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "description": "Metres [x,y,z]",
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}],
+                  "type": "array"
+                },
+                {"type": "null"}
+              ],
+              "default": null,
+              "title": "Position"
+            },
+            "interpolation": {
+              "anyOf": [
+                {"enum": ["linear", "easeInOut", "easeIn", "easeOut", "hold"], "type": "string"},
+                {"type": "null"}
+              ],
+              "default": null,
+              "description": "Interpolation arriving at this knot",
+              "title": "Interpolation"
+            },
+            "yawDegrees": {
+              "anyOf": [{"maximum": 108000, "minimum": -108000, "type": "number"}, {"type": "null"}],
+              "default": null,
+              "title": "Yawdegrees"
+            }
+          },
+          "required": ["frame"],
+          "title": "RootKnot",
+          "type": "object"
+        },
+        "RootPath": {
+          "additionalProperties": false,
+          "properties": {
+            "space": {"default": "modelStart", "enum": ["world", "modelStart"], "title": "Space", "type": "string"},
+            "keys": {
+              "items": {"$ref": "#/$defs/RootKnot"},
+              "maxItems": 901,
+              "minItems": 1,
+              "title": "Keys",
+              "type": "array"
+            }
+          },
+          "required": ["keys"],
+          "title": "RootPath",
+          "type": "object"
+        }
+      },
+      "properties": {"contextId": {"title": "Contextid", "type": "string"}, "motion": {"$ref": "#/$defs/MotionSpec"}},
+      "required": ["contextId", "motion"],
+      "title": "ava_motion_compileArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_motion_preview",
+    "description": "Evaluate selected absolute frames and return world landmarks, residuals and PNG images with a\nnumbered contact sheet. Omit draftId and give owner to verify applied keys. Use front/side with fit\nto frame the model, or images=false for numerical checks. Evaluation excludes time-dependent physics.",
+    "inputSchema": {
+      "properties": {
+        "draftId": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Draftid"},
+        "owner": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "Owner"},
+        "frames": {
+          "anyOf": [
+            {
+              "items": {"maximum": 600000, "minimum": 0, "type": "integer"},
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {"type": "null"}
+          ],
+          "default": null,
+          "title": "Frames"
+        },
+        "view": {"default": "current", "enum": ["current", "front", "side"], "title": "View", "type": "string"},
+        "fit": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": null, "title": "Fit"},
+        "bones": {
+          "anyOf": [{"items": {"type": "string"}, "maxItems": 64, "type": "array"}, {"type": "null"}],
+          "default": null,
+          "title": "Bones"
+        },
+        "images": {"default": true, "title": "Images", "type": "boolean"},
+        "size": {"default": 480, "maximum": 640, "minimum": 96, "title": "Size", "type": "integer"}
+      },
+      "title": "ava_motion_previewArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_motion_apply",
+    "description": "Apply the already compiled keys as a single undoable edit. Retry using exactly the same draftId;\nan already applied ID returns its original receipt. Request a new context if dependencies changed.",
+    "inputSchema": {
+      "properties": {"draftId": {"title": "Draftid", "type": "string"}},
+      "required": ["draftId"],
+      "title": "ava_motion_applyArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_native_ui",
+    "description": "List this instance's native windows. Supply a window handle to inspect its Windows UI Automation\ncontrols, IDs, bounds and supported actions (extension windows, file pickers and detached panels).",
+    "inputSchema": {
+      "properties": {
+        "window": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Window"},
+        "offset": {"default": 0, "minimum": 0, "title": "Offset", "type": "integer"},
+        "limit": {"default": 64, "maximum": 256, "minimum": 1, "title": "Limit", "type": "integer"}
+      },
+      "title": "ava_native_uiArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_native_control",
+    "description": "Operate a native control discovered by ava_native_ui. Click coordinates are local pixels within\nthat control (default center). close applies to the window root.",
+    "inputSchema": {
+      "properties": {
+        "window": {"title": "Window", "type": "integer"},
+        "control": {"title": "Control", "type": "string"},
+        "action": {
+          "enum": ["invoke", "set", "select", "toggle", "expand", "collapse", "click", "doubleClick", "close"],
+          "title": "Action",
+          "type": "string"
+        },
+        "value": {"default": "", "title": "Value", "type": "string"},
+        "x": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "X"},
+        "y": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": null, "title": "Y"}
+      },
+      "required": ["window", "control", "action"],
+      "title": "ava_native_controlArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_native_input",
+    "description": "Send window-local mouse/drag/wheel, virtual-key or Unicode text messages to a native control.\nCoordinates are pixels within the inspected control. ctrl and shift modify mouse events.",
+    "inputSchema": {
+      "properties": {
+        "window": {"title": "Window", "type": "integer"},
+        "control": {"title": "Control", "type": "string"},
+        "kind": {
+          "enum": ["up", "down", "move", "drag", "wheel", "keyDown", "keyUp", "text"],
+          "title": "Kind",
+          "type": "string"
+        },
+        "x": {"default": 0, "title": "X", "type": "integer"},
+        "y": {"default": 0, "title": "Y", "type": "integer"},
+        "button": {"default": "left", "enum": ["left", "right", "middle"], "title": "Button", "type": "string"},
+        "wheel": {"default": 120, "maximum": 32767, "minimum": -32768, "title": "Wheel", "type": "integer"},
+        "virtual_key": {"default": 0, "title": "Virtual Key", "type": "integer"},
+        "text": {"default": "", "title": "Text", "type": "string"},
+        "ctrl": {"default": false, "title": "Ctrl", "type": "boolean"},
+        "shift": {"default": false, "title": "Shift", "type": "boolean"}
+      },
+      "required": ["window", "control", "kind"],
+      "title": "ava_native_inputArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ava_native_image",
+    "description": "Capture a selected native app window into a PNG (for native extension layouts).",
+    "inputSchema": {
+      "properties": {"window": {"title": "Window", "type": "integer"}},
+      "required": ["window"],
+      "title": "ava_native_imageArguments",
+      "type": "object"
+    }
+  }
+]

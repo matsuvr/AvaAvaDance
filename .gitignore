@@ -2,6 +2,9 @@
 *
 !/.gitignore
 !/README.md
+!/.codex/
+!/.codex/config.toml
+!/.mcp.json
 !/LICENSE
 !/Icons/
 !/Icons/AvaAvaDance.ico
@@ -107,6 +110,7 @@
 !/Native/Desktop/Windows/App.xaml
 !/Native/Desktop/Windows/StartupSplash.xaml
 !/Native/Desktop/Windows/WorkspaceTheme.css
+!/Native/Desktop/Windows/McpTools.json
 !/Native/Desktop/Windows/Localization/
 !/Native/Desktop/Windows/Localization/WorkspaceStrings.json
 !/Native/Desktop/Windows/app.manifest
@@ -115,8 +119,9 @@
 
 # Scripts needed to build, install or control the application.
 !/Tools/
-!/Tools/ava_mcp.py
-!/Tools/ava_mcp_windows.py
+!/Tools/mcp_motion_examples.py
+!/Tools/mcp_python/
+!/Tools/mcp_python/*.py
 !/Tools/build_windows_installer.py
 !/Tools/restore_inputs.py
 !/Tools/restore_liltoon.py
@@ -128,6 +133,9 @@
 !/Docs/
 !/Docs/verification.md
 !/Docs/formal-verification.md
+!/Docs/mcp.md
+!/Docs/mcp-motion.md
+!/Docs/mcp-motion-python.md
 !/Tools/verify_formal.py
 !/Tools/verify_local.py
 !/Tools/verify_smoke.py
@@ -153,8 +161,11 @@
 !/Tests/check_desktop_ime.py
 !/Tests/check_desktop_rtl.py
 !/Tests/check_desktop_workflow.py
+!/Tests/desktop_mcp.py
 !/Tests/desktop_ime_input.py
 !/Tests/check_main_window.py
+!/Tests/check_lyric_video.py
+!/Tests/check_motion_mcp.py
 !/Tests/check_movie_output.py
 !/Tests/check_project.py
 !/Tests/measure_startup.py

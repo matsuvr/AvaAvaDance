@@ -8,6 +8,7 @@ import base64
 import ctypes
 import json
 import io
+import os
 import tarfile
 import subprocess
 import sys
@@ -55,8 +56,18 @@ async def exercise(session, pid, directory, vrm_files):
                      if w["class"].startswith("HwndWrapper[") and
                      (w["title"] == title or title == "AvaAvaDance" and w["title"].endswith(" — AvaAvaDance"))), None)
 
-    await session.initialize()
-    assert len((await session.list_tools()).tools) >= 20
+    initialized = await session.initialize()
+    assert initialized.serverInfo.name == "AvaAvaDance"
+    tools = (await session.list_tools()).tools
+    assert len(tools) == 25
+    for name, arguments, detail in (
+        ("ava_transport", {"action": "seek"}, "Seek requires frame"),
+        ("ava_preview", {"size": 1601}, "maximum"),
+        ("ava_edit_keys", {"document": 1, "edits": [{"Owner": "scene", "Track": "camera",
+            "Revision": 1, "Frame": 2, "Value": None, "Unexpected": True}]}, "Unexpected"),
+    ):
+        invalid = await session.call_tool(name, arguments)
+        assert invalid.isError and detail in invalid.content[0].text, invalid
     await until(ready, "Player did not publish an endpoint")
     assert (await call("connect", pid=pid))["pid"] == pid
     summary = await call("state")
@@ -73,7 +84,7 @@ async def exercise(session, pid, directory, vrm_files):
     ext = "ava.mme.assign"
     assert any(m["id"] == ext for m in menus)
     assert any(m["id"] == "ava.effekseer.open" and m["enabled"] for m in menus)
-    print(f"Discovered {len(menus)} menu commands and {len((await session.list_tools()).tools)} MCP tools", flush=True)
+    print(f"Discovered {len(menus)} menu commands and {len(tools)} MCP tools", flush=True)
 
     frame = 18
     assert (await call("transport", action="seek", frame=frame))["frame"] == frame
@@ -97,7 +108,11 @@ async def exercise(session, pid, directory, vrm_files):
     assert (await call("state"))["dialog"]
     width = await ui("幅", "幅")
     await call("control", id=width["id"], action="set", value=320)
-    ok = await ui("OK", "OK")
+    async def laid_out_ok():
+        button = await ui("OK", "OK", True)
+        return button if button and all(size > 0 for size in button["bounds"][2:]) else None
+
+    ok = await until(laid_out_ok, "Output size dialog did not lay out its OK button")
     pos = {"id": ok["id"], "x": ok["bounds"][2] / 2, "y": ok["bounds"][3] / 2}
     await call("input", kind="down", **pos)
     await call("input", kind="up", **pos)
@@ -107,9 +122,9 @@ async def exercise(session, pid, directory, vrm_files):
 
     picker = await until(lambda: ui("モデル読込", "モデル読込", True), "Model import remained disabled")
     assert picker and picker["type"] == "Button"
-    fixture = ROOT / "Tests" / "triangle.unitypackage"
-    if not fixture.exists():
-        subprocess.run(["python", str(ROOT / "Tests" / "make_smoke_package.py")], cwd=ROOT, check=True)
+    fixture = directory / "triangle.unitypackage"
+    subprocess.run([sys.executable, str(ROOT / "Tests/make_smoke_package.py"), "--output", str(fixture)],
+                   cwd=ROOT, check=True)
     await call("control", id=picker["id"], action="activate", paths=[str(fixture)])
     consent = await until(lambda: ui("このアプリで利用できるアバターです", "このアプリで利用できるアバターです"), "No import dialog")
     await call("control", id=consent["id"], action="set", value=True)
@@ -305,8 +320,10 @@ async def main():
         directory = Path(tmp)
         player = subprocess.Popen([str(exe), "-avaSmokeOutput", tmp, "-logFile", str(directory / "player.log")])
         try:
-            script = exe.parent / "Mcp" / "ava_mcp.py"
-            params = StdioServerParameters(command="uv", args=["run", "--script", str(script)])
+            params = StdioServerParameters(command=str(exe), args=["--mcp"], env={
+                "PATH": str(Path(os.environ["SystemRoot"]) / "System32"),
+                "DOTNET_ROOT": str(directory / "no-dotnet"),
+            })
             async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
                 await exercise(session, player.pid, directory, [Path(arg).resolve(strict=True) for arg in sys.argv[2:]])
             assert await asyncio.to_thread(player.wait, 15) == 0

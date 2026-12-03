@@ -12,7 +12,7 @@ namespace AvaAvaDance
 
         void DrawFrameOverlays(Camera camera)
         {
-            if (camera != previewCamera || camera.targetTexture == null || frameOverlays.Count == 0) return;
+            if (motionPreviewRender || camera != previewCamera || camera.targetTexture == null || frameOverlays.Count == 0) return;
             overlayCanvas ??= new OverlayCanvas();
             var target = camera.targetTexture;
             overlayCanvas.Width = target.width;

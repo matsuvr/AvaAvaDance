@@ -14,11 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "Native/Desktop/Windows/Installer.nsi"
 ROOT_FILES = ("AvaAvaDance.exe", "UnityPlayer.dll", "UnityCrashHandler64.exe", "LICENSE",
               "DirectWriteForwarder.dll", "System.Printing.dll", "ijwhost.dll", "vcruntime140_cor3.dll")
-APP_DIRS = ("AvaAvaDance_Data", "MonoBleedingEdge", "Extensions", "Mcp", "ShaderPackages", "ThirdPartyNotices")
+APP_DIRS = ("AvaAvaDance_Data", "MonoBleedingEdge", "Extensions", "ShaderPackages", "ThirdPartyNotices")
 REQUIRED_FILES = (
     "AvaAvaDance_Data/globalgamemanagers", "AvaAvaDance_Data/Managed/AvaAvaDance.Runtime.dll",
     "AvaAvaDance_Data/Plugins/x86_64/AvaWindows.dll", "AvaAvaDance_Data/Plugins/x86_64/AvaRenderBridge.dll",
-    "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll", "Mcp/ava_mcp.py", "Mcp/ava_mcp_windows.py",
+    "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll",
     "ShaderPackages/liltoon/shaders.avadshader", "ShaderPackages/vrm/shaders.avadshader",
     "ThirdPartyNotices/dotnet-runtime-LICENSE.txt", "ThirdPartyNotices/dotnet-runtime-ThirdPartyNotices.txt",
     "ThirdPartyNotices/WPF-LICENSE.txt",

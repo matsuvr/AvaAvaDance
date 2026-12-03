@@ -60,6 +60,13 @@ namespace AvaAvaDance
             accent.Write(0, new BonePose { Position = Vector3.right, Rotation = Quaternion.Euler(50, 0, 0) });
             human.Layers.Add(accent);
             human.Revision++;
+            human.ActiveLayer=accent.id;
+            var baseMotion=human.BaseRegistrationValue(10,keyed);
+            var composedMotion=(BonePose)human.Compose(baseMotion,10);
+            Check(Vector3.Distance(composedMotion.Position,keyed.Position)<.00001f &&
+                Quaternion.Angle(composedMotion.Rotation,keyed.Rotation)<.05f &&
+                human.Target==accent,"motion MCP writes for the composed pose while a layer is selected");
+            human.ActiveLayer=null;
             SelectTrack(human);
             var times = new[] { 0f, 3.5f, 10f, 14.5f, 20f, 25f };
             var samples = times.Select(t => human.Sample(t)).ToArray();

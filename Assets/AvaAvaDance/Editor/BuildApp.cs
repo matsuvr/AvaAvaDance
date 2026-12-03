@@ -121,9 +121,6 @@ namespace AvaAvaDance.Editor
                 File.Copy(source, Path.Combine(notices, Path.GetFileName(source)), true);
             OfficialShaderBuild.CopyTo(outputDirectory);
             BuildExtensions(outputDirectory,development);
-            var mcpDirectory = Directory.CreateDirectory(Path.Combine(outputDirectory, "Mcp"));
-            foreach (var script in new[] { "ava_mcp.py", "ava_mcp_windows.py" })
-                File.Copy(Path.Combine("Tools", script), Path.Combine(mcpDirectory.FullName, script), true);
             Debug.Log("AVA_BUILD_OK " + report.summary.totalSize);
         }
     }

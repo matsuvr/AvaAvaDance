@@ -286,6 +286,14 @@ namespace AvaAvaDance
             }
             return desired.Into(draft);
         }
+        internal BonePose BaseRegistrationValue(float frame, BonePose composed)
+        {
+            var delta=LayerKey.Identity;
+            foreach(var layer in Layers)delta.Append(layer.Contribution(frame),1);
+            composed.Position-=delta.position;
+            composed.Rotation=Quaternion.Normalize(composed.Rotation*Quaternion.Inverse(delta.rotation));
+            return composed;
+        }
         internal int CompositionEnd
         {
             get

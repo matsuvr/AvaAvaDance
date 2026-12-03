@@ -46,7 +46,7 @@ try {
     New-Item -ItemType Directory -Path $stage | Out-Null
     dotnet publish (Join-Path $PSScriptRoot 'AvaAvaDance.csproj') -c Release -r win-x64 --self-contained true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishSingleFile=true -o $stage --nologo
     if ($LASTEXITCODE -ne 0) { throw 'WPF publish failed.' }
-    Get-ChildItem -LiteralPath $player | Where-Object { $_.Name -ne 'AvaAvaDance.exe' -and $_.Name -notlike '*_DoNotShip' } | ForEach-Object {
+    Get-ChildItem -LiteralPath $player | Where-Object { $_.Name -notin 'AvaAvaDance.exe','Mcp' -and $_.Name -notlike '*_DoNotShip' } | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $stage -Force -Recurse
     }
     [IO.File]::WriteAllText((Join-Path $stage $marker), (Get-BuildSignature $stage))

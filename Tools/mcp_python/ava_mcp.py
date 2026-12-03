@@ -6,6 +6,7 @@
 
 import asyncio
 import base64
+import io
 import json
 import os
 import socket
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from mcp.server.fastmcp import FastMCP, Image
+from mcp.types import ImageContent, TextContent
 from pydantic import BaseModel, ConfigDict, Field
 
 if __name__ == "__main__":
@@ -26,7 +28,8 @@ if __name__ == "__main__":
 server = FastMCP("AvaAvaDance", instructions=(
     "Use ava_state for current status, ava_commands for menus, ava_ui for controls. "
     "File operations accept absolute paths on the app's machine. Read the returned status and dialog, "
-    "and poll after imports/exports. Use ava_native_ui for separate extension windows."
+    "and poll after imports/exports. Use ava_native_ui for separate extension windows. "
+    "For motion editing, call ava_motion_context, ava_motion_compile, ava_motion_preview, then ava_motion_apply."
 ))
 selected = None
 Offset = Annotated[int, Field(ge=0)]
@@ -123,7 +126,7 @@ def ava_connect(pid: int) -> dict:
 async def ava_launch() -> dict:
     """Open the bundled desktop application and connect to its new session."""
     global selected
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     exe = root / "AvaAvaDance.exe"
     if not exe.is_file():
         exe = root / "Builds" / "Windows" / "AvaAvaDance.exe"
@@ -257,6 +260,154 @@ def ava_preview(size: Annotated[int, Field(ge=64, le=1600)] = 800,
     """Return a PNG of the camera, full workspace including controls, or an open detached UI panel.
     size is the maximum pixel length of the longer side."""
     return Image(data=base64.b64decode(call("preview", size=size, surface=surface), validate=True), format="png")
+
+
+class MotionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+RelativeFrame = Annotated[int, Field(ge=0, le=900, description="Relative to motion.startFrame")]
+MotionSpace = Literal["world", "modelStart", "modelFrame"]
+MotionInterpolation = Literal["linear", "easeInOut", "easeIn", "easeOut", "hold"]
+Meters = Annotated[tuple[float, float, float], Field(description="Metres [x,y,z]")]
+Rotation = Annotated[tuple[float, float, float, float], Field(description="Unit quaternion [x,y,z,w]")]
+
+
+class MotionKnot(MotionInput):
+    frame: RelativeFrame
+    position: Meters | None = None
+    interpolation: MotionInterpolation | None = Field(default=None, description="Interpolation arriving at this knot")
+
+
+class PoseKnot(MotionKnot):
+    rotation: Rotation | None = None
+
+
+class RootKnot(MotionKnot):
+    yawDegrees: Annotated[float, Field(ge=-108000, le=108000)] | None = None
+
+
+class EffectorKnot(MotionKnot):
+    rotation: Rotation | None = None
+    pole: Meters | None = None
+    weight: Annotated[float, Field(ge=0, le=1)] | None = None
+
+
+class PosePath(MotionInput):
+    bone: str
+    positionSpace: Literal["localDelta", "world", "modelStart", "modelFrame"] = "localDelta"
+    rotationSpace: Literal["localDelta", "anatomicalDelta", "world", "modelStart", "modelFrame"] = "localDelta"
+    keys: Annotated[list[PoseKnot], Field(min_length=1, max_length=901)]
+
+
+class RootPath(MotionInput):
+    space: Literal["world", "modelStart"] = "modelStart"
+    keys: Annotated[list[RootKnot], Field(min_length=1, max_length=901)]
+
+
+class EffectorPath(MotionInput):
+    bone: str
+    space: MotionSpace = "modelStart"
+    keys: Annotated[list[EffectorKnot], Field(min_length=1, max_length=901)]
+
+
+class FootContact(MotionInput):
+    bone: str
+    start: RelativeFrame
+    end: RelativeFrame
+    blendIn: RelativeFrame = 0
+    blendOut: RelativeFrame = 0
+    alignFloor: bool = Field(default=False, description="Set the world contact point height to the app floor")
+    position: Meters | None = Field(default=None, description="Fixed world point. Omit to capture the evaluated foot point at contact start.")
+    rotation: Rotation | None = Field(default=None, description="Optional fixed absolute world orientation of the foot joint")
+
+
+class MotionReduction(MotionInput):
+    enabled: bool = True
+    positionMeters: Annotated[float, Field(gt=0, le=1)] = .002
+    rotationDegrees: Annotated[float, Field(gt=0, le=45)] = .5
+
+
+BoneFilter = Annotated[list[str], Field(max_length=64)]
+
+
+class MotionSpec(MotionInput):
+    schemaVersion: Literal[1]
+    startFrame: Annotated[Frame, Field(description="Absolute frame")]
+    durationFrames: Annotated[int, Field(ge=1, le=900, description="Inclusive end is startFrame + durationFrames")]
+    placement: Literal["replace", "append"]
+    editTarget: Literal["base"]
+    writeMask: Annotated[BoneFilter, Field(min_length=1, description="Role or track ID for every edited bone, including the full IK chain")]
+    anchors: Annotated[list[RelativeFrame], Field(max_length=901)] = Field(default_factory=list)
+    poseKeys: Annotated[list[PosePath], Field(max_length=64)] = Field(default_factory=list)
+    rootPath: RootPath | None = None
+    effectors: Annotated[list[EffectorPath], Field(max_length=4)] = Field(default_factory=list)
+    contacts: Annotated[list[FootContact], Field(max_length=1800)] = Field(default_factory=list)
+    interpolation: MotionInterpolation = "linear"
+    reduction: MotionReduction = Field(default_factory=MotionReduction)
+
+
+@server.tool()
+def ava_motion_context(owner: str, startFrame: Frame, endFrame: Frame,
+                       bones: BoneFilter | None = None,
+                       frames: Annotated[list[Frame], Field(min_length=1, max_length=32)] | None = None,
+                       keyLimit: Annotated[int, Field(ge=0, le=32)] = 8, keyOffset: Offset = 0) -> dict:
+    """Discover a rig, editable role/track IDs and an absolute interval. Get contextId before compiling.
+    Request selected bones and absolute frames to inspect sampled tracks and evaluated world landmarks.
+    Use ranges containing the entire intended edit. Inspect the timeline's lastFrame for append."""
+    return call("motion_context", owner=owner, startFrame=startFrame, endFrame=endFrame,
+                bones=bones, frames=frames, keyLimit=keyLimit, keyOffset=keyOffset)
+
+
+@server.tool()
+def ava_motion_compile(contextId: str, motion: MotionSpec) -> dict:
+    """Build a draft of ordinary base keys without editing the document. Use relative knot, anchor and contact
+    frames. Resolve writeMask from context. Inspect residuals, preview, and revise targets before applying."""
+    return call("motion_compile", contextId=contextId, motion=motion.model_dump(mode="json", exclude_none=True))
+
+
+def motion_contact_sheet(frames, pictures):
+    from PIL import Image as PillowImage, ImageDraw
+
+    cells = [PillowImage.open(io.BytesIO(picture)).convert("RGB") for picture in pictures]
+    columns = min(4, len(cells))
+    rows = (len(cells) + columns - 1) // columns
+    width, height = cells[0].size
+    sheet = PillowImage.new("RGB", (columns * width, rows * (height + 22)), "#182129")
+    draw = ImageDraw.Draw(sheet)
+    for index, (item, cell) in enumerate(zip(frames, cells)):
+        x, y = index % columns * width, index // columns * (height + 22)
+        draw.text((x + 7, y + 4), f"Frame {item['frame']}", fill="white")
+        sheet.paste(cell, (x, y + 22))
+    stream = io.BytesIO()
+    sheet.save(stream, format="PNG")
+    return stream.getvalue()
+
+
+@server.tool(structured_output=False)
+def ava_motion_preview(draftId: str | None = None, owner: str | None = None,
+                       frames: Annotated[list[Frame], Field(min_length=1, max_length=8)] | None = None,
+                       view: Literal["current", "front", "side"] = "current", fit: bool | None = None,
+                       bones: BoneFilter | None = None, images: bool = True,
+                       size: Annotated[int, Field(ge=96, le=640)] = 480) -> list[TextContent | ImageContent]:
+    """Evaluate selected absolute frames. Returns world landmarks, residuals, PNGs and a numbered contact sheet.
+    Omit draftId and give owner to verify applied keys. Use front/side with fit to frame the model,
+    or images=false for numerical checks. Evaluation excludes time-dependent physics."""
+    result = call("motion_preview", draftId=draftId, owner=owner, frames=frames,
+                  view=view, fit=fit, bones=bones, images=images, size=size)
+    pictures = [base64.b64decode(png) for png in result.pop("png", [])]
+    contents = [TextContent(type="text", text=json.dumps(result, ensure_ascii=False))]
+    if pictures:
+        contents.extend(Image(data=png, format="png").to_image_content() for png in pictures)
+        contents.append(Image(data=motion_contact_sheet(result["frames"], pictures), format="png").to_image_content())
+    return contents
+
+
+@server.tool()
+def ava_motion_apply(draftId: str) -> dict:
+    """Apply the compiled keys as a single undoable edit. Retrying an already applied draftId
+    returns its original receipt. Request a new context if dependencies changed."""
+    return call("motion_apply", draftId=draftId)
 
 
 def native_target():

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "avaavadance": {
+      "type": "stdio",
+      "command": "./Builds/Windows/AvaAvaDance.exe",
+      "args": ["--mcp"]
+    }
+  }
+}

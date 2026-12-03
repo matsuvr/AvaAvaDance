@@ -14,7 +14,7 @@ namespace AvaAvaDance
             var owner=actor;var root=owner.avatar.transform;var rest=root.localPosition;var rotation=root.localRotation;var scale=root.localScale;
             owner.logicalPelvis=pelvis;
             var center=root.InverseTransformPoint(hips.position);
-            void Add(string name,bool moveRoot)
+            void Add(string name,string role,bool moveRoot)
             {
                 if(owner.bones.Any(b=>b.Track.Name==name))return;
                 var handle=new GameObject(name).transform;handle.SetParent(root,false);
@@ -23,11 +23,12 @@ namespace AvaAvaDance
                     if(moveRoot){root.localPosition=rest+rotation*Vector3.Scale(scale,pose.Position);root.localRotation=rotation*pose.Rotation;}
                     else{handle.localPosition=center+pose.Position;handle.localRotation=pose.Rotation;}
                 });
-                var b=new BoneBinding{Track=track,Joint=handle,RestRotation=Quaternion.identity,EditingBasis=Quaternion.identity};
+                var b=new BoneBinding{Track=track,Joint=handle,MotionRole=role,RestPosition=moveRoot?rest:center,
+                    RestRotation=moveRoot?rotation:Quaternion.identity,EditingBasis=Quaternion.identity};
                 owner.bones.Add(b);owner.modelTracks.Add(track);owner.logicalControls.Add(track);
                 if(!moveRoot)owner.pelvisControls.Add(track);
             }
-            Add("全ての親",true);Add("センター",false);Add("グルーブ",false);
+            Add("全ての親","root",true);Add("センター","center",false);Add("グルーブ","groove",false);
         }
 
         void ApplyPelvisControls()

@@ -62,6 +62,13 @@ def run(command, log, *, cwd=ROOT, timeout=240, env=None):
 
 
 def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
+    if name in {"desktop-mcp", "motion-mcp", "motion-mcp-python"}:
+        env = {k: v for k, v in os.environ.items() if k.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
+        env.update(AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8")
+        bridge = "python" if name == "motion-mcp-python" else "native"
+        script, args = ("test_ava_mcp.py", []) if name == "desktop-mcp" else ("check_motion_mcp.py", [out, bridge])
+        run(["uv", "run", "--offline", "--script", TESTS / script, exe, *args], log, env=env, timeout=300)
+        return
     if name == "unhosted":
         run([exe, "-logFile", out / "player.log", "-avaSmokeOutput", out], log, cwd=exe.parent, timeout=30)
         if not (out / "player.log").is_file() or (out / "settings").exists():

@@ -105,6 +105,7 @@ namespace AvaAvaDance
         void PrepareSurfaces(Camera camera)
         {
             if(camera!=previewCamera || camera.targetTexture==null)return;
+            if(motionPreviewRender) { screenCopy.Clear(); RenderAvatarShadows(camera); return; }
             try{PrepareScreenHistory(camera);ScheduleSurfaces(camera);lastSurfaceDiagnostic=null;}
             catch(Exception ex){
                 foreach(var token in submittedPackets)ava_fx_cancel(token);submittedPackets.Clear();

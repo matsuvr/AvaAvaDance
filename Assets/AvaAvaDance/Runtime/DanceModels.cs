@@ -50,6 +50,7 @@ namespace AvaAvaDance
             internal Dictionary<Transform, HumanoidBindRotation> bindPose;
             internal Dictionary<Transform, Vector3> bindPositions;
             internal Quaternion humanForward;
+            internal Quaternion motionFacing;
             internal Matrix4x4 hipsParentInverse;
             internal float hipsHeight;
             internal List<UnityEngine.Object> importedResources = new List<UnityEngine.Object>();

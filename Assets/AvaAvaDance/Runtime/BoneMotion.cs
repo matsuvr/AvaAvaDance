@@ -13,6 +13,8 @@ namespace AvaAvaDance
             public Transform Joint;
             public MotionTrack<BonePose> Track;
             public Quaternion RestRotation, EditingBasis;
+            public Vector3 RestPosition;
+            public string MotionRole;
             public int RigJointIndex=-1;
             public bool AddedForVrmConstraint;
         }
@@ -97,7 +99,7 @@ namespace AvaAvaDance
                         vrmGaze.Runtime.LookAt.SetYawPitchManually(angles.y, -angles.x);
                     }
                 });
-                actor.bones.Add(new BoneBinding { Joint = joint, Track = track, RestRotation = restRotation, EditingBasis=ChildBasis(joint),
+                actor.bones.Add(new BoneBinding { Joint = joint, Track = track, RestPosition = restPosition, RestRotation = restRotation, EditingBasis=ChildBasis(joint),
                     RigJointIndex=actor.rigJointIndices.TryGetValue(joint,out int rigIndex)?rigIndex:-1,
                     AddedForVrmConstraint=extra?.Contains(joint)==true }); actor.modelTracks.Add(track);
             }

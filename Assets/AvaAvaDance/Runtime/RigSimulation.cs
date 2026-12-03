@@ -125,7 +125,7 @@ namespace AvaAvaDance
             target.GetLocalPositionAndRotation(out var rest, out var rotation);
             var track = new MotionTrack<BonePose>(unique, BonePose.Rest, BonePose.Blend,
                 pose => target.SetLocalPositionAndRotation(rest + pose.Position, rotation * pose.Rotation));
-            var binding = new BoneBinding { Joint=target, Track=track, RestRotation=rotation, EditingBasis=Quaternion.identity };
+            var binding = new BoneBinding { Joint=target, Track=track, RestPosition=rest, RestRotation=rotation, EditingBasis=Quaternion.identity };
             var chain = new LimbIK { Upper=upper, Lower=lower, Tip=tip, Handle=binding };
             if (lower != null) {
                 var bend = Vector3.ProjectOnPlane(lower.position-upper.position, (tip.position-upper.position).normalized);
@@ -161,21 +161,15 @@ namespace AvaAvaDance
                 if (state.Enabled(c.Handle.Track.Name))
                     SolveLimb(c, c.Handle.Joint.position, c.Handle.Joint.rotation);
         }
-        static void SolveLimb(LimbIK c, Vector3 target, Quaternion rotation)
+        static void SolveLimb(LimbIK c, Vector3 target, Quaternion rotation, Vector3? pole = null)
         {
             if (c.Lower == null) { Aim(c.Upper,c.Tip.position,target); return; }
             var root=c.Upper.position;
-            float a=Vector3.Distance(root,c.Lower.position), b=Vector3.Distance(c.Lower.position,c.Tip.position);
-            if (a<1e-5f || b<1e-5f) return;
-            Vector3 dir=target-root;
-            if (dir.sqrMagnitude<1e-10f) dir=c.Tip.position-root;
-            dir.Normalize();
-            float d=Mathf.Clamp(Vector3.Distance(root,target), Mathf.Abs(a-b)+1e-6f,a+b-1e-6f);
-            float along=(a*a-b*b+d*d)/(2*d);
-            Vector3 bend=Vector3.ProjectOnPlane(c.Upper.parent.TransformDirection(c.BendLocal),dir);
-            if (bend.sqrMagnitude<1e-8f) bend=Vector3.ProjectOnPlane(c.Upper.right,dir);
-            Vector3 elbow=root+along*dir+Mathf.Sqrt(Mathf.Max(0,a*a-along*along))*bend.normalized;
-            Aim(c.Upper,c.Lower.position,elbow); Aim(c.Lower,c.Tip.position,root+d*dir);
+            var hint=pole.HasValue?pole.Value-root:c.Upper.parent.TransformDirection(c.BendLocal);
+            var solve=Ava.MotionSizing.NativeMotionSizing.LimbTargets(ToSdk(root),ToSdk(c.Lower.position),
+                ToSdk(c.Tip.position),ToSdk(target),ToSdk(hint),out var elbow,out var end);
+            if(!solve)return;
+            Aim(c.Upper,c.Lower.position,FromSdk(elbow)); Aim(c.Lower,c.Tip.position,FromSdk(end));
             c.Tip.rotation=rotation;
         }
         static void Aim(Transform joint, Vector3 endpoint, Vector3 target)

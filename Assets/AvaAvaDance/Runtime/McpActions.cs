@@ -130,7 +130,7 @@ namespace AvaAvaDance
                 }
                 case "project": return JObject.Parse(JsonUtility.ToJson(CaptureProject()));
                 case "document": return Json(new { projectPath, document = documentGeneration, modified = ProjectChanged() });
-                case "timeline": return Json(new { frame, playing, fps = 30, maxFrame = MaxFrame, lastFrame = LastFrame(),
+                case "timeline": return Json(new { frame, playing, fps = TimelineFps, maxFrame = MaxFrame, lastFrame = LastFrame(),
                     start = transportStart, end = transportEnd, repeat = transportRepeat, bookmarks,
                     notes = bookmarkMemos, selectedRows = selectedRows.Select(t => t.Id),
                     selectedKeys = selectedKeys.Select(k => new { track = k.track.Id, k.frame }) });
@@ -171,6 +171,9 @@ namespace AvaAvaDance
         async Task<JToken> McpDispatch(JObject request)
         {
             WakeMcp();
+            string tool=(string)request["tool"];
+            if(tool=="motion_context" || tool=="motion_compile" || tool=="motion_preview" || tool=="motion_apply")
+                return await McpMotion(tool,(JObject)request["args"]);
             if ((string)request["tool"] != "preview") return await McpCall(request);
             var args = (JObject)request["args"];
             int size = (int)args["size"];

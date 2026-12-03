@@ -34,6 +34,43 @@ namespace Ava.MotionSizing
         {
             float lo=0,hi=1;for(int i=0;i<26;i++){float m=(lo+hi)*.5f;if(Cubic(c.First.X,c.Second.X,m)<x)lo=m;else hi=m;}return (lo+hi)*.5f;
         }
+        /// <summary>Split an arrival curve at normalized time using de Casteljau subdivision.</summary>
+        public static void SplitCurve(BezierCurve curve, float time, out BezierCurve first, out BezierCurve second)
+        {
+            first=second=default;
+            if(!curve.Custom)return;
+            float u=Parameter(curve,time);
+            var a=Vector2.Lerp(Vector2.Zero,curve.First,u);
+            var b=Vector2.Lerp(curve.First,curve.Second,u);
+            var c=Vector2.Lerp(curve.Second,Vector2.One,u);
+            var ab=Vector2.Lerp(a,b,u);var bc=Vector2.Lerp(b,c,u);var p=Vector2.Lerp(ab,bc,u);
+            Vector2 Normalize(Vector2 point,Vector2 origin,Vector2 span) =>
+                Vector2.Clamp((point-origin)/span,Vector2.Zero,Vector2.One);
+            if(p.Y>1e-9f && p.X>1e-9f)first=new BezierCurve{Custom=true,First=Normalize(a,Vector2.Zero,p),Second=Normalize(ab,Vector2.Zero,p)};
+            var rest=Vector2.One-p;
+            if(rest.Y>1e-9f && rest.X>1e-9f)second=new BezierCurve{Custom=true,First=Normalize(bc,p,rest),Second=Normalize(c,p,rest)};
+        }
+        /// <summary>Compute the reachable endpoint and bend point of a two-segment limb.</summary>
+        public static bool LimbTargets(Vector3 upper, Vector3 lower, Vector3 tip, Vector3 target, Vector3 hint,
+            out Vector3 bendPoint, out Vector3 end)
+        {
+            bendPoint=lower;end=tip;
+            float first=Vector3.Distance(upper,lower), second=Vector3.Distance(lower,tip);
+            if(first<1e-6f || second<1e-6f)return false;
+            var ray=target-upper;float distance=ray.Length();
+            if(ray.LengthSquared()<1e-12f)ray=tip-upper;
+            if(ray.LengthSquared()<1e-12f)ray=lower-upper;
+            var direction=Vector3.Normalize(ray);
+            float reach=Math.Clamp(distance,Math.Abs(first-second)+1e-6f,Math.Max(Math.Abs(first-second)+1e-6f,first+second-1e-6f));
+            Vector3 Project(Vector3 vector)=>vector-direction*Vector3.Dot(vector,direction);
+            var bend=Project(hint);
+            if(bend.LengthSquared()<1e-10f)bend=Project(lower-upper);
+            if(bend.LengthSquared()<1e-10f)bend=Project(Math.Abs(direction.Z)<.9f?Vector3.UnitZ:Vector3.UnitX);
+            float along=(first*first-second*second+reach*reach)/(2*reach);
+            bendPoint=upper+direction*along+Vector3.Normalize(bend)*(float)Math.Sqrt(Math.Max(0,first*first-along*along));
+            end=upper+direction*reach;
+            return true;
+        }
         static float Ease(KeyValue key,int channel,float t)
         {
             if(key.Curves==null || channel>=key.Curves.Length || !key.Curves[channel].Custom)return t;
@@ -95,15 +132,7 @@ namespace Ava.MotionSizing
                 var curves=values[index].Curves;if(curves==null)return;
                 float x=(frame-Frames[index-1])/(float)(Frames[index]-Frames[index-1]);
                 at.Curves=new BezierCurve[curves.Length];after.Curves=new BezierCurve[curves.Length];
-                for(int i=0;i<curves.Length;i++){
-                    if(!curves[i].Custom)continue;var c=curves[i];float u=Parameter(c,x);
-                    var a=Vector2.Lerp(Vector2.Zero,c.First,u);var b=Vector2.Lerp(c.First,c.Second,u);var d=Vector2.Lerp(c.Second,Vector2.One,u);
-                    var ab=Vector2.Lerp(a,b,u);var bd=Vector2.Lerp(b,d,u);var p=Vector2.Lerp(ab,bd,u);
-                    Vector2 Normalize(Vector2 v,Vector2 origin,Vector2 span)=>new Vector2(span.X>1e-9f?(v.X-origin.X)/span.X:0,Math.Abs(span.Y)>1e-9f?(v.Y-origin.Y)/span.Y:0);
-                    if(Math.Abs(p.Y)>1e-9f)at.Curves[i]=new BezierCurve{Custom=true,First=Normalize(a,Vector2.Zero,p),Second=Normalize(ab,Vector2.Zero,p)};
-                    var rest=Vector2.One-p;
-                    if(Math.Abs(rest.Y)>1e-9f)after.Curves[i]=new BezierCurve{Custom=true,First=Normalize(bd,p,rest),Second=Normalize(d,p,rest)};
-                }
+                for(int i=0;i<curves.Length;i++)SplitCurve(curves[i],x,out at.Curves[i],out after.Curves[i]);
             }
         }
         sealed class Rig
@@ -227,15 +256,9 @@ namespace Ava.MotionSizing
             {
                 if(!Rig.Chain(upper,lower,tip))return false;
                 var a=World(upper);var b=World(lower);var c=World(tip);var originalOrientation=c.q;
-                float first=Vector3.Distance(a.p,b.p),second=Vector3.Distance(b.p,c.p);var ray=goal-a.p;float distance=ray.Length();
-                if(first<1e-7f || second<1e-7f || distance<1e-7f)return false;
-                var forward=ray/distance;float reach=Math.Clamp(distance,Math.Abs(first-second)+1e-6f,Math.Max(Math.Abs(first-second)+1e-6f,first+second-1e-6f));
-                var bend=b.p-a.p-forward*Vector3.Dot(b.p-a.p,forward);
-                if(bend.LengthSquared()<1e-10f){bend=Vector3.UnitZ-forward*Vector3.Dot(Vector3.UnitZ,forward);if(bend.LengthSquared()<1e-10f)bend=Vector3.UnitX-forward*Vector3.Dot(Vector3.UnitX,forward);}
-                bend=Vector3.Normalize(bend);float along=(first*first-second*second+reach*reach)/(2*reach);
-                var knee=a.p+forward*along+bend*(float)Math.Sqrt(Math.Max(0,first*first-along*along));
+                if(!LimbTargets(a.p,b.p,c.p,goal,b.p-a.p,out var knee,out var destination))return false;
                 SetWorldRotation(upper,Between(b.p-a.p,knee-a.p)*a.q);
-                b=World(lower);c=World(tip);var destination=a.p+forward*reach;
+                b=World(lower);c=World(tip);
                 SetWorldRotation(lower,Between(c.p-b.p,destination-b.p)*b.q);
                 SetWorldRotation(tip,originalOrientation);
                 return Vector3.Distance(World(tip).p,goal)<.002f;

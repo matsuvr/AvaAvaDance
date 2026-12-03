@@ -10,6 +10,8 @@ Windows 10 以降の x64 PC で、配布用の `AvaAvaDance-<バージョン>-Wi
 
 モデルの読み込み、ポーズの登録、動画の書き出しは、Windows 版の画面を使って説明しています。[AvaAvaDance 操作マニュアル](https://matsuvr.github.io/AvaAvaDance/)
 
+Codex や Claude Code から操作する方法は [MCP の接続手順](Docs/mcp.md)をご覧ください。
+
 ## AI中割り
 
 VRMまたはHumanoidのアバターでポーズを登録し、タイムラインの右クリックメニューから「AI中割り」を開きます。開始と終了のフレームを指定して生成すると、範囲内のポーズキーをつなぐモーションが編集可能なレイヤーに追加されます。元のキーは保持され、生成操作全体を一度にUndoできます。

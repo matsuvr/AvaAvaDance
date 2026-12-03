@@ -36,6 +36,10 @@ python Tools/verify_local.py --build all
 
 `python Tools/verify_local.py --build ai-inbetween` で実行する。モデルは検査用の一時領域に取得する。既に取得したモデルで再検査する場合は、そのディレクトリーを `AVA_MOTIONBRICKS_TEST_CACHE` に指定できる。
 
+`desktop-mcp` と `motion-mcp` は、配布版の `AvaAvaDance.exe --mcp` に標準入出力で接続します。`desktop-mcp` はツール入力の検証、キー編集、別ウィンドウの操作と画像、作品の保存、動画出力を確認します。`motion-mcp` は [MCP モーションの例](mcp-motion.md) を使い、プレビュー、編集区間の補間、足の固定、Undo・Redo、適用の再送、作品とモーションの保存を検査します。
+
+`motion-mcp-python` では、同じモーション検査を [Pythonブリッジ](mcp-motion-python.md) から実行します。
+
 ### 必要な環境
 
 - 基本のC#テストにはPython 3.9以降、Git、.NET 8以降のSDK、.NET 8ランタイムと参照パックを使う。形式検証にはJava 17以降も用意する。TLCのJARは同梱し、起動前にSHA-256を照合する。

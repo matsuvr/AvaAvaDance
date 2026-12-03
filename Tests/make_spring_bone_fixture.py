@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 
 
-def make_fixture(path, unconstrained=False):
+def make_fixture(path, unconstrained=False, motion=False, forearm_scale=1):
     nodes, human, views, accessors = [], {}, [], []
     binary = bytearray()
 
@@ -33,12 +33,15 @@ def make_fixture(path, unconstrained=False):
     spine = node("spine", [0, .2, 0], hips, True)
     head = node("head", [0, .4, 0], spine, True)
     for side, sign in [("left", 1), ("right", -1)]:
-        arm = node(side+"UpperArm", [sign*.15, .25, 0], spine, True)
+        shoulder = node(side+"Shoulder", [sign*.10, .22, 0], spine, True) if motion else spine
+        arm = node(side+"UpperArm", [sign*.09, .03, 0] if motion else [sign*.15, .25, 0], shoulder, True)
         elbow = node(side+"LowerArm", [sign*.3, 0, 0], arm, True)
-        node(side+"Hand", [sign*.25, 0, 0], elbow, True)
+        node(side+"Hand", [sign*.25*forearm_scale, 0, 0], elbow, True)
         leg = node(side+"UpperLeg", [sign*.12, -.1, 0], hips, True)
         knee = node(side+"LowerLeg", [0, -.45, 0], leg, True)
-        node(side+"Foot", [0, -.45, 0], knee, True)
+        foot = node(side+"Foot", [0, -.45, 0], knee, True)
+        if motion:
+            node(side+"Toes", [0, -.04, .1], foot, True)
     cascade = node("ConstraintCascade", [0, .18, -.12], spine)
     rotation = node("ConstraintRotation", [0, .18, .12], spine)
     aim = node("ConstraintAim", [.2, .18, 0], spine)
@@ -49,18 +52,45 @@ def make_fixture(path, unconstrained=False):
     mesh = node("FixtureMesh", [0, 0, 0])
     nodes[mesh].update(mesh=0, skin=0)
 
-    position = accessor([(-.3, 0, 0), (.3, 0, 0), (0, 1.9, 0)], "VEC3", min=[-.3, 0, 0], max=[.3, 1.9, 0])
-    normal = accessor([(0, 0, 1)]*3, "VEC3")
-    joints = accessor([(0, 0, 0, 0), (0, 0, 0, 0), (1, 0, 0, 0)], "VEC4", "H")
-    weights = accessor([(1, 0, 0, 0)]*3, "VEC4")
-    indices = accessor([(0,), (1,), (2,)], "SCALAR", "H")
     skinned_joints = [hips, spring, cascade, rotation, aim, roll, source]
-    bind_positions = [(0, 1, 0), (0, 1.7, 0)]
-    bind_positions += [(x, 1.2 + y, z) for x, y, z in (nodes[j]["translation"] for j in skinned_joints[2:])]
+    human_nodes = [data["node"] for data in human.values()]
+    if motion:
+        skinned_joints += [joint for joint in human_nodes if joint != hips]
+    parents = {child: parent for parent, data in enumerate(nodes) for child in data.get("children", [])}
+
+    def world(index):
+        p = nodes[index]["translation"]
+        return [a + b for a, b in zip(p, world(parents[index]))] if index in parents else p
+
+    bind_positions = [world(j) for j in skinned_joints]
+    vertices = [(-.3, 0, 0), (.3, 0, 0), (0, 1.9, 0)]
+    joint_rows = [(0, 0, 0, 0)]*2 + [(1, 0, 0, 0)]
+    triangles = [(0,), (1,), (2,)]
+    if motion:
+        vertices, joint_rows, triangles = [], [], []
+        for index, joint in enumerate(skinned_joints):
+            if joint not in human_nodes:
+                continue
+            x, y, z = world(joint)
+            child = next((world(c) for c in nodes[joint].get("children", []) if c in human_nodes), (x, y+.12, z))
+            width = .10 if nodes[joint]["name"] in {"hips", "spine", "head"} else .045
+            bounds = [(min(a,b)-width,max(a,b)+width) for a,b in zip((x,y,z),child)]
+            offset = len(vertices)
+            for i in range(8):
+                vertices.append(tuple(bounds[axis][(i>>axis)&1] for axis in range(3)))
+                joint_rows.append((index, 0, 0, 0))
+            for i in (0,2,1,1,2,3, 4,5,6,5,7,6, 0,1,4,1,5,4, 2,6,3,3,6,7, 0,4,2,2,4,6, 1,3,5,3,7,5):
+                triangles.append((offset+i,))
+    position = accessor(vertices, "VEC3", min=list(map(min, zip(*vertices))), max=list(map(max, zip(*vertices))))
+    normal = accessor([(0, 0, 1)]*len(vertices), "VEC3")
+    joints = accessor(joint_rows, "VEC4", "H")
+    weights = accessor([(1, 0, 0, 0)]*len(vertices), "VEC4")
+    indices = accessor(triangles, "SCALAR", "H")
     inverse_bind = accessor([
         (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1) for x, y, z in bind_positions
     ], "MAT4")
     attributes = dict(POSITION=position, NORMAL=normal, JOINTS_0=joints, WEIGHTS_0=weights)
+    blink = accessor([(0, -.025 if motion and y > 1.55 else 0, 0) for _, y, _ in vertices], "VEC3") if motion else None
     spring_settings = dict(node=spring, stiffness=0, dragForce=1, gravityDir=[1, 0, 0], gravityPower=10)
     extensions = ["VRMC_vrm", "VRMC_springBone"]
     if not unconstrained:
@@ -85,6 +115,13 @@ def make_fixture(path, unconstrained=False):
                     meshes=[dict(primitives=[dict(attributes=attributes, indices=indices)])],
                     skins=[dict(joints=skinned_joints, inverseBindMatrices=inverse_bind)],
                     accessors=accessors, bufferViews=views, buffers=[dict(byteLength=len(binary))])
+    if motion:
+        document["materials"] = [dict(doubleSided=True, pbrMetallicRoughness=dict(baseColorFactor=[.25,.62,.86,1], metallicFactor=0, roughnessFactor=.85))]
+        primitive = document["meshes"][0]["primitives"][0]
+        primitive.update(material=0, targets=[dict(POSITION=blink)])
+        document["meshes"][0].update(weights=[0], extras=dict(targetNames=["Blink"]))
+        document["extensions"]["VRMC_vrm"]["expressions"] = dict(
+            preset=dict(blink=dict(morphTargetBinds=[dict(node=mesh, index=0, weight=1)])))
     encoded = json.dumps(document, separators=(",", ":")).encode()
     encoded += b" " * (-len(encoded) % 4)
     path.write_bytes(struct.pack("<4sII", b"glTF", 2, 28+len(encoded)+len(binary)) +

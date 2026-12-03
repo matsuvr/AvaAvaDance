@@ -491,7 +491,7 @@ namespace AvaAvaDance
             range.Add(playbackLimits);
             range.Add(playTo); playbackLastLabel = new Label("0"); range.Add(playbackLastLabel);
             Action(parent, "現フレーム", true, () => SetFirstFrame(frame - VisibleColumns / 2));
-            parent.Add(new Label("30 fps"));
+            parent.Add(new Label($"{TimelineFps} fps"));
             BindTransport();
         }
 
@@ -556,7 +556,7 @@ namespace AvaAvaDance
 
         void AdvancePlayback(double now)
         {
-            long offset = (long)Math.Floor(Math.Max(0, now - startedAt) * 30);
+            long offset = (long)Math.Floor(Math.Max(0, now - startedAt) * TimelineFps);
             var step = playbackRange.At(offset, transportRepeat);
             if (step.Finished) { Seek(step.Frame); StopPlayback(); return; }
             if (step.Cycle != audioCycle) { audioCycle = step.Cycle; PlayAudioAt(step.Frame); }

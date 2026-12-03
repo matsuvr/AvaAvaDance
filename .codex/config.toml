@@ -1,0 +1,4 @@
+[mcp_servers.avaavadance]
+command = "./Builds/Windows/AvaAvaDance.exe"
+args = ["--mcp"]
+startup_timeout_sec = 60

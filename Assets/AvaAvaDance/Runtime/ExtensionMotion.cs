@@ -94,14 +94,14 @@ namespace AvaAvaDance
 
         static string SnapshotBoneRole(Actor owner,BoneBinding binding)
         {
+            if(binding.MotionRole!=null)return binding.MotionRole;
+            if(owner.humanBones!=null)
+                foreach(var human in owner.humanBones)if(human.Value==binding.Joint)return human.Key.ToString();
             int index=binding.RigJointIndex;
             if(index>=0 && index<(owner.rigProfile?.joints.Length??0))return owner.rigProfile.joints[index].role;
             var chain=owner.ikChains.FirstOrDefault(c=>c.Handle==binding);
             if(chain!=null && owner.humanBones!=null){
                 foreach(var human in owner.humanBones)if(human.Value==chain.Tip)return human.Key+"IK";
-            }
-            if(owner.logicalControls.Contains(binding.Track)){
-                switch(binding.Track.Name){case "全ての親":return "root";case "センター":return "center";case "グルーブ":return "groove";}
             }
             return null;
         }
