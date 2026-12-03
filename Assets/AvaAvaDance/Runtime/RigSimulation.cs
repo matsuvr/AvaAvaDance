@@ -88,7 +88,7 @@ namespace AvaAvaDance
             actor.modelTracks.Insert(0,actor.modelSwitch);
             var mapped = AvaAvaDance.Import.HumanoidPreview.BoneMap(meta);
             Transform Find(string human, params string[] aliases) {
-                if (actor.vrm != null && Enum.TryParse<HumanBodyBones>(human, out var id) && actor.humanBones.TryGetValue(id, out var joint)) return joint;
+                if (Enum.TryParse<HumanBodyBones>(human, out var id) && actor.humanBones.TryGetValue(id, out var joint)) return joint;
                 if (mapped.TryGetValue(human,out var name)) aliases = new[] { name }.Concat(aliases).ToArray();
                 foreach (string alias in aliases) {
                     var binding = actor.bones.Find(b => string.Equals(b.Joint.name, alias, StringComparison.OrdinalIgnoreCase));
@@ -154,27 +154,30 @@ namespace AvaAvaDance
             RefreshRigLists(); SelectTrack(chain.Handle.Track); InvalidateDynamics();
         }
 
-        void SolveIK()
+        void SolveIK(SwitchPose? sampledSwitch = null)
         {
             ApplyPelvisControls();
-            foreach (var c in actor.ikChains) {
-                if (!actor.modelSwitch.Current.Enabled(c.Handle.Track.Name)) continue;
-                Vector3 target = c.Handle.Joint.position;
-                if (c.Lower == null) { Aim(c.Upper,c.Tip.position,target); continue; }
-                var root=c.Upper.position;
-                float a=Vector3.Distance(root,c.Lower.position), b=Vector3.Distance(c.Lower.position,c.Tip.position);
-                if (a<1e-5f || b<1e-5f) continue;
-                Vector3 dir=target-root;
-                if (dir.sqrMagnitude<1e-10f) dir=c.Tip.position-root;
-                dir.Normalize();
-                float d=Mathf.Clamp(Vector3.Distance(root,target), Mathf.Abs(a-b)+1e-6f,a+b-1e-6f);
-                float along=(a*a-b*b+d*d)/(2*d);
-                Vector3 bend=Vector3.ProjectOnPlane(c.Upper.parent.TransformDirection(c.BendLocal),dir);
-                if (bend.sqrMagnitude<1e-8f) bend=Vector3.ProjectOnPlane(c.Upper.right,dir);
-                Vector3 elbow=root+along*dir+Mathf.Sqrt(Mathf.Max(0,a*a-along*along))*bend.normalized;
-                Aim(c.Upper,c.Lower.position,elbow); Aim(c.Lower,c.Tip.position,root+d*dir);
-                c.Tip.rotation=c.Handle.Joint.rotation;
-            }
+            var state = sampledSwitch ?? actor.modelSwitch?.Current ?? default;
+            foreach (var c in actor.ikChains)
+                if (state.Enabled(c.Handle.Track.Name))
+                    SolveLimb(c, c.Handle.Joint.position, c.Handle.Joint.rotation);
+        }
+        static void SolveLimb(LimbIK c, Vector3 target, Quaternion rotation)
+        {
+            if (c.Lower == null) { Aim(c.Upper,c.Tip.position,target); return; }
+            var root=c.Upper.position;
+            float a=Vector3.Distance(root,c.Lower.position), b=Vector3.Distance(c.Lower.position,c.Tip.position);
+            if (a<1e-5f || b<1e-5f) return;
+            Vector3 dir=target-root;
+            if (dir.sqrMagnitude<1e-10f) dir=c.Tip.position-root;
+            dir.Normalize();
+            float d=Mathf.Clamp(Vector3.Distance(root,target), Mathf.Abs(a-b)+1e-6f,a+b-1e-6f);
+            float along=(a*a-b*b+d*d)/(2*d);
+            Vector3 bend=Vector3.ProjectOnPlane(c.Upper.parent.TransformDirection(c.BendLocal),dir);
+            if (bend.sqrMagnitude<1e-8f) bend=Vector3.ProjectOnPlane(c.Upper.right,dir);
+            Vector3 elbow=root+along*dir+Mathf.Sqrt(Mathf.Max(0,a*a-along*along))*bend.normalized;
+            Aim(c.Upper,c.Lower.position,elbow); Aim(c.Lower,c.Tip.position,root+d*dir);
+            c.Tip.rotation=rotation;
         }
         static void Aim(Transform joint, Vector3 endpoint, Vector3 target)
         {

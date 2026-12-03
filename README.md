@@ -10,6 +10,12 @@ Windows 10 以降の x64 PC で、配布用の `AvaAvaDance-<バージョン>-Wi
 
 モデルの読み込み、ポーズの登録、動画の書き出しは、Windows 版の画面を使って説明しています。[AvaAvaDance 操作マニュアル](https://matsuvr.github.io/AvaAvaDance/)
 
+## AI中割り
+
+VRMまたはHumanoidのアバターでポーズを登録し、タイムラインの右クリックメニューから「AI中割り」を開きます。開始と終了のフレームを指定して生成すると、範囲内のポーズキーをつなぐモーションが編集可能なレイヤーに追加されます。元のキーは保持され、生成操作全体を一度にUndoできます。
+
+初回はNVIDIAのMotionBricks-SOMA-RP-v1を取得します。FP32モデルは約758 MBです。WindowsではDirectML対応GPUを優先し、利用できない場合はCPUで処理します。混合FP16モデルは対応GPUで選択できます。モデルの取得後はオフラインで使えます。 [MotionBricksのモデル仕様と利用条件](https://github.com/NVlabs/motionbricks/blob/54fc563aeaaf819a753d72cc9fdc6713989cdd43/docs/soma_model.md)
+
 ## 表示言語
 
 起動時に Windows の表示言語を使います。対応していない言語では英語で表示します。

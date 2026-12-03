@@ -282,6 +282,7 @@ namespace AvaAvaDance
                 if (oneRow) PasteKeys(); else PasteOriginalKeys(false);
             }), oneRow ? CanPaste(at) : PreparePaste(false, destination: at));
             ctx.Item(AnimationLabel("キーを削除", "Delete keys"), DeleteKeys, canRemove);
+            ctx.Item(AnimationLabel("AI中割り…", "AI inbetweening…"), () => ShowInbetween(at), CanInbetween());
             ctx.Group(AnimationLabel("キーの編集", "Edit keys"), () => {
                 if (oneRow) ctx.Item(AnimationLabel("元の行に貼り付け", "Paste to original tracks"), () => AtClick(() => PasteOriginalKeys(false)), PreparePaste(false, destination: at));
                 ctx.Item(AnimationLabel("左右反転して貼り付け", "Paste mirrored keys"), () => AtClick(() => PasteOriginalKeys(true)),

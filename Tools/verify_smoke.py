@@ -41,6 +41,8 @@ CASES = {
                          ("bone-layers.txt", "bone-layers.png")),
     "curves": Smoke("desktop", "triangle", ("-avaCurveSmoke",), "PASS",
                     ("curve-start.avaproject", "curve-track.txt", "palette-default.txt")),
+    "motionbricks": Smoke("inference", "inbetween", (), "PASS AI inbetweening",
+                           ("inbetween-vrm.avaproject", "inbetween-prefab.avaproject"), ("AVA_INBETWEEN_MODEL CPU FP32",)),
 }
 
 
@@ -107,6 +109,13 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
             model = fixture / filename
             run([sys.executable, TESTS / "make_spring_bone_fixture.py", model, *options], log)
             flags.append(model)
+    elif case.fixture == "inbetween":
+        vrm = fixture / "humanoid.vrm"
+        package = fixture / "humanoid.unitypackage"
+        run([sys.executable, TESTS / "make_spring_bone_fixture.py", vrm], log)
+        run([sys.executable, TESTS / "make_inbetween_fixture.py", package], log)
+        cache = Path(os.environ["AVA_MOTIONBRICKS_TEST_CACHE"]).resolve() if "AVA_MOTIONBRICKS_TEST_CACHE" in os.environ else fixture / "models"
+        flags += ["-avaInbetweenSmoke", cache, vrm, package]
     elif case.fixture == "shader":
         if shader_cases is None:
             import verify_formal as formal

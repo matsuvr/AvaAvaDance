@@ -74,7 +74,8 @@ namespace AvaAvaDance.Editor
         {
             OfficialShaderBuild.Stage();
             foreach (var input in new[] { "Assets/AvaAvaDance/Resources/MPLUS1p-Regular.ttf", "Assets/Plugins/x86_64/AvaFbx.dll",
-                "Assets/Plugins/x86_64/AvaRenderBridge.dll", "Assets/Plugins/x86_64/AvaWindows.dll", "Assets/Plugins/x86_64/AvaMp4.dll", "Assets/Plugins/x86_64/AvaEffekseer.dll" })
+                "Assets/Plugins/x86_64/AvaRenderBridge.dll", "Assets/Plugins/x86_64/AvaWindows.dll", "Assets/Plugins/x86_64/AvaMp4.dll", "Assets/Plugins/x86_64/AvaEffekseer.dll",
+                "Assets/Plugins/x86_64/onnxruntime.dll", "Assets/Plugins/x86_64/onnxruntime_providers_shared.dll", "Assets/Plugins/x86_64/DirectML.dll" })
                 if (!File.Exists(input)) throw new FileNotFoundException("Run python Tools/restore_inputs.py and Native/build.ps1 before building.", input);
             ProjectSetup.Configure();
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false);

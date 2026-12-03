@@ -25,7 +25,8 @@ namespace AvaAvaDance
                 if (a == "-avaSmokePackage" || a == "-avaProjectSmoke" || a == "-avaEffekseerSmoke" ||
                     a == "-avaBackdropVideoSmoke" || a == "-avaHumanoidMotionSmoke" || a == "-avaSkeletonSamples" ||
                     a == "-avaMixedShaderSmoke" || a == "-avaOfficialShaderSmoke" || a == "-avaEffectSmoke" ||
-                    a == "-avaMmeSmoke" || a == "-avaVrmConstraintSmoke" || a == "-avaVrmSmoke")
+                    a == "-avaMmeSmoke" || a == "-avaVrmConstraintSmoke" || a == "-avaVrmSmoke" ||
+                    a == "-avaInbetweenSmoke")
                     return true;
             }
             return false;
@@ -45,6 +46,18 @@ namespace AvaAvaDance
             int projectArg=Array.IndexOf(args,"-avaProjectSmoke");
             if(output>=0 && output+1<args.Length){
                 string destination=args[output+1];Directory.CreateDirectory(destination);
+                int inbetween = Array.IndexOf(args, "-avaInbetweenSmoke");
+                if (inbetween >= 0 && inbetween + 3 < args.Length)
+                {
+                    Application.runInBackground = true;
+                    yield return null;
+                    var test = CheckInbetween(args[inbetween+1], args[inbetween+2], args[inbetween+3], destination);
+                    while (!test.IsCompleted) yield return null;
+                    string resultText = test.IsFaulted ? "FAIL " + test.Exception.GetBaseException() : test.Result;
+                    File.WriteAllText(Path.Combine(destination, "result.txt"), resultText);
+                    Application.Quit(resultText.StartsWith("PASS") ? 0 : 1);
+                    yield break;
+                }
                 int effectModel=Array.IndexOf(args,"-avaEffekseerSmoke");
                 if(effectModel>=0 && effectModel+1<args.Length){
                     Application.runInBackground=true;

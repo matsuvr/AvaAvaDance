@@ -163,6 +163,7 @@ namespace AvaAvaDance
         }
         private void OnDestroy()
         {
+            StopInbetween();
             StopNativeDesktop();
             desktopTargets.Clear();
             StopMcp();

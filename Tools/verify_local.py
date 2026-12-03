@@ -28,6 +28,7 @@ GROUPS = {
                 "desktop-workflow", "desktop-host", "desktop-placement", "desktop-rtl"],
     "desktop-ime": ["ime-ja", "ime-zh-hans", "ime-zh-hant", "ime-ko"],
     "performance": ["startup", "repeated-open"],
+    "ai-inbetween": ["motionbricks"],
 }
 EXPECTED = {
     "static": "Project metadata, runtime/editor boundary and WPF workspace contracts",
@@ -132,7 +133,7 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
                 env = dict(os.environ, TMPDIR=str(out), TEMP=str(out), TMP=str(out))
                 run([sys.executable, ROOT / "Tools/verify_formal.py"], log, env=env, timeout=1800)
             else:
-                exe = player if name in GROUPS["player"] else desktop
+                exe = player if name in GROUPS["player"] or name in GROUPS["ai-inbetween"] else desktop
                 integration(name, exe, out, log, shader_cases, ime_hid_driver=ime_hid_driver)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             failed.append(name)

@@ -1,4 +1,4 @@
-"""Restore the pinned source, font and managed parser used by the player."""
+"""Restore the pinned source, font and libraries used by the player."""
 import hashlib
 import io
 import zipfile
@@ -14,6 +14,39 @@ INPUTS = (
     ("Assets/AvaAvaDance/Resources/MPLUS1p-Regular.ttf", FONT + "MPLUS1p-Regular.ttf",
      "2f294ad496432b1608f070d310e3aa2adcf1de4af429f4901df97ec4bd361ed1"),
 )
+WINDOWS_INFERENCE = (
+    ("microsoft.ml.onnxruntime.directml", "1.24.4",
+     "57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681",
+     (("runtimes/win-x64/native/onnxruntime.dll", "e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40"),
+      ("runtimes/win-x64/native/onnxruntime_providers_shared.dll",
+       "265c8daf29637cb259cac8be9f08f2cd45f3883f0f0e4949cbfddd5b4cbec3b6"))),
+    ("microsoft.ai.directml", "1.15.4",
+     "4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9",
+     (("bin/x64-win/DirectML.dll", "9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1"),)),
+)
+
+
+def restore_windows_inference():
+    directory = ROOT / "Assets/Plugins/x86_64"
+    for name, version, digest, members in WINDOWS_INFERENCE:
+        missing = [(member, checksum, directory / Path(member).name) for member, checksum in members
+                   if not (directory / Path(member).name).is_file()
+                   or hashlib.sha256((directory / Path(member).name).read_bytes()).hexdigest() != checksum]
+        if not missing:
+            continue
+        url = f"https://api.nuget.org/v3-flatcontainer/{name}/{version}/{name}.{version}.nupkg"
+        with urlopen(url, timeout=60) as response:
+            package = response.read()
+        if hashlib.sha256(package).hexdigest() != digest:
+            raise ValueError(f"Package checksum mismatch: {name}")
+        directory.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(io.BytesIO(package)) as archive:
+            for member, checksum, path in missing:
+                library = archive.read(member)
+                if hashlib.sha256(library).hexdigest() != checksum:
+                    raise ValueError(f"Library checksum mismatch: {member}")
+                path.write_bytes(library)
+                print(f"Restored {path.relative_to(ROOT)}")
 
 
 def restore_bundle_reader():
@@ -36,6 +69,7 @@ def restore_bundle_reader():
 
 def restore():
     restore_bundle_reader()
+    restore_windows_inference()
     for relative, url, digest in INPUTS:
         path = ROOT / relative
         if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest:

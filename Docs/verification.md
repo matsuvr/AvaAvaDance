@@ -32,6 +32,9 @@ python Tools/verify_local.py --build all
 | `desktop` | WPFを通常起動する。`desktop-workflow` は実際のフレーム入力欄とUnityの再生位置を照合し、モデル読込、キー編集、Undo・Redo、保存、終了、別プロセスでの復元、MP4のデコードまで通す。モデル読込や保存先の指定には同梱の操作APIを使う。`desktop-batch` は同じexeを `-batchmode` で起動し、Unityへ入る経路を検査する。`desktop-rtl` は右から左に書く言語の入力を調べる。 |
 | `desktop-ime` | WPFを通常起動し、WindowsのIMEへスキャンコードで入力する。アウトライナー検索と独立した歌詞編集窓で、未確定入力、確定、フォーカス、候補の位置、ショートカットの誤動作を調べる。 |
 | `performance` | WPFの起動を5回計測する。続いて同一プロセスで新規作成と再読込を10回繰り返し、毎回モデルとキーを照合する。所要時間と、空の作品・読込後のプロセス専用メモリを表示する。 |
+| `ai-inbetween` | Windows Playerで公式MotionBricksモデルを実行し、VRMとHumanoid FBXのプレハブへの反映、元のキーと範囲外の姿勢、キャンセル、Undo・Redo、作品の保存・再読込を調べる。CPUを検査し、DirectML対応GPUを検出した場合はFP32・混合FP16も検査する。 |
+
+`python Tools/verify_local.py --build ai-inbetween` で実行する。モデルは検査用の一時領域に取得する。既に取得したモデルで再検査する場合は、そのディレクトリーを `AVA_MOTIONBRICKS_TEST_CACHE` に指定できる。
 
 ### 必要な環境
 

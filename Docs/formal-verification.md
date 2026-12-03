@@ -30,6 +30,7 @@ python Tools/verify_formal.py --install-hook
 
 | TLCモデル | 対象とする順序・境界 | 対応する実装・観測 |
 | --- | --- | --- |
+| [AiInbetween](../Formal/AiInbetween.tla) | 姿勢の取得、モデルの公開、推論、反映の間に失敗・中断・対象の失効が起きる場合を探索する。元のキーと範囲外の姿勢を保ち、生成分全体を一度の Undo・Redo で切り替える。 | `RunInbetween` の失効確認、`MotionBricksInference` の一時ファイルと検証済みモデルの公開、`CommitInbetween` の有界クリップと一括履歴。 |
 | [WorkspaceLanguage](../Formal/WorkspaceLanguage.tla) | 環境変数と Windows の表示言語を変更して再起動する。値の削除と不明な言語コードも探索する。 | 起動時の言語を `WorkspaceLanguages.Resolve` と照合する。起動後に設定を変えても、表示言語は次の起動まで維持される。 |
 | [WorkspacePreferences](../Formal/WorkspacePreferences.tla) | プリファレンスでカテゴリを切り替え、編集中の値を保持する。出力プリセットに入力エラーがあるときは全カテゴリの保存を保留し、出力に戻る。キャンセルすると保存済みの値に戻る。 | `menu` で入力エラー、修正後の一括保存、取り消し、パフォーマンス設定とホットキーの適用を確認する。`desktop-host` で実際の WPF メニューから開き、保存後の値とフォーカス中のキー入力を確認する。 |
 | [DesktopInputQueue](../Formal/DesktopInputQueue.tla) | 移動、リサイズ、押下、確定、解放を最大5回送る間に、Unityが任意の時点でキューの先頭を取得する。連続する同種の更新だけをまとめ、最後の値と確定操作の順序を保つ。 | `wpf-rendering` で本番の `EngineBridge.Send` と `ReadCommand` を呼ぶ。異なるコントロールへの移動、受信バッファ不足、読取中の追加送信を含めて値と順序を照合する。 |
