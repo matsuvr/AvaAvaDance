@@ -268,6 +268,8 @@ namespace AvaAvaDance
                 if (t.LocalTime(at, out int local) && DocumentKeys(t, t.Target, at, at).Any())
                     keys.Add((t, local));
             bool insideSpan = keys.Count == 0 && selectedKeys.Count > 1 && InSelectedKeySpan(selectedKeys, rows, at);
+            bool canPlant = CanPlantFeet();
+            var footRange = canPlant ? FootPlantRange(at) : (at, at);
             SelectContextKeys(keys.ToArray(), insideSpan);
             bool canRemove = selectedKeys.Any(k => k.frame > 0 || k.track.Target != null);
             bool canRegister = rows.Any(t => t.Target?.muted != true && t.LocalTime(at, out _));
@@ -283,6 +285,7 @@ namespace AvaAvaDance
             }), oneRow ? CanPaste(at) : PreparePaste(false, destination: at));
             ctx.Item(AnimationLabel("キーを削除", "Delete keys"), DeleteKeys, canRemove);
             ctx.Item(AnimationLabel("AI中割り…", "AI inbetweening…"), () => ShowInbetween(at), CanInbetween());
+            ctx.Item(AnimationLabel("選択区間の足IKを自動設定…", "Set foot IK for a range…"), () => ShowFootPlant(footRange), canPlant);
             ctx.Group(AnimationLabel("キーの編集", "Edit keys"), () => {
                 if (oneRow) ctx.Item(AnimationLabel("元の行に貼り付け", "Paste to original tracks"), () => AtClick(() => PasteOriginalKeys(false)), PreparePaste(false, destination: at));
                 ctx.Item(AnimationLabel("左右反転して貼り付け", "Paste mirrored keys"), () => AtClick(() => PasteOriginalKeys(true)),

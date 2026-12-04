@@ -33,6 +33,8 @@ namespace AvaAvaDance
             Bind(Command.CameraLook, ShowCameraLook);
             Bind(Command.TraceVideo, ShowTraceOptions);
             Bind(Command.VideoPose, ChooseVideoPose, ModelBones);
+            Bind(Command.VmcCapture, ShowVmcCapture, () => ModelBones() && actor.humanBones?.Count > 0);
+            Bind(Command.AutoFootIK, () => ShowFootPlant(FootPlantRange(frame)), CanPlantFeet);
             Bind(Command.AudioMixer, ShowAudioMixer, () => !loadingWave);
             Bind(Command.WaveLip, ChooseWaveLip, () => HasMorphs() && !loadingWave);
             Bind(Command.AudioPlacement, ShowAudioPlacement, ()=>soundtrack.clip!=null && !loadingWave);

@@ -232,7 +232,7 @@ namespace AvaAvaDance
                                     curves[i][at] = zero;
                                 }
                             long started = Stopwatch.GetTimestamp();
-                            int count = CommitInbetween(owner, rig.Tracks, curves, anchors[0], anchors[anchors.Length - 1]);
+                            int count = CommitMotionLayers(owner, rig.Tracks, curves, anchors[0], anchors[anchors.Length - 1], title);
                             measure?.Invoke("commit", (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency);
                             CloseDialog();
                             status.text = AnimationLabel($"AI中割り　{count} キー", $"AI inbetweening: {count} keys");
@@ -257,7 +257,8 @@ namespace AvaAvaDance
             }
         }
 
-        int CommitInbetween(Actor owner, MotionTrack[] tracks, SortedDictionary<int, LayerKey>[] keys, int first, int last)
+        int CommitMotionLayers(Actor owner, MotionTrack[] tracks, SortedDictionary<int, LayerKey>[] keys,
+            int first, int last, string name, List<KeyChange> switches = null)
         {
             var edits = new List<(MotionTrack track, MotionLayer layer, string oldLayer, string oldClip)>();
             int count = 0;
@@ -267,16 +268,21 @@ namespace AvaAvaDance
                 var track = tracks[i];
                 if (track.Layers.Count >= 256) throw new InvalidOperationException(AnimationLabel(
                     "追加できるレイヤー数を超えています。", "The track has reached its layer limit."));
-                var layer = new MotionLayer { name = AnimationLabel("AI中割り", "AI inbetweening"), keys = keys[i].Values.ToList() };
+                var layer = new MotionLayer { name = name, keys = keys[i].Values.ToList() };
                 layer.clips.Add(new ClipPlacement { start = first, length = last - first, sourceStart = first, sourceEnd = last });
                 layer.Validate();
                 edits.Add((track, layer, track.ActiveLayer, track.ActiveClip));
                 count += layer.keys.Count;
             }
-            if (edits.Count == 0) return count;
+            if (edits.Count == 0 && !(switches?.Count > 0)) return count;
             void Replay(MotionTrack _, bool forward)
             {
                 StopPlayback();
+                if (switches?.Count > 0)
+                {
+                    foreach (var change in switches) change.Track.Write(change.Frame, forward ? change.After : change.Before);
+                    owner.modelSwitch.Seek(frame);
+                }
                 foreach (var edit in edits)
                 {
                     var track = edit.track;
@@ -290,18 +296,19 @@ namespace AvaAvaDance
                 }
                 ClearSimulation(owner);
                 ForEachActor(calculationOrder, RefreshRigPreview);
-                if (actor == owner && edits.All(edit => edit.track != selectedTrack)) SelectTrack(edits[0].track);
+                if (actor == owner && edits.Count > 0 && edits.All(edit => edit.track != selectedTrack)) SelectTrack(edits[0].track);
                 SyncControls();
                 ChangeLayerContext();
                 SyncRibbonSeek();
             }
             Replay(null, true);
-            var history = edits.Select(edit => new KeyChange { Track = edit.track }).ToArray();
+            var history = edits.Select(edit => new KeyChange { Track = edit.track })
+                .Concat(switches?.Take(1) ?? Enumerable.Empty<KeyChange>()).ToArray();
             history[0].Replay = Replay;
             undo.Push(history);
             redo.Clear();
             RefreshKeyButtons();
-            return count;
+            return count + (switches?.Count ?? 0);
         }
     }
 }

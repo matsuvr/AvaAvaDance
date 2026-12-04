@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/PlaybackRange.cs" />
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/FootContact.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/WindowPlacement.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/WorkspaceLanguages.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/DesktopDelivery.cs" />

@@ -130,6 +130,7 @@ namespace AvaAvaDance
                 {
                     if(!extendSelection)selectedKeys.Clear();rangeSelected=true;
                     AddRectangle(RowAt(timeOrigin.y,window),RowAt(timePoint.y,window),TimeAt(timeOrigin.x,window),TimeAt(timePoint.x,window));
+                    if (!extendSelection) RememberTimeRange(TimeAt(timeOrigin.x,window), TimeAt(timePoint.x,window));
                 }
                 else if(timeDrag==TimeDrag.Weight && Mathf.Abs(timePoint.y-timeOrigin.y) > Mathf.Abs(timePoint.x-timeOrigin.x)
                     && clickTrack.KeyAt(clickFrame) is float weight)

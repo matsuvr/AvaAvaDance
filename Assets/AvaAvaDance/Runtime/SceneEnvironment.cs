@@ -71,7 +71,16 @@ namespace AvaAvaDance
             modal.focusable = true; modal.Focus();
             return modal;
         }
-        void CloseDialog() { if(modal==null)return; modal.RemoveFromHierarchy(); modal=null; var workspace=MenuRoot.Q("workspace"); foreach(var child in dialogDisabled)child.SetEnabled(true);dialogDisabled.Clear();workspace?.Focus(); }
+        void CloseDialog()
+        {
+            if (modal == null) return;
+            vmcReceiver?.Dispose();
+            vmcReceiver = null;
+            modal.RemoveFromHierarchy(); modal = null;
+            var workspace = MenuRoot.Q("workspace");
+            foreach (var child in dialogDisabled) child.SetEnabled(true);
+            dialogDisabled.Clear(); workspace?.Focus();
+        }
 
         void BuildShadowPanel(WorkspaceNode parent)
         {

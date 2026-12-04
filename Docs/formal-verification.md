@@ -67,6 +67,10 @@ python Tools/verify_formal.py --install-hook
 
 [AvatarDependencies](../Formal/AvatarDependencies.tla) は、追加パッケージからモデルごとに参照のあるマテリアルとそのテクスチャだけを取り込む契約を検査します。別モデルの素材、単独のテクスチャ、同じパッケージの再追加、案内を閉じる操作、作品の保存と再読込も探索します。Player では素材の追加前後に表示と保存結果を照合します。
 
+[VmcCapture](../Formal/VmcCapture.tla) は、受信待ち、録画、停止、挿入、取消を扱います。作品やモデルの変更、空の録画、受信失敗、挿入先のフレーム上限を組み合わせ、録画の確定と Undo・Redo の単位を検査します。Windows 版では `python Tools/verify_local.py --build vmc-capture` でループバック UDP を使って録画し、作品を開き直してキーを照合します。
+
+[FootPlant](../Formal/FootPlant.tla) は、左右の足の接地、選択区間外の保存、計算中の作品変更と取消、補正の一括確定および Undo・Redo を扱います。接地の開始・継続を分ける高さと速度の境界は本体の判定と照合します。`python Tools/verify_local.py --build foot-ik` は、手打ちとVMC録画について、Windows版で接地位置、遊脚、区間外の姿勢、保存・再読込を検査します。
+
 ## 探索の範囲
 
 ファイル入出力は Player の `file-io` で検査します。Windows が実際に置換を拒むように保存先を開き、失敗前後のファイルをバイト単位で比較します。シェーダーの復元条件は検査用フォルダーに作った小さなファイルで調べ、描画時の材質と作品への埋め込みはビルドに同梱した実パックで確認します。TLC のモデル読込上限は2体、製品の上限は255体です。候補の解放はモデル上の所有状態として扱います。

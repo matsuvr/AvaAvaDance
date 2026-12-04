@@ -163,6 +163,7 @@ namespace AvaAvaDance
         }
         private void OnDestroy()
         {
+            vmcReceiver?.Dispose();
             StopInbetween();
             StopNativeDesktop();
             desktopTargets.Clear();

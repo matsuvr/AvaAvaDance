@@ -62,6 +62,11 @@ def run(command, log, *, cwd=ROOT, timeout=240, env=None):
 
 
 def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
+    if name in {"vmc-capture", "foot-ik"}:
+        script = "check_vmc_capture.py" if name == "vmc-capture" else "check_foot_ik.py"
+        run([sys.executable, TESTS / script, exe, out], log,
+            env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP"))
+        return
     if name in {"desktop-mcp", "motion-mcp", "motion-mcp-python"}:
         env = {k: v for k, v in os.environ.items() if k.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
         env.update(AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8")

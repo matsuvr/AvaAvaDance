@@ -166,6 +166,8 @@
 !/Tests/check_main_window.py
 !/Tests/check_lyric_video.py
 !/Tests/check_motion_mcp.py
+!/Tests/check_vmc_capture.py
+!/Tests/check_foot_ik.py
 !/Tests/check_movie_output.py
 !/Tests/check_project.py
 !/Tests/measure_startup.py

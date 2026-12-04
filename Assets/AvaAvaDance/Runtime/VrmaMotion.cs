@@ -107,7 +107,7 @@ namespace AvaAvaDance
                 (gaze ? "・視線" : "") + $"　{start}～{end} フレーム";
         }
 
-        void CommitHumanoidMotion(List<KeyChange> changes, HashSet<Transform> driven, int start, int end)
+        void CommitHumanoidMotion(List<KeyChange> changes, HashSet<Transform> driven, int start, int end, bool restoreIk = false)
         {
             var ik = actor.ikChains.Where(c => driven.Any(t => c.Tip.IsChildOf(t))).Select(c => c.Handle.Track.Name).ToArray();
             if (ik.Length > 0)
@@ -118,7 +118,7 @@ namespace AvaAvaDance
                     state.DisabledIK = (state.DisabledIK ?? Array.Empty<string>()).Union(ik).ToArray();
                     changes.Add(new KeyChange {Track=actor.modelSwitch,Frame=f,After=state});
                 }
-                if (end < MaxFrame && actor.modelTracks.Any(t => t.LastFrame > end))
+                if (end < MaxFrame && (restoreIk || actor.modelTracks.Any(t => t.LastFrame > end)))
                     changes.Add(new KeyChange {Track=actor.modelSwitch,Frame=end+1,After=actor.modelSwitch.Sample(end+1)});
             }
             CommitKeys(changes);

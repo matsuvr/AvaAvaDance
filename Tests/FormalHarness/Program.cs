@@ -124,6 +124,10 @@ static class Program
                 Require((currentWindow && DesktopDelivery.AcceptRevision(v[2], v[3])) == (v[5] == 1), "extension control revision");
                 break;
             case "play": Playback(v); break;
+            case "footContact":
+                Require(FootContact.NearFloor(v[0] / 1000f, v[1] / 1000f, v[2] / 1000f, v[3], v[4] == 1) ==
+                    (v[5] == 1), "foot height, velocity or contact hysteresis");
+                break;
             case "workspaceLanguage":
                 string[] regions = { "ja_JP", "zh_CN", "zh_TW", "ko_KR", "en_US", "es_ES", "fr_FR", "de_DE", "ar_SA", "ru_RU" };
                 string Input(int code) => code switch { 0 => "", -1 => "unknown", _ => regions[code - 1] };

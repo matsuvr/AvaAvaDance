@@ -14,6 +14,7 @@ namespace AvaAvaDance
         {
             internal Transform Upper, Lower, Tip;
             internal BoneBinding Handle;
+            internal HumanBodyBones? FootRole;
             internal Vector3 BendLocal;
         }
 
@@ -104,6 +105,7 @@ namespace AvaAvaDance
                 Transform toe = Find(side+"Toes", side+"Toes","Toe_"+lr,jp+"つま先");
                 if (hip != null && knee != null && foot != null && knee.IsChildOf(hip) && foot.IsChildOf(knee)) {
                     var leg = AddIK(jp+"足ＩＫ", hip, knee, foot, actor.avatar.transform);
+                    leg.FootRole = left ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot;
                     if (toe != null && toe.IsChildOf(foot)) AddIK(jp+"つま先ＩＫ", foot, null, toe, leg.Handle.Joint);
                 }
             }

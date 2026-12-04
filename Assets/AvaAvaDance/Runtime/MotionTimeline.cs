@@ -148,7 +148,10 @@ namespace AvaAvaDance
             range.Add(rangeStart); range.Add(new Label("～")); range.Add(rangeEnd);
             var scope = Box(tools, "key-scope", "row");
             rangeScope = Choice(scope, new[] { "選択行", "全ての行" });
-            Action(scope, "範囲選択", true, () => SelectKeys(rangeStart.value, rangeEnd.value, rangeScope.index == 1));
+            Action(scope, "範囲選択", true, () => {
+                SelectKeys(rangeStart.value, rangeEnd.value, rangeScope.index == 1);
+                RememberTimeRange(rangeStart.value, rangeEnd.value);
+            });
         }
 
         int VisibleColumns

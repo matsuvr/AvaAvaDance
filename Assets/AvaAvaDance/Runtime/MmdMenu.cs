@@ -6,6 +6,7 @@ namespace AvaAvaDance
     internal enum Command
     {
         ScaleKeyframes = 1000, ClearBookmarks, AudioPlacement, BackdropPlacement, ModelPlacement, ViewTargetFollow, BakePhysics, ShotCamera, CameraLook, TraceVideo, WaveLip, AudioMixer, VideoPose, SaveVpdPose,
+        VmcCapture, AutoFootIK,
         ImportModel = 1100, ImportProp, SaveRig, AddLight, AddLayer, CutKeys, CopyKeys, PasteKeys, PasteMirroredKeys,
         DeleteKeys, InsertTimelineColumn, DeleteTimelineColumn, UndoKeys, RedoKeys, ToggleBookmark, PreviousBookmark,
         NextBookmark, SelectUnregistered, SelectColumn, SelectTimelineRange, MirrorPose, HandPose, ExternalParent, RegisterKeys,
@@ -237,6 +238,8 @@ namespace AvaAvaDance
                 new Entry(Command.ScreenFourThree, "4:3で投影(&N)", "Project 4:3 frame(&N)"),
                 new Entry(Command.ScreenVideo, "背景動画を投影(&B)", "Project background video(&B)")),
             new Entry(Command.Facial, "表情(&M)", "Expressions(&M)",
+                new Entry(Command.VmcCapture, "VMCモーションを録画…", "Record VMC motion…"),
+                new Entry(Command.AutoFootIK, "選択区間の足IKを自動設定…", "Set foot IK for a range…"),
                 new Entry(Command.RegisterMorphs, "全表情にキーを登録 (H)", "Key all expressions (H)"),
                 new Entry(Command.ResetMorphs, "表情の値をリセット", "Reset expression weights"),
                 Separator,
