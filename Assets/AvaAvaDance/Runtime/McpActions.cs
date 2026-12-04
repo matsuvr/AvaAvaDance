@@ -16,6 +16,11 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
+        const string McpEnabledPreference = "Workspace.McpEnabled";
+        static bool McpEnabled => WorkspacePreferences.GetInt(McpEnabledPreference, 1) != 0;
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        delegate int ConfigureMcpHost(int port, [MarshalAs(UnmanagedType.LPStr)] string token);
+
         McpEndpoint mcp;
         bool mcpBackground;
         double mcpActiveUntil;
@@ -50,10 +55,12 @@ namespace AvaAvaDance
 
         void StartMcp()
         {
-            if (!NativeDesktopActive || Environment.GetCommandLineArgs().Contains("-avaNoMcp")) return;
+            if (mcp != null || !NativeDesktopActive || !McpEnabled || Environment.GetCommandLineArgs().Contains("-avaNoMcp"))
+                return;
             try
             {
-                mcp = new McpEndpoint(processId, Application.dataPath, McpDispatch);
+                var configure = DesktopCallbacks.Bind<ConfigureMcpHost>("AVA_DESKTOP_MCP");
+                mcp = new McpEndpoint(processId, Application.dataPath, McpDispatch, (port, token) => configure(port, token) == 1);
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
                 mcpWake = (_, __, ___, ____) => WakePendingMcp();
                 mcpTimer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 200, mcpWake);
@@ -61,6 +68,13 @@ namespace AvaAvaDance
 #endif
             }
             catch (Exception ex) { StopMcp(); Debug.LogWarning("AvaAvaDance MCP: " + ex.Message); }
+        }
+
+        void SetMcpEnabled(bool enabled)
+        {
+            WorkspacePreferences.SetInt(McpEnabledPreference, enabled ? 1 : 0);
+            if (enabled) StartMcp();
+            else StopMcp();
         }
 
         void WakePendingMcp() { if (mcp?.HasPending == true) WakeMcp(); }

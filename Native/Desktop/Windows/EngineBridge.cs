@@ -27,6 +27,7 @@ internal sealed unsafe class EngineBridge
     private int splashWidth, splashHeight;
     private string? startupError;
     private nint unityParent;
+    private McpApplicationHost? mcpHost;
 
     internal nint UnityParent
     {
@@ -73,6 +74,7 @@ internal sealed unsafe class EngineBridge
         Export("AVA_DESKTOP_PUBLISH", (nint)(delegate* unmanaged[Cdecl]<nint, int, void>)&Publish);
         Export("AVA_DESKTOP_FRAME", (nint)(delegate* unmanaged[Cdecl]<nint, int, int, long, long, void>)&PublishFrame);
         Export("AVA_DESKTOP_CAPTURE", (nint)(delegate* unmanaged[Cdecl]<long, int, int, long, long, nint, int, int>)&Capture);
+        Export("AVA_DESKTOP_MCP", (nint)(delegate* unmanaged[Cdecl]<int, nint, int>)&ConfigureMcp);
         var engine = new Thread(() =>
         {
             int result = -1;
@@ -101,6 +103,7 @@ internal sealed unsafe class EngineBridge
             catch (Exception e) { error = e.Message; }
             finally
             {
+                StopMcp();
                 lock (gate) unityParent = 0;
                 if (parkingWindow != 0) KillTimer(parkingWindow, 1);
                 if (host != 0) DestroyWindow(host);
@@ -163,6 +166,30 @@ internal sealed unsafe class EngineBridge
 
     private static void Export(string name, nint value) =>
         Environment.SetEnvironmentVariable(name, value.ToString("X"));
+
+    private void StopMcp()
+    {
+        mcpHost?.Dispose();
+        mcpHost = null;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ConfigureMcp(int port, nint secret)
+    {
+        if (active is not { } host) return 0;
+        try
+        {
+            host.StopMcp();
+            if (port != 0)
+                host.mcpHost = new McpApplicationHost(port, Marshal.PtrToStringAnsi(secret, 64));
+            return 1;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"AvaAvaDance MCP: {error.Message}");
+            return 0;
+        }
+    }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     private delegate int UnityEntry(nint instance, nint previous, string arguments, int show);

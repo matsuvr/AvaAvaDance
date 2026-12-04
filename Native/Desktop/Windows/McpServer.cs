@@ -15,23 +15,23 @@ internal sealed class McpServer
         "For motion editing, call ava_motion_context, ava_motion_compile, ava_motion_preview, then ava_motion_apply.";
     static readonly string[] SupportedProtocols = [Protocol, "2025-06-18", "2025-03-26", "2024-11-05"];
     static readonly JsonElement EmptyObject = JsonSerializer.SerializeToElement(new { });
+    static readonly JsonElement Tools = ReadCatalog();
+    static readonly Dictionary<string, JsonElement> Schemas = Tools.EnumerateArray().ToDictionary(
+        tool => tool.GetProperty("name").GetString()!, tool => tool.GetProperty("inputSchema"), StringComparer.Ordinal);
 
     readonly StreamWriter output;
     readonly McpBridge bridge = new();
     readonly ConcurrentDictionary<string, CancellationTokenSource> requests = new();
-    readonly JsonElement tools;
-    readonly Dictionary<string, JsonElement> schemas;
 
-    McpServer(StreamWriter output)
+    McpServer(StreamWriter output) => this.output = output;
+
+    static JsonElement ReadCatalog()
     {
-        this.output = output;
         var assembly = typeof(McpServer).Assembly;
         using var resource = assembly.GetManifestResourceStream("McpTools.json")
             ?? throw new InvalidOperationException("The MCP tool catalog is missing from AvaAvaDance.exe.");
         using var catalog = JsonDocument.Parse(resource);
-        tools = catalog.RootElement.Clone();
-        schemas = tools.EnumerateArray().ToDictionary(
-            tool => tool.GetProperty("name").GetString()!, tool => tool.GetProperty("inputSchema"), StringComparer.Ordinal);
+        return catalog.RootElement.Clone();
     }
 
     internal static int Run()
@@ -104,7 +104,7 @@ internal sealed class McpServer
                     Reply(id, EmptyObject);
                     break;
                 case "tools/list":
-                    Reply(id, new { tools });
+                    Reply(id, new { tools = Tools });
                     break;
                 case "tools/call":
                     StartTool(id.Clone(), parameters.Clone());
@@ -166,20 +166,14 @@ internal sealed class McpServer
                 object result;
                 try
                 {
-                    if (!schemas.TryGetValue(name, out var schema))
-                        throw new ArgumentException("Unknown tool.");
                     var raw = parameters.TryGetProperty("arguments", out var args) ? args : EmptyObject;
-                    var input = McpArguments.Read(raw, schema);
+                    var input = ReadArguments(name, raw);
                     cancellation.Token.ThrowIfCancellationRequested();
                     result = await InvokeAsync(name, input, cancellation.Token);
                 }
                 catch (Exception error) when (!cancellation.IsCancellationRequested)
                 {
-                    string detail = error.Message;
-                    var cause = error.GetBaseException();
-                    if (cause != error && detail != cause.Message && !detail.Contains(cause.Message, StringComparison.Ordinal))
-                        detail += " " + cause.Message;
-                    result = new { content = new[] { Text($"Error executing tool {name}: {detail}") }, isError = true };
+                    result = ToolError(name, error);
                 }
                 if (!cancellation.IsCancellationRequested)
                     Reply(id, result);
@@ -196,25 +190,45 @@ internal sealed class McpServer
 
     async Task<object> InvokeAsync(string name, JsonObject args, CancellationToken cancellation)
     {
+        switch (name)
+        {
+            case "ava_instances": return Structured(await bridge.ListAsync(cancellation));
+            case "ava_connect": return Structured(await bridge.ConnectAsync(args["pid"]!.GetValue<int>(), cancellation));
+            case "ava_launch": return Structured(await bridge.LaunchAsync(cancellation));
+        }
+        var endpoint = await bridge.SelectedAsync(cancellation);
+        if (endpoint.Hosted)
+            return await McpApplicationHost.ForwardAsync(endpoint, name, args, cancellation);
+        return await ExecuteAsync(endpoint, name, args, cancellation);
+    }
+
+    internal static JsonObject ReadArguments(string name, JsonElement raw)
+    {
+        if (!Schemas.TryGetValue(name, out var schema))
+            throw new ArgumentException("Unknown tool.");
+        var args = McpArguments.Read(raw, schema);
+        if (name == "ava_transport" && args["action"]!.GetValue<string>() == "seek" && args["frame"] == null)
+            throw new ArgumentException("Seek requires frame.");
+        return args;
+    }
+
+    internal static async Task<object> ExecuteAsync(McpBridge.Endpoint endpoint, string name, JsonObject args,
+        CancellationToken cancellation)
+    {
         var tool = name["ava_".Length..];
         switch (tool)
         {
-            case "instances": return Structured(await bridge.ListAsync(cancellation));
-            case "connect": return Structured(await bridge.ConnectAsync(args["pid"]!.GetValue<int>(), cancellation));
-            case "launch": return Structured(await bridge.LaunchAsync(cancellation));
             case "native_ui":
             case "native_control":
             case "native_input":
             case "native_image":
-                return Native(tool, await bridge.NativeTargetAsync(cancellation), args, cancellation);
-            case "transport" when args["action"]!.GetValue<string>() == "seek" && args["frame"] == null:
-                throw new ArgumentException("Seek requires frame.");
+                return Native(tool, await McpBridge.NativeTargetAsync(endpoint, cancellation), args, cancellation);
             case "motion_compile":
                 OmitNullProperties(args["motion"]!);
                 break;
         }
 
-        var result = await bridge.CallAsync(tool, args, cancellation);
+        var result = await McpBridge.CallAsync(endpoint, tool, args, cancellation);
         return tool switch
         {
             "preview" => Content(Image(result.GetString()!)),
@@ -279,6 +293,15 @@ internal sealed class McpServer
     static object Text(string text) => new { type = "text", text };
     static object Image(string data) => new { type = "image", mimeType = "image/png", data };
     static object Content(params object[] content) => new { content, isError = false };
+
+    internal static object ToolError(string name, Exception error)
+    {
+        string detail = error.Message;
+        var cause = error.GetBaseException();
+        if (cause != error && detail != cause.Message && !detail.Contains(cause.Message, StringComparison.Ordinal))
+            detail += " " + cause.Message;
+        return new { content = new[] { Text($"Error executing tool {name}: {detail}") }, isError = true };
+    }
 
     void Reply(JsonElement id, object result) => Write(new { jsonrpc = "2.0", id, result });
     void Error(JsonElement? id, int code, string message) => Write(new { jsonrpc = "2.0", id, error = new { code, message } });

@@ -2,16 +2,11 @@
 
 ## 接続
 
-Windows 版の `AvaAvaDance.exe` に `--mcp` を付けて起動します。MCP サーバーはアプリと同じ .NET で動作します。必要なランタイムは配布版に含まれています。
+Windows 版を通常起動すると、アプリ内の MCP サーバーが起動します。クライアントには `AvaAvaDance.exe --mcp` を登録します。このモードが標準入出力の要求を、起動中のアプリに中継します。必要な .NET ランタイムは配布版に含まれています。
 
 **ソースから使う場合**は、Unity の `AvaAvaDance.Editor.BuildApp.Windows` で `Builds/Windows/AvaAvaDance.exe` をビルドします。リポジトリのルートで Codex または Claude Code を起動すると、Codex は `.codex/config.toml`、Claude Code は `.mcp.json` を読みます。クライアントがプロジェクトの信頼や MCP の承認を求めたら、表示された `avaavadance` を確認します。登録は `codex mcp get avaavadance` または `claude mcp get avaavadance` で確認できます。
 
-**Windows 配布版を別のプロジェクトから使う場合**は、利用したいプロジェクトのディレクトリで次の該当するコマンドを実行します。パスは実際のインストール先に合わせてください。
-
-```powershell
-codex mcp add avaavadance -- "D:\Apps\AvaAvaDance\AvaAvaDance.exe" --mcp
-claude mcp add --scope local --transport stdio avaavadance -- "D:\Apps\AvaAvaDance\AvaAvaDance.exe" --mcp
-```
+**Windows 配布版を使う場合**は [README の登録手順](../README.md#codex--claude-code-で-mcp-を使う)を参照してください。「プリファレンス」→「外部連携」の「MCP 接続を許可する」は既定でオンです。オフにして保存すると、実行中のアプリへの接続も止まります。再びオンにした後は `ava_instances` で PID を確認し、`ava_connect` で接続し直します。
 
 通常起動したデスクトップアプリを操作できます。実行中のアプリが1つなら最初の操作で接続します。`ava_instances` で一覧を確認し、複数あれば `ava_connect(pid)` で選びます。`ava_launch` は新しいアプリを起動し、そのインスタンスに接続します。再起動後は新しい PID を選びます。Codex と Claude Code は同じアプリを選べます。
 
@@ -53,7 +48,7 @@ edits = [{Owner: "scene", Track: トラックID, Revision: revision,
 
 `paths` はその操作が開くファイル選択に順番に渡す絶対パスです。未保存の作品を開き直すと、先に保存確認が表示される場合があります。`unusedPaths` はそのステップで使われなかったパスです。確認画面を読んで、続行するボタンの `ava_control` に必要なパスを渡します。読込・動画出力などの非同期処理は呼び出し後も継続するため、完了は状態を再取得して確認します。
 
-クライアントと MCP サーバーは標準入出力で通信します。アプリ側は `127.0.0.1` の一時ポートを使用し、起動ごとの接続情報を Windows ユーザーの `%LOCALAPPDATA%\AvaAvaDance\Mcp` で共有します。状態変更は Unity のメインスレッドで実行します。接続機能を止めてプレイヤーを起動するには `-avaNoMcp` を指定してください。[MCP の標準入出力仕様](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+クライアントの標準入出力から、同じ Windows ユーザーだけが使える名前付きパイプで、各アプリ内の MCP サーバーに接続します。接続情報は `%LOCALAPPDATA%\AvaAvaDance\Mcp` に置かれます。アプリ内では `127.0.0.1` の認証付き一時ポートを介し、状態変更を Unity のメインスレッドで実行します。起動時に MCP を無効にするには `-avaNoMcp` を指定してください。[MCP の標準入出力仕様](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
 ## 実機テスト
 

@@ -1112,6 +1112,8 @@
     "前の行": ["前の行", "上一行", "上一行", "이전 행", "Previous Row", "Fila anterior", "Ligne précédente", "Vorherige Zeile", "الصف السابق", "Предыдущая строка"],
     "前処理エフェクト": ["前処理エフェクト", "预处理效果", "預處理效果", "효과 사전 처리", "Preprocessing effects", "Efectos de preprocesamiento", "Effets de prétraitement", "Effekte der Vorverarbeitung", "آثار ما قبل التجهيز", "Эффекты предварительной обработки"],
     "前回のフォルダーを記憶する": ["前回のフォルダーを記憶する", "记住上一个文件夹", "記住上一個資料夾", "마지막 폴더 기억하기", "Remember last folder", "Recordar última carpeta", "Mémoriser le dernier dossier", "Letzter Ordner speichern", "تذكر المجلد الأخير", "Запомнить последнюю папку"],
+    "外部連携": ["外部連携", "外部集成", "外部整合", "외부 연동", "Integrations", "Integraciones", "Intégrations", "Integrationen", "عمليات التكامل", "Интеграции"],
+    "MCP 接続を許可する": ["MCP 接続を許可する", "允许 MCP 连接", "允許 MCP 連線", "MCP 연결 허용", "Allow MCP connections", "Permitir conexiones MCP", "Autoriser les connexions MCP", "MCP-Verbindungen zulassen", "السماح باتصالات MCP", "Разрешить подключения MCP"],
     "剛体を初期位置に戻す": ["剛体を初期位置に戻す", "重置刚体", "重置剛體", "강체 재설정", "Reset rigid bodies", "Restablecer cuerpos rígidos", "Réinitialiser les corps rigides", "Starre Körper zurücksetzen", "إعادة تعيين الأجسام الجامدة", "Сброс жестких тел"],
     "剛体を表示": ["剛体を表示", "显示刚体", "顯示剛體", "강체 보이기", "Show rigid bodies", "Mostrar cuerpos rígidos", "Afficher les corps rigides", "Starre Körper anzeigen", "أظهر الأجسام الجامدة", "Показать жесткие тела"],
     "剛体リセット": ["剛体リセット", "刚性车身重置", "剛性車身重置", "강성 바디 리셋", "Rigid body reset", "Restablecimiento del cuerpo rígido", "Réinitialisation du corps rigide", "Starre Körperrückstellung", "إعادة تشغيل الجسم الجامد", "Сброс жесткого корпуса"],

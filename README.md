@@ -10,7 +10,23 @@ Windows 10 以降の x64 PC で、配布用の `AvaAvaDance-<バージョン>-Wi
 
 モデルの読み込み、ポーズの登録、動画の書き出しは、Windows 版の画面を使って説明しています。[AvaAvaDance 操作マニュアル](https://matsuvr.github.io/AvaAvaDance/)
 
-Codex や Claude Code から操作する方法は [MCP の接続手順](Docs/mcp.md)をご覧ください。
+## Codex / Claude Code で MCP を使う
+
+AvaAvaDance を開くと、MCP サーバーも起動します。最初の一度だけ、Windows の PowerShell で使うクライアントに登録してください。
+
+```powershell
+$ava = Join-Path $env:LOCALAPPDATA 'Programs\AvaAvaDance\app\AvaAvaDance.exe'
+codex mcp add avaavadance -- "$ava" --mcp
+```
+
+```powershell
+$ava = Join-Path $env:LOCALAPPDATA 'Programs\AvaAvaDance\app\AvaAvaDance.exe'
+claude mcp add --scope user --transport stdio avaavadance -- "$ava" --mcp
+```
+
+別の場所にインストールした場合は、`$ava` を実際の exe のパスに置き換えます。登録後は、AvaAvaDance でモデルを開き、同じ Windows ユーザーで Codex または Claude Code を起動してください。「AvaAvaDance でアバターが右手を振るモーションを作って」のように頼めます。
+
+接続の許可は「プリファレンス」→「外部連携」→「MCP 接続を許可する」で変更できます。既定はオンです。[操作例と接続の確認方法](Docs/mcp.md)
 
 ## VMCモーションを録画する
 

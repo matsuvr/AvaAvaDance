@@ -199,7 +199,7 @@ function Confirm-SettingsMenus {
         $_.type -eq 'Button' -and $_.label -in @('ウィンドウ(W)', 'Windows(W)')
     } | Select-Object -First 1
     function Open-SettingsItem($id, $control) {
-        Invoke-Control (Find-Control $root ([string]$heading.id))
+        Invoke-Control (Wait-For 'native Windows menu button' { Find-Control $root ([string]$heading.id) })
         $settings = Wait-For 'native Settings/Preferences submenu' {
             $popup = Find-WpfContextMenu $true 'WorkspaceCommandMenu'
             if ($popup) { Find-Control $popup 'SettingsPreferences' }
@@ -228,6 +228,43 @@ function Confirm-SettingsMenus {
     [IO.File]::WriteAllBytes((Join-Path $resultsDir 'preferences.png'), [Convert]::FromBase64String($picture))
     Invoke-Control (Find-Control $root 'preferences-cancel')
     $null = Wait-For 'cancelled Preferences to close' { !(Find-Control $root 'preferences-save') }
+
+    function Open-McpPreference {
+        Invoke-Control (Open-SettingsItem 'Preferences' 'preferences-category-integrations')
+        Wait-For 'MCP preference' { Find-Control $root 'preferences-mcp-enabled' }
+    }
+    $mcp = (Open-McpPreference).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    if ($mcp.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) {
+        throw 'MCP must be enabled by default.'
+    }
+    $mcp.Toggle()
+    Invoke-Control (Wait-For 'MCP preference Cancel button' { Find-Control $root 'preferences-cancel' })
+    $null = Wait-For 'cancelled MCP preference to close' { !(Find-Control $root 'preferences-save') }
+    $null = Read-HostedMcp $instance
+
+    $mcp = (Open-McpPreference).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    $mcp.Toggle()
+    Invoke-Control (Wait-For 'MCP preference OK button' { Find-Control $root 'preferences-save' })
+    $null = Wait-For 'disabled MCP preference to close' { !(Find-Control $root 'preferences-save') }
+    $null = Wait-For 'disabled MCP registration to disappear' { !(Get-McpRegistration) }
+    try {
+        $null = Read-HostedMcp $instance
+        throw 'The disabled MCP server still accepted a request.'
+    }
+    catch [TimeoutException] { }
+
+    $mcp = (Open-McpPreference).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    if ($mcp.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) {
+        throw 'Disabling MCP did not update the preference.'
+    }
+    $mcp.Toggle()
+    Invoke-Control (Wait-For 'MCP preference OK button' { Find-Control $root 'preferences-save' })
+    $null = Wait-For 'enabled MCP preference to close' { !(Find-Control $root 'preferences-save') }
+    $previousToken = $instance.token
+    $script:instance = Wait-For 'MCP registration after re-enabling' { Get-McpRegistration }
+    if ($instance.token -eq $previousToken) { throw 'MCP must issue a new connection after re-enabling.' }
+    $null = Read-HostedMcp $instance
+    Write-Output 'PASS app-owned MCP startup, cancelled edit, disable and re-enable'
 
     $binding = Open-SettingsItem 'ShortcutPreferences' 'hotkey-binding'
     $binding.SetFocus()
@@ -480,6 +517,35 @@ function Read-Unity($tool, $parameters) {
     finally { $tcp.Dispose() }
 }
 
+function Get-McpRegistration {
+    $folder = Join-Path $env:LOCALAPPDATA 'AvaAvaDance/Mcp'
+    $file = Get-ChildItem -LiteralPath $folder -Filter "$($process.Id)-*.json" -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($file) { Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json }
+}
+
+function Read-HostedMcp($registration) {
+    if (!$registration.hosted) { throw 'The application did not publish its MCP server.' }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $id = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($registration.token))).Replace('-', '') }
+    finally { $sha.Dispose() }
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', "AvaAvaDance.Mcp.$id", [IO.Pipes.PipeDirection]::InOut)
+    try {
+        $pipe.Connect(1000)
+        $writer = [IO.BinaryWriter]::new($pipe)
+        $reader = [IO.BinaryReader]::new($pipe)
+        $request = [Text.Encoding]::UTF8.GetBytes('{"name":"ava_state","arguments":{}}')
+        $writer.Write([int]$request.Length)
+        $writer.Write($request)
+        $reply = [Text.Encoding]::UTF8.GetString($reader.ReadBytes($reader.ReadInt32())) | ConvertFrom-Json
+        if ($reply.isError) { throw $reply.content[0].text }
+        $state = $reply.content[0].text | ConvertFrom-Json
+        if ($null -eq $state.frame) { throw 'The app-owned MCP server did not return workspace state.' }
+        $state
+    }
+    finally { $pipe.Dispose() }
+}
+
 function Confirm-FieldLifetime {
     $frameField = Find-Control $root 'current-frame'
     $frameField.SetFocus()
@@ -585,9 +651,10 @@ try {
     if ('UnityPlayer.dll' -notin $names -or 'wpfgfx_cor3.dll' -notin $names) {
         throw 'The desktop process must contain WPF and the Unity runtime.'
     }
-    $file = Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'AvaAvaDance/Mcp') -Filter "$($process.Id)-*.json" |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    $instance = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+    $instance = Wait-For 'MCP registration on ordinary app startup' { Get-McpRegistration }
+    if ((Read-HostedMcp $instance).frame -ne (Read-Unity 'state' @{section='summary'}).frame) {
+        throw 'MCP state did not match the running desktop.'
+    }
     Confirm-OpenDialogCancel
     Confirm-SettingsMenus
     $tab = Find-Control $root 'dock-tab-scene'

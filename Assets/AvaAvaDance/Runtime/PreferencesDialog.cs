@@ -62,6 +62,8 @@ namespace AvaAvaDance
                 readOutput = BuildOutputPresetPreferences(page, movie);
                 return null;
             });
+            if (NativeDesktopActive)
+                AddCategory("integrations", "外部連携", BuildMcpPreferences);
             Select(initial);
 
             var footer = Box(body, "preferences-actions", "row");
@@ -104,6 +106,13 @@ namespace AvaAvaDance
             {
                 if (remember.value != saved) PackageFileDialog.RememberFolder = remember.value;
             };
+        }
+
+        Action BuildMcpPreferences(WorkspaceNode body)
+        {
+            var enabled = new Toggle("MCP 接続を許可する") { name = "preferences-mcp-enabled", value = McpEnabled };
+            body.Add(enabled);
+            return () => SetMcpEnabled(enabled.value);
         }
 
         void ShowPerformanceSettings()

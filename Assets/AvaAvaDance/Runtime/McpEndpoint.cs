@@ -22,6 +22,7 @@ namespace AvaAvaDance
         }
 
         readonly Func<JObject, Task<JToken>> dispatch;
+        readonly Func<int, string, bool> configureHost;
         readonly ConcurrentQueue<Call> pending = new();
         readonly HashSet<TcpClient> clients = new();
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
@@ -31,10 +32,12 @@ namespace AvaAvaDance
         volatile bool stopped;
         internal bool HasPending => !pending.IsEmpty;
 
-        internal McpEndpoint(uint pid, string appPath, Func<JObject, Task<JToken>> dispatch)
+        internal McpEndpoint(uint pid, string appPath, Func<JObject, Task<JToken>> dispatch,
+            Func<int, string, bool> configureHost)
         {
             this.pid = pid;
             this.dispatch = dispatch;
+            this.configureHost = configureHost;
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AvaAvaDance", "Mcp");
             Directory.CreateDirectory(folder);
             descriptor = Path.Combine(folder, pid + "-" + Guid.NewGuid().ToString("N") + ".json");
@@ -42,13 +45,22 @@ namespace AvaAvaDance
             try
             {
                 int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                if (!configureHost(port, secret))
+                    throw new InvalidOperationException("Could not start the desktop MCP server.");
                 string escapedPath = EscapeJson(appPath);
-                string payload = "{\"protocol\":1,\"pid\":" + pid + ",\"editor\":false,\"appPath\":\"" + escapedPath + "\",\"token\":\"" + secret + "\",\"port\":" + port + "}";
+                string payload = "{\"protocol\":1,\"pid\":" + pid + ",\"editor\":false,\"appPath\":\"" + escapedPath +
+                    "\",\"token\":\"" + secret + "\",\"port\":" + port + ",\"hosted\":true}";
                 File.WriteAllText(descriptor + ".tmp", payload);
                 File.Move(descriptor + ".tmp", descriptor);
                 _ = Task.Run(Accept);
             }
-            catch { listener.Stop(); File.Delete(descriptor + ".tmp"); throw; }
+            catch
+            {
+                configureHost(0, null);
+                listener.Stop();
+                File.Delete(descriptor + ".tmp");
+                throw;
+            }
         }
 
         static string EscapeJson(string value)
@@ -151,6 +163,7 @@ namespace AvaAvaDance
         public void Dispose()
         {
             stopped = true;
+            configureHost(0, null);
             listener.Stop();
             lock (clients) foreach (var client in clients) client.Close();
             while (pending.TryDequeue(out var call)) call.Reply.TrySetCanceled();

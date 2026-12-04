@@ -26,5 +26,6 @@
     <Compile Include="../../Native/Desktop/Windows/WorkspaceInput.cs" Link="WorkspaceInput.cs" />
     <Compile Include="../../Native/Desktop/Windows/WorkspaceContextMenu.cs" Link="WorkspaceContextMenu.cs" />
     <Compile Include="../../Native/Desktop/Windows/EngineBridge.cs" Link="EngineBridge.cs" />
+    <Compile Include="../../Native/Desktop/Windows/Mcp*.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

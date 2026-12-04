@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -22,9 +23,10 @@ internal sealed class McpBridge
     static readonly string EndpointFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AvaAvaDance", "Mcp");
 
-    sealed record Endpoint(int Protocol, int Pid, bool Editor, string AppPath, string Token, int Port)
+    internal sealed record Endpoint(int Protocol, int Pid, bool Editor, string AppPath, string Token, int Port, bool Hosted)
     {
         internal object Info => new { pid = Pid, editor = false, appPath = AppPath };
+        internal string PipeName => "AvaAvaDance.Mcp." + Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(Token)));
     }
 
     Endpoint? selected;
@@ -64,9 +66,8 @@ internal sealed class McpBridge
         throw new TimeoutException($"Player {player.Id} has not published its endpoint. Check ava_instances before launching again.");
     }
 
-    internal async Task<JsonElement> CallAsync(string tool, JsonObject args, CancellationToken cancellation)
+    internal static async Task<JsonElement> CallAsync(Endpoint endpoint, string tool, JsonObject args, CancellationToken cancellation)
     {
-        var endpoint = await SelectedAsync(cancellation);
         try { return await RequestAsync(endpoint, tool, args, TimeSpan.FromSeconds(55), cancellation); }
         catch (Exception error) when (error is IOException or SocketException or TimeoutException)
         {
@@ -75,14 +76,13 @@ internal sealed class McpBridge
         }
     }
 
-    internal async Task<int> NativeTargetAsync(CancellationToken cancellation)
+    internal static async Task<int> NativeTargetAsync(Endpoint endpoint, CancellationToken cancellation)
     {
-        var endpoint = await SelectedAsync(cancellation);
         await ConfirmAsync(endpoint, TimeSpan.FromSeconds(2), cancellation);
         return endpoint.Pid;
     }
 
-    async Task<Endpoint> SelectedAsync(CancellationToken cancellation)
+    internal async Task<Endpoint> SelectedAsync(CancellationToken cancellation)
     {
         if (Volatile.Read(ref selected) is { } current)
             return current;
@@ -90,7 +90,7 @@ internal sealed class McpBridge
         if (Volatile.Read(ref selected) is { } connected)
             return connected;
         if (live.Length == 0)
-            throw new InvalidOperationException("Start AvaAvaDance with ava_launch.");
+            throw new InvalidOperationException("Open AvaAvaDance and enable MCP in Preferences, or start the app with ava_launch.");
         if (live.Length != 1)
             throw new InvalidOperationException("Several instances are open. Use ava_instances and ava_connect(pid).");
         return Interlocked.CompareExchange(ref selected, live[0], null) ?? live[0];
