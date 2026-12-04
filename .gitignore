@@ -17,6 +17,11 @@
 !/Assets/Plugins/
 !/Assets/Plugins/x86_64/
 !/Assets/Scenes/
+!/Assets/StreamingAssets/
+!/Assets/StreamingAssets.meta
+!/Assets/StreamingAssets/VideoPose/
+!/Assets/StreamingAssets/VideoPose.meta
+!/Assets/StreamingAssets/VideoPose/*.onnx.meta
 !/Assets/AvaAvaDance.meta
 !/Assets/Plugins.meta
 !/Assets/Scenes.meta
@@ -188,6 +193,7 @@
 !/ThirdPartyNotices/MotionBricks-Apache-2.0.txt
 !/ThirdPartyNotices/MotionBricks.txt
 !/ThirdPartyNotices/ONNX-Runtime-MIT.txt
+!/ThirdPartyNotices/OpenCV-Zoo-Pose.txt
 !/ThirdPartyNotices/DirectML-LICENSE.txt
 !/ThirdPartyNotices/DirectML-ThirdPartyNotices.txt
 !/ThirdPartyNotices/ufbx-LICENSE.txt

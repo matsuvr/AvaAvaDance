@@ -26,7 +26,7 @@ namespace AvaAvaDance
                     a == "-avaBackdropVideoSmoke" || a == "-avaHumanoidMotionSmoke" || a == "-avaSkeletonSamples" ||
                     a == "-avaMixedShaderSmoke" || a == "-avaOfficialShaderSmoke" || a == "-avaEffectSmoke" ||
                     a == "-avaMmeSmoke" || a == "-avaVrmConstraintSmoke" || a == "-avaVrmSmoke" ||
-                    a == "-avaInbetweenSmoke")
+                    a == "-avaInbetweenSmoke" || a == "-avaVideoPoseSmoke")
                     return true;
             }
             return false;
@@ -46,6 +46,18 @@ namespace AvaAvaDance
             int projectArg=Array.IndexOf(args,"-avaProjectSmoke");
             if(output>=0 && output+1<args.Length){
                 string destination=args[output+1];Directory.CreateDirectory(destination);
+                int videoPose = Array.IndexOf(args, "-avaVideoPoseSmoke");
+                if (videoPose >= 0 && videoPose + 2 < args.Length)
+                {
+                    Application.runInBackground = true;
+                    yield return null;
+                    var test = CheckVideoPose(args[videoPose + 1], args[videoPose + 2], destination);
+                    while (!test.IsCompleted) yield return null;
+                    string verdict = test.IsFaulted ? "FAIL " + test.Exception.GetBaseException() : test.Result;
+                    SaveSmokeVerdict(destination, "-avaVideoPoseSmoke", null, verdict);
+                    Application.Quit(verdict.StartsWith("PASS") ? 0 : 1);
+                    yield break;
+                }
                 int inbetween = Array.IndexOf(args, "-avaInbetweenSmoke");
                 if (inbetween >= 0 && inbetween + 3 < args.Length)
                 {

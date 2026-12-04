@@ -63,6 +63,7 @@ python Tools/verify_formal.py --install-hook
 | [ShaderManifest](../Formal/ShaderManifest.tla) | 対応する描画環境、登録数の境界（0・1・2・64・65）、GUID・名前・パスの組み合わせを検査する。GUID とパスは大文字小文字を区別せず、シェーダー名は区別する。 | 570通りの期待値を、ビルダーと Player が使う `ShaderLibrary.ValidateManifest` に照合する。 |
 | [ShaderRestore](../Formal/ShaderRestore.tla) | 同意記録8通り、配布メタデータ7通り、配布元ファイル2個とパック本体の破損の有無を組み合わせる。すべてが一致した場合だけ復元する。 | `--player` では TLC の448通りを `ReadConsentedPack` の通常読込と先読みの両方に渡す。復元したバイト列と SHA-256 も照合する。 |
 | [ProjectChooser](../Formal/ProjectChooser.tla) | 変更確認の前後で、最初の要求・確認ボタン・別要求に渡したパスを区別する。新規作品の保存先と次に開く作品の順序、キャンセル、保存失敗、パス不足を検査。 | `BeforeReplace`、`McpCall`、`AutomationChooser`。Windows Player の MCP 検査で未変更作品を開く操作と、変更確認からのキャンセル・破棄後の読込を確認。 |
+| [VideoPose](../Formal/VideoPose.tla) | 動画の表示区間に含まれる編集フレームだけを順に生成する。人物を検出できなかった場合や上限超過、中断、編集対象の変更では、キーを登録しない。 | `PoseVideoReader` の時刻変換と `ImportVideoPoseAsync` の一括適用。Windows Player の `video-pose` で固定・可変 FPS、キャンセル、対象変更、Undo・Redo、作品再読込を検査する。 |
 | [VrmConstraints](../Formal/VrmConstraints.tla) | 骨格とスプリングボーンの制約の有無をモデルごとに扱う。適用の切替、モデルの追加・削除による物理バッファの再構築、保存と再読込、読込失敗からの復元を検査する。 | `SetIgnoreVrmConstraints` と作品データに保存されるモデルごとの適用設定が対象。Player では VRM に定義した骨格・スプリングボーンの制約を切り替え、プレビューで適用された角度と作品の再読込結果を照合する。 |
 
 [AvatarDependencies](../Formal/AvatarDependencies.tla) は、追加パッケージからモデルごとに参照のあるマテリアルとそのテクスチャだけを取り込む契約を検査します。別モデルの素材、単独のテクスチャ、同じパッケージの再追加、案内を閉じる操作、作品の保存と再読込も探索します。Player では素材の追加前後に表示と保存結果を照合します。

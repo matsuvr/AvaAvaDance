@@ -1,5 +1,6 @@
 """Windows integration cases shared by the local and formal verification entry points."""
 from dataclasses import dataclass
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -21,6 +22,7 @@ class Smoke:
 
 
 CASES = {
+    "video-pose": Smoke("player", "video-pose", (), "PASS video pose", ("pose.avaproject",)),
     "motion": Smoke("player", "triangle", ("-avaMotionSmoke",), "registered bone/morph/camera/light"),
     "sizing": Smoke("player", "triangle", ("-avaFileSizingSmoke",), "PASS AvaMotion file sizing", ("sized.avamotion",)),
     "file-io": Smoke("player", "shader", ("-avaFileIoSmoke",), "PASS standalone", ("scene.avamotion", "saved.avaproject"),
@@ -116,6 +118,29 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
     elif case.fixture == "rig":
         run([sys.executable, TESTS / "make_production_fixture.py", "--output", fixture], log)
         flags += ["-avaSmokePackage", fixture / "rig.unitypackage", "-avaSmokeWav", fixture / "beat.wav"]
+    elif case.fixture == "video-pose":
+        from urllib.request import urlopen
+        model = fixture / "humanoid.vrm"
+        run([sys.executable, TESTS / "make_spring_bone_fixture.py", model], log)
+        photo = fixture / "person.jpg"
+        if "AVA_POSE_TEST_IMAGE" in os.environ:
+            shutil.copyfile(os.environ["AVA_POSE_TEST_IMAGE"], photo)
+        else:
+            with urlopen("https://storage.googleapis.com/mediapipe-assets/pose.jpg", timeout=30) as response:
+                photo.write_bytes(response.read())
+        if hashlib.sha256(photo.read_bytes()).hexdigest() != "c8a830ed683c0276d713dd5aeda28f415f10cd6291972084a40d0d8b934ed62b":
+            raise ValueError("Unexpected pose test image")
+        for rate, count, filename in [("24", 8, "24.mp4"), ("60", 20, "60.mp4"),
+                                      ("30000/1001", 30, "ntsc.mp4"), ("25", 4, "vfr.mp4")]:
+            filters = "scale=500:334,pad=680:334:90:0,crop=560:334:x='120-8*n':y=0"
+            if filename == "vfr.mp4":
+                filters += ",select='eq(n,0)+eq(n,1)+eq(n,5)+eq(n,7)'"
+            run(["ffmpeg", "-loglevel", "error", "-loop", "1", "-framerate", rate, "-i", photo,
+                 "-vf", filters, "-frames:v", str(count), "-fps_mode", "vfr", "-pix_fmt", "yuv420p",
+                 "-c:v", "libx264", "-bf", "0", fixture / filename], log)
+        run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=320x240:r=24",
+             "-frames:v", "3", "-c:v", "libx264", fixture / "blank.mp4"], log)
+        flags += ["-avaVideoPoseSmoke", model, fixture]
     elif case.fixture == "vrm":
         for filename, options in [("spring.vrm", []), ("unconstrained.vrm", ["--unconstrained"])]:
             model = fixture / filename

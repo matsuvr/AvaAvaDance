@@ -40,6 +40,8 @@ python Tools/verify_local.py --build all
 
 `motion-mcp-python` では、同じモーション検査を [Pythonブリッジ](mcp-motion-python.md) から実行します。
 
+`python Tools/verify_local.py --build video-pose` は、人物写真を動かした固定・可変 FPS の動画と無人動画を作り、Windows Player で姿勢推定、30 fps への変換、キーの登録と復元を検査する。検査用の写真は MediaPipe から取得し、SHA-256 を照合する。オフラインでは取得済みの `pose.jpg` を環境変数 `AVA_POSE_TEST_IMAGE` に指定する。
+
 ### 必要な環境
 
 - 基本のC#テストにはPython 3.9以降、Git、.NET 8以降のSDK、.NET 8ランタイムと参照パックを使う。形式検証にはJava 17以降も用意する。TLCのJARは同梱し、起動前にSHA-256を照合する。

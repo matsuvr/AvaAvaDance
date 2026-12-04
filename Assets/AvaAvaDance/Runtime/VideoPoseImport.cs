@@ -1,10 +1,11 @@
 using System;
-using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEngine;
 using AvaAvaDance.Bindings;
+using AvaAvaDance.Import;
+using UnityEngine;
 
 namespace AvaAvaDance
 {
@@ -12,71 +13,85 @@ namespace AvaAvaDance
     {
         void ChooseVideoPose()
         {
-            if (actor.humanBones == null || actor.humanBones.Count == 0) {
-                status.text = "Humanoidモデルを選んでください。"; return;
+            if (actor.humanBones == null || actor.humanBones.Count == 0)
+            {
+                status.text = "Humanoidモデルを選んでください。";
+                return;
             }
             ShowDialog("人物動画からモーションを生成", out var body);
-            body.Add(new Label("全身が映る1人の動画を選んでください。端末内で姿勢を推定し、現在フレームからボーンキーを登録します。Windows版uvが必要です。初回は解析ライブラリを取得します。"));
-            Action(body, "動画を選んで解析", true, () => FileAction("人物動画", BackdropVideoFilter, false, path => RunProjectAction(EstimateVideoPose(path))));
+            body.Add(new Label("全身が映る1人の動画を選んでください。端末内で姿勢を推定し、現在のフレームから30 fpsでボーンキーを登録します。"));
+            Action(body, "動画を選んで解析", true, () => FileAction("人物動画", BackdropVideoFilter, false,
+                path => RunProjectAction(EstimateVideoPose(path)))).name = "video-pose-open";
             Action(body, "キャンセル", true, CloseDialog);
-        }
-
-        static async Task<string> RunPoseTool(string tool, string arguments, string directory, CancellationToken token)
-        {
-            token.ThrowIfCancellationRequested();
-            var start = new ProcessStartInfo(tool, arguments) {
-                WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true
-            };
-            start.EnvironmentVariables.Remove("__PYVENV_LAUNCHER__");
-            start.EnvironmentVariables.Remove("PYTHONHOME");
-            start.EnvironmentVariables.Remove("PYTHONPATH");
-            start.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
-            using var process = Process.Start(start);
-            Task<string> output = process.StandardOutput.ReadToEndAsync(), errors = process.StandardError.ReadToEndAsync();
-            try {
-                while (!process.HasExited) await Task.Delay(100, token).ConfigureAwait(false);
-                string detail = (await errors.ConfigureAwait(false)).Trim();
-                string result = (await output.ConfigureAwait(false)).Trim();
-                if (process.ExitCode != 0) throw new IOException(detail.Length > 900 ? detail.Substring(detail.Length-900) : detail);
-                return result;
-            } finally {
-                if (!process.HasExited) {
-                    using var stop = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"),
-                        "/PID " + process.Id + " /T /F") { UseShellExecute = false, CreateNoWindow = true });
-                    await Task.Run(() => stop.WaitForExit()).ConfigureAwait(false);
-                    await Task.WhenAll(output, errors).ConfigureAwait(false);
-                }
-            }
         }
 
         async Task EstimateVideoPose(string path)
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
-            string directory = Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N"));
-            var owner = actor; int at = frame; long generation = documentGeneration;
-            try {
+            WorkspaceNode dialog = null;
+            try
+            {
+                CloseDialog();
                 using var operation = BeginProjectOperation();
-                ShowDialog("人物動画を解析中", out var body);
-                body.Add(new Label("解析が終わると、推定した全身の動きをモデルに適用します。"));
+                dialog = ShowDialog("人物動画を解析中", out var body);
+                var info = new Label("人物を検出しています。");
+                body.Add(info);
                 Action(body, "キャンセル", true, cancellation.Cancel);
-                Directory.CreateDirectory(directory);
-                File.WriteAllText(Path.Combine(directory, "estimate.py"), Resources.Load<TextAsset>("VideoPoseEstimator").text);
-                string uv = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "uv.exe");
-                if (!File.Exists(uv)) uv = "uv.exe";
-                await RunPoseTool(uv, "run --isolated --no-project --python 3.11 --with mediapipe==0.10.21 --with numpy==1.26.4 --with opencv-contrib-python==4.11.0.86 python -I estimate.py \"" +
-                    Path.GetFullPath(path) + "\" motion.bvh", directory, cancellation.Token);
-                cancellation.Token.ThrowIfCancellationRequested();
-                if (actor != owner || frame != at || documentGeneration != generation || !modelMode)
-                    throw new InvalidOperationException("編集中のモデルまたはフレームが変わりました。");
-                LoadHumanoidMotion(Path.Combine(directory, "motion.bvh"));
-                status.text = "人物動画から生成　" + status.text;
-            } catch (OperationCanceledException) { if (this != null) status.text = "人物動画の解析をキャンセルしました。"; }
-            catch (Exception ex) { if (this != null) ReportActionError("人物動画の解析中止　",ex); }
-            finally {
-                if (Directory.Exists(directory)) Directory.Delete(directory, true);
-                if (this != null) CloseDialog();
+                dialog.RegisterCallback<DetachFromPanelEvent>(_ => cancellation.Cancel());
+                var progress = new Progress<int>(count => {
+                    if (this != null && modal == dialog)
+                        info.text = $"動画の {count / (double)TimelineFps:F1} 秒まで解析しました。";
+                });
+                await ImportVideoPoseAsync(path, cancellation.Token, progress);
             }
+            catch (OperationCanceledException) { if (this != null) status.text = "人物動画の解析をキャンセルしました。"; }
+            catch (Exception ex) { if (this != null) ReportActionError("人物動画の解析中止　", ex); }
+            finally { if (this != null && modal == dialog) CloseDialog(); }
+        }
+
+        async Task ImportVideoPoseAsync(string path, CancellationToken token, IProgress<int> progress)
+        {
+            StopPlayback();
+            var owner = actor;
+            if (!modelMode || owner.avatar == null || owner.humanBones == null)
+                throw new InvalidOperationException("Humanoidモデルを選んでください。");
+
+            var bound = owner.bones.Select(b => b.Joint).ToHashSet();
+            int bones = VideoPoseMotion.Roles.Count(role => owner.humanBones.TryGetValue(role, out var joint) && bound.Contains(joint));
+            if (bones == 0) throw new InvalidDataException("モデルと対応する Humanoid ボーンがありません。");
+            int start = frame;
+            int limit = Math.Min(VideoPoseMotion.MaxFrames, Math.Min(MaxFrame - start + 1, MaxHumanoidKeys / bones));
+            long document = documentGeneration;
+            var revisions = owner.modelTracks.Select(t => (track: t, t.Revision)).ToArray();
+            string models = Path.Combine(Application.streamingAssetsPath, "VideoPose");
+            var motion = await Task.Run(() => {
+                token.ThrowIfCancellationRequested();
+                using var inference = new VideoPoseInference(models);
+                var result = new VideoPoseMotion();
+                int reported = 0;
+                PoseVideoReader.Read(path, limit, token, (pixels, width, height, first, count, timeSeconds) => {
+                    try
+                    {
+                        var observation = inference.Detect(pixels, width, height, timeSeconds, token);
+                        result.Append(observation, width, height, count);
+                    }
+                    catch (Exception ex) when (!(ex is OperationCanceledException))
+                    {
+                        throw new InvalidDataException($"動画の {timeSeconds:F3} 秒で姿勢推定に失敗しました。{ex.Message}", ex);
+                    }
+                    if (first + count - reported >= TimelineFps)
+                    {
+                        reported = first + count;
+                        progress.Report(reported);
+                    }
+                });
+                return result;
+            }, token);
+            token.ThrowIfCancellationRequested();
+            if (documentGeneration != document || actor != owner || frame != start || !modelMode || owner.avatar == null ||
+                owner.modelTracks.Count != revisions.Length || revisions.Any(p => p.track.Revision != p.Revision))
+                throw new InvalidOperationException("解析中に作品、モデル、フレームまたはキーが変わりました。");
+            BakeSkeleton(motion.Build(), "人物動画");
         }
     }
 }

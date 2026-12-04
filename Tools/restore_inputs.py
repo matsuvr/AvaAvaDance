@@ -8,11 +8,18 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 UFBX = "https://raw.githubusercontent.com/ufbx/ufbx/83bc7cf44f76bc8622de63b809a42b5d557cd733/"
 FONT = "https://raw.githubusercontent.com/google/fonts/a24c920263576ec723d64c1b26f8afabb841601d/ofl/mplus1p/"
+POSE_MODELS = "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/"
 INPUTS = (
     ("Native/ufbx.c", UFBX + "ufbx.c", "b06f17dc6ddfa8174903749151182a07b2666cc09e2e43af59363ddd2432e03a"),
     ("Native/ufbx.h", UFBX + "ufbx.h", "1f2a99608749e4d5d57fb924c79dbd9190a4c3c89c55219e436d20427da46fb4"),
     ("Assets/AvaAvaDance/Resources/MPLUS1p-Regular.ttf", FONT + "MPLUS1p-Regular.ttf",
      "2f294ad496432b1608f070d310e3aa2adcf1de4af429f4901df97ec4bd361ed1"),
+    ("Assets/StreamingAssets/VideoPose/person_detection_mediapipe_2023mar.onnx",
+     POSE_MODELS + "person_detection_mediapipe/person_detection_mediapipe_2023mar.onnx",
+     "47fd5599d6fa17608f03e0eb0ae230baa6e597d7e8a2c8199fe00abea55a701f"),
+    ("Assets/StreamingAssets/VideoPose/pose_estimation_mediapipe_2023mar.onnx",
+     POSE_MODELS + "pose_estimation_mediapipe/pose_estimation_mediapipe_2023mar.onnx",
+     "9d89c599319a18fb7d2e28451a883476164543182bafca5f09eb2cf767ed2f3f"),
 )
 WINDOWS_INFERENCE = (
     ("microsoft.ml.onnxruntime.directml", "1.24.4",

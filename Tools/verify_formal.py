@@ -15,7 +15,7 @@ SUITE = ROOT / "Formal"
 JAR = ROOT / "Tools/TLA/tla2tools-1.7.4.jar"
 DIGEST = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 MODELS = {"AiInbetween", "AvatarDependencies", "DesktopCapture", "DesktopContextMenu", "DesktopDelivery", "DesktopField", "DesktopPackage", "DesktopStartup", "DesktopWindows", "EditorHistory", "EvaluationOrder", "ExtensionQueue", "ModelImport", "MotionDraft", "MotionSizing", "MotionTransfer", "PackageAssembly", "Playback", "ProductionSession", "ProjectArchive", "ShaderManifest", "ShaderRestore",
-          "DesktopInputQueue", "FootPlant", "ProjectChooser", "ProjectJobs", "ProjectShaderOpen", "SceneObjectNames", "ShaderMaterials", "TimelineData", "VmcCapture", "VrmConstraints", "WindowPlacement", "WindowsInstaller", "Workspace", "WorkspaceEditing", "WorkspaceLanguage", "WorkspacePreferences"}
+          "DesktopInputQueue", "FootPlant", "ProjectChooser", "ProjectJobs", "ProjectShaderOpen", "SceneObjectNames", "ShaderMaterials", "TimelineData", "VideoPose", "VmcCapture", "VrmConstraints", "WindowPlacement", "WindowsInstaller", "Workspace", "WorkspaceEditing", "WorkspaceLanguage", "WorkspacePreferences"}
 HOOK = b'#!/bin/sh\nexec python Tools/verify_formal.py --staged\n'
 
 
