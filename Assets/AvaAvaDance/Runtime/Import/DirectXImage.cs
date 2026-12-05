@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using Ava.Extensions;
 
 namespace AvaAvaDance.Import
 {
@@ -22,7 +23,7 @@ namespace AvaAvaDance.Import
                 ".bmp"=>0,".jpg"=>1,".jpeg"=>1,".tga"=>2,".png"=>3,".dds"=>4,".dib"=>6,".hdr"=>7,".pfm"=>8,
                 _=>throw new InvalidDataException("対応していない画像形式です。")
             };
-            Marshal.ThrowExceptionForHR(D3DXGetImageInfoFromFileInMemory(data,data.Length,out var size));
+            var size=ReadLegacyImageInfo(data);
             if(size.width==0 || size.height==0 || size.width>8192 || size.height>8192 || (long)size.width*size.height>32*1024*1024)
                 throw new InvalidDataException("画像のサイズが範囲外です。");
             using var device=new LegacyDevice();
@@ -34,6 +35,14 @@ namespace AvaAvaDance.Import
                 int length=checked((int)LegacyDevice.Method<Size>(blob,4)(blob));
                 var bytes=new byte[length];Marshal.Copy(LegacyDevice.Method<Address>(blob,3)(blob),bytes,0,length);return bytes;
             } finally {LegacyDevice.ReleaseCom(ref blob);LegacyDevice.ReleaseCom(ref texture);}
+        }
+
+        static Info ReadLegacyImageInfo(byte[] data)
+        {
+            if(data==null || data.Length==0 || data.Length>64*1024*1024)throw new InvalidDataException("画像ファイルのサイズが不正です。");
+            DdsHeader.Validate(data);
+            Marshal.ThrowExceptionForHR(D3DXGetImageInfoFromFileInMemory(data,data.Length,out var info));
+            return info;
         }
     }
 }

@@ -10,33 +10,43 @@ namespace Ava.SurfaceEffects
 {
     public static partial class EffectCompiler
     {
-        static readonly Regex Include=new Regex("^\\s*#\\s*include\\s*[\"<]([^\">]+)[\">]",RegexOptions.Multiline);
+        static readonly Regex Include=new Regex(
+            @"^[ \t]*#[ \t]*include[ \t]*(?:""(?<path>[^""\r\n]+)""|<(?<path>[^>\r\n]+)>)|//[^\r\n]*|/\*[\s\S]*?(?:\*/|\z)|""(?:\\.|[^""\\\r\n])*""",
+            RegexOptions.Multiline);
         public static string Source(string path)=>Source(path,new List<string>());
-        internal static string Source(string path,List<string> files,Func<string,byte[]> read=null)
+        internal static string Source(string path,List<string> files,Func<string,int,byte[]> read=null,string root=null)
         {
+            path=Path.GetFullPath(path);
             var stack=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int bytes=0;string entryFolder=Path.GetDirectoryName(Path.GetFullPath(path));
+            int remaining=16*1024*1024;
+            string entryFolder=Path.GetDirectoryName(path);
+            root??=entryFolder;
+            read??=(file,limit)=>BoundedFile.Read(BoundedFile.LocalFile(file),limit);
             string Expand(string file)
             {
                 file=Path.GetFullPath(file);
                 if(stack.Count>=32 || !stack.Add(file))throw new InvalidDataException("includeが循環しています: "+file);
                 try {
-                    var data=read==null?File.ReadAllBytes(file):read(file);files.Add(file);bytes=checked(bytes+data.Length);
-                    if(bytes>16*1024*1024)throw new InvalidDataException("FXソースのサイズ上限を超えました。");
+                    var data=read(file,remaining);
+                    if(data.Length>remaining)throw new InvalidDataException("FXソースのサイズ上限を超えました。");
+                    remaining-=data.Length;files.Add(file);
                     string text;
                     try{text=new UTF8Encoding(false,true).GetString(data).TrimStart('\uFEFF');}
                     catch(DecoderFallbackException){text=MmdText.Decode(data);}
                     text=text.TrimEnd('\0');
                     string Label(string f)=>f.Replace('\\','/').Replace("\"","_");
                     return "#line 1 \""+Label(Path.GetFileName(file))+"\"\n"+Include.Replace(text,m=>{
-                        string child=Path.Combine(Path.GetDirectoryName(file),m.Groups[1].Value);
+                        var reference=m.Groups["path"];
+                        if(!reference.Success)return m.Value;
+                        string relative=reference.Value;
                         int line=2+text.Take(m.Index+m.Length).Count(c=>c=='\n');
                         string nested=null;
-                        foreach(var candidate in new[]{child,Path.Combine(entryFolder,m.Groups[1].Value)}.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)){
+                        foreach(string directory in new[]{Path.GetDirectoryName(file),entryFolder}.Distinct(StringComparer.OrdinalIgnoreCase)){
+                            string candidate=BoundedFile.ResolveRelative(root,directory,relative);
                             try{nested=Expand(candidate);break;}
                             catch(IOException ex) when(ex is FileNotFoundException || ex is DirectoryNotFoundException){}
                         }
-                        nested??="\n#error Missing include: "+Label(m.Groups[1].Value)+"\n";
+                        nested??="\n#error Missing include: "+Label(relative)+"\n";
                         return nested+"\n#line "+line+" \""+Label(Path.GetFileName(file))+"\"";
                     });
                 } finally {stack.Remove(file);}

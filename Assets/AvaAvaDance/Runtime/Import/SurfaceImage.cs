@@ -34,7 +34,7 @@ namespace AvaAvaDance.Import
                 try{if(!image.LoadImage(bytes) && !image.LoadImage(Convert(bytes,".png")))throw new InvalidDataException("画像を読み込めません。");return image;}
                 catch{UnityEngine.Object.Destroy(image);throw;}
             }
-            Marshal.ThrowExceptionForHR(D3DXGetImageInfoFromFileInMemory(bytes,bytes.Length,out var info));
+            var info=ReadLegacyImageInfo(bytes);
             if(info.width==0 || info.height==0 || info.width>8192 || info.height>8192 || info.depth>2048 ||
                 (long)info.width*info.height*(dimension=="Cube"?6:Math.Max(1u,info.depth))>32L*1024*1024)throw new InvalidDataException("テクスチャの寸法が不正です。");
             using var device=new LegacyDevice();IntPtr surface=IntPtr.Zero;Texture result=null;

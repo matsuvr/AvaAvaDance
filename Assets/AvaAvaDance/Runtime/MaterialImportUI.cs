@@ -91,8 +91,9 @@ namespace AvaAvaDance
             else if (hasShaders)
             {
                 string compiler = Resources.Load<TextAsset>("PackageShaderBuilder")?.text;
-                string output = await PackageShaderCompiler.Compile(assets,compiler,Application.persistentDataPath,progress => status.text=progress);
-                message = await LoadShaderFile(output);
+                var output = await PackageShaderCompiler.Compile(assets,compiler,progress => status.text=progress);
+                int count = shaderLibrary.LoadSelectedPack(output);
+                message = ShaderInstallResult(count + " 個のシェーダーを読み込みました。", ReapplyPackageShaders());
             }
             int added = ApplyDependencyAssets(assets);
             if (needsLicense) (requestLicense ?? ShowShaderLicense)(OfficialShaderCatalog.LilToon);

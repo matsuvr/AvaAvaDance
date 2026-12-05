@@ -72,6 +72,7 @@ struct Reader final : E::FileReader {
     size_t GetLength() const override { return data.size(); }
 };
 std::wstring key(const char16_t* path) {
+    if (!path) return {};
     auto value = std::filesystem::path(path).lexically_normal().generic_wstring();
     CharLowerBuffW(value.data(), static_cast<DWORD>(value.size()));
     return value;
@@ -79,6 +80,7 @@ std::wstring key(const char16_t* path) {
 struct Resources final : E::FileInterface {
     std::unordered_map<std::wstring,Bytes> entries;
     E::FileReaderRef OpenRead(const char16_t* path) override {
+        if (!path || !*path) return nullptr;
         auto it = entries.find(key(path));
         if (it == entries.end()) return nullptr;
         return E::MakeRefPtr<Reader>(it->second);
@@ -150,9 +152,10 @@ struct Instance {
     EffekseerRendererDX11::RendererRef renderer;
     EffectPlayback playback;
     std::atomic<bool> failed{false};
+    bool resourcesSealed = false;
     Background* background = nullptr;
     bool selectDevice(ID3D11Device* next) {
-        playback = {}; renderer.Reset(); isolated.Reset(); context1.Reset(); context.Reset(); device = next;
+        playback = {}; background = nullptr; renderer.Reset(); isolated.Reset(); context1.Reset(); context.Reset(); device = next;
         device->GetImmediateContext(&context);
         ComPtr<ID3D11Device1> device1;
         if (FAILED(device.As(&device1)) || FAILED(context.As(&context1))) return false;
@@ -266,15 +269,18 @@ API int ava_efk_create(const uint8_t* data, int length) {
     auto id=nextId(); models.emplace(id,std::move(model)); return id;
 }
 API void ava_efk_resource(int id,const char16_t* path,const uint8_t* data,int length) {
+    if (!path || !*path || !data || length<=0) return;
     std::lock_guard<std::mutex> lock(guard);
     auto it=models.find(id);
-    if (it!=models.end() && length>0) it->second->files->entries[key(path)].assign(data,data+length);
+    if (it==models.end() || it->second->resourcesSealed) return;
+    try { it->second->files->entries.insert_or_assign(key(path),Bytes(data,data+length)); }
+    catch (...) { it->second->failed=true; }
 }
 API int ava_efk_queue(int id, ID3D11Resource* target, const float* view, const float* projection,
                       const float* center, const float* base, const float* controls) {
     std::lock_guard<std::mutex> lock(guard);
     auto model=models.find(id);
-    if (!target || model==models.end()) return 0;
+    if (!target || !view || !projection || !center || !base || !controls || model==models.end()) return 0;
     if (model->second->failed) return -1;
     auto token=nextId();
     auto& packet=pending[token];
@@ -282,6 +288,7 @@ API int ava_efk_queue(int id, ID3D11Resource* target, const float* view, const f
     memcpy(packet.frame.view.Values,view,64); memcpy(packet.frame.projection.Values,projection,64);
     memcpy(packet.frame.center.Values,center,64); memcpy(packet.frame.base.Values,base,64);
     std::copy_n(controls,packet.frame.controls.size(),packet.frame.controls.begin());
+    model->second->resourcesSealed=true;
     return token;
 }
 API void* ava_efk_event() { return reinterpret_cast<void*>(&drawEvent); }

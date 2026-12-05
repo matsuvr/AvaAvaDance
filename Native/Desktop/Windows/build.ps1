@@ -11,6 +11,8 @@ if ($output -eq $player -or $output.StartsWith($player + '\', [StringComparison]
 foreach ($item in 'UnityPlayer.dll','AvaAvaDance_Data','MonoBleedingEdge') {
     if (!(Test-Path -LiteralPath (Join-Path $player $item))) { throw "Missing Unity build input: $item" }
 }
+$checkProductBuild = Join-Path $PSScriptRoot 'check-product-build.ps1'
+& $checkProductBuild -PayloadDirectory $player
 $parentDir = Split-Path -Parent $output
 $leaf = Split-Path -Leaf $output
 if (!$parentDir -or !$leaf) { throw 'Specify an application output directory.' }
@@ -49,6 +51,7 @@ try {
     Get-ChildItem -LiteralPath $player | Where-Object { $_.Name -notin 'AvaAvaDance.exe','Mcp' -and $_.Name -notlike '*_DoNotShip' } | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $stage -Force -Recurse
     }
+    & $checkProductBuild -PayloadDirectory $stage
     [IO.File]::WriteAllText((Join-Path $stage $marker), (Get-BuildSignature $stage))
     $replaceable = $false
     if (Test-Path -LiteralPath $output) {

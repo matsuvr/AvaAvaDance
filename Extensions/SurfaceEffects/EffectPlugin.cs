@@ -14,8 +14,9 @@ namespace Ava.SurfaceEffects
         [DataMember] public TargetInfo[] targets;
         [DataMember] public RuleEffect[] rules;
         [DataMember] public ImageAsset[] images;
-        [DataMember] public string[] dependencies;
+        [DataMember(EmitDefaultValue=false)] public string[] dependencies;
         [DataMember] public bool visible=true;
+        internal bool localSource;
         public Assignment Copy()=>(Assignment)MemberwiseClone();
     }
     [DataContract] public sealed class RuleEffect
@@ -34,6 +35,7 @@ namespace Ava.SurfaceEffects
     }
     [DataContract] public sealed class EffectSettings
     {
+        internal const int MaxBytes=256*1024*1024;
         [DataMember] public int schemaVersion=1;
         [DataMember] public string format="avaemm";
         [DataMember] public bool enabled=true,watch=true,autoSave=true;
@@ -44,20 +46,46 @@ namespace Ava.SurfaceEffects
             var result=(EffectSettings)MemberwiseClone();
             result.rows=rows.Select(r=>r.Copy()).ToList();result.defaults=(defaults??new List<Assignment>()).Select(r=>r.Copy()).ToList();return result;
         }
+        static string Name(string path)=>path==null?null:Path.GetFileName(path.Replace('\\','/'));
+        internal bool NeedsPortablePaths => rows.Concat(defaults??Enumerable.Empty<Assignment>()).Any(row=>
+            row.dependencies!=null || row.path!=Name(row.path) || (row.rules?.Any(rule=>rule.path!=Name(rule.path))??false));
+
         public byte[] Encode()
         {
+            Assignment Portable(Assignment row)
+            {
+                var copy=row.Copy();
+                copy.path=Name(row.path);copy.dependencies=null;
+                copy.rules=row.rules?.Select(rule=>new RuleEffect{file=rule.file,path=Name(rule.path),source=rule.source,images=rule.images}).ToArray();
+                return copy;
+            }
+            var saved=(EffectSettings)MemberwiseClone();
+            saved.rows=rows.Select(Portable).ToList();saved.defaults=defaults?.Select(Portable).ToList();
             using var output=new MemoryStream();
-            new DataContractJsonSerializer(typeof(EffectSettings)).WriteObject(output,this);return output.ToArray();
+            new DataContractJsonSerializer(typeof(EffectSettings)).WriteObject(output,saved);return output.ToArray();
         }
         public static EffectSettings Decode(byte[] bytes)
         {
             if(bytes==null)return new EffectSettings();
+            if(bytes.Length>MaxBytes)throw new InvalidDataException("エフェクト設定のサイズ上限を超えました。");
             using var input=new MemoryStream(bytes);
             var state=(EffectSettings)new DataContractJsonSerializer(typeof(EffectSettings)).ReadObject(input);
-            if(state==null || state.schemaVersion!=1 || state.rows==null || state.rows.Any(r=>string.IsNullOrEmpty(r?.slot)))
+            if(state==null || state.schemaVersion!=1 || state.rows==null ||
+                state.rows.Concat(state.defaults??Enumerable.Empty<Assignment>()).Any(r=>string.IsNullOrEmpty(r?.slot)))
                 throw new InvalidDataException("エフェクト設定の版または割当が不正です。");
-            state.defaults??=new List<Assignment>();return state;
+            state.defaults??=new List<Assignment>();
+            foreach(var row in state.rows.Concat(state.defaults))
+            {
+                EffectImages.Validate(row.images);
+                foreach(var rule in row.rules??Array.Empty<RuleEffect>())
+                {
+                    if(rule==null)throw new InvalidDataException("子エフェクト設定が不正です。");
+                    EffectImages.Validate(rule.images);
+                }
+            }
+            return state;
         }
+        internal static EffectSettings Read(string path)=>Decode(BoundedFile.Read(path,MaxBytes));
     }
 
     public sealed partial class EffectPlugin : IAvaPlugin,ISurfaceProvider,IAsyncShutdown
@@ -103,7 +131,7 @@ namespace Ava.SurfaceEffects
             host.ObserveProjects(path=>{
                 Synchronize();
                 var sidecar=Path.ChangeExtension(path,".avaemm");
-                if(context.ReadState()==null && File.Exists(sidecar))Apply(EffectSettings.Decode(File.ReadAllBytes(sidecar)));
+                if(context.ReadState()==null && File.Exists(sidecar))Apply(EffectSettings.Read(sidecar));
             },path=>{
                 Synchronize();
                 if(!writable || !state.autoSave)return;
@@ -139,43 +167,58 @@ namespace Ava.SurfaceEffects
             var previous=window;window=null;if(previous!=null)closingWindows.Add(previous.CloseAndDrain());
             closingWindows.RemoveAll(t=>t.IsCompleted);Release();
             state=new EffectSettings();writable=true;
-            try {state=EffectSettings.Decode(context.ReadState());BuildPrograms(state);}
+            try {
+                state=EffectSettings.Decode(context.ReadState());
+                if(state.NeedsPortablePaths)Persist();
+                BuildPrograms(state);
+            }
             catch(Exception ex){writable=false;diagnostics=ex.Message;context.Report(diagnostics);}
         }
         void Persist(){if(writable)context.WriteState(state.enabled && state.watch && state.autoSave && state.rows.Count==0 && state.defaults.Count==0 ? null : state.Encode());}
-        internal static void ReadEffect(Assignment row,string path,Func<string,byte[]> read=null,bool validate=false,System.Threading.CancellationToken stop=default)
+        internal static void ReadEffect(Assignment row,string path,Func<string,int,byte[]> read=null,bool validate=false,
+            System.Threading.CancellationToken stop=default,string root=null)
         {
-            stop.ThrowIfCancellationRequested();var files=new List<string>();
-            var source=EffectCompiler.Source(path,files,read);stop.ThrowIfCancellationRequested();
+            stop.ThrowIfCancellationRequested();
+            bool local=read==null;
+            path=local?BoundedFile.LocalPath(path):Path.GetFullPath(path);
+            root??=Path.GetDirectoryName(path);
+            read??=(file,limit)=>BoundedFile.Read(BoundedFile.LocalFile(file),limit);
+            var files=new List<string>();
+            int remaining=EffectImages.MaxBytes;
+            byte[] Read(string file,int limit)
+            {
+                stop.ThrowIfCancellationRequested();
+                var bytes=read(file,Math.Min(limit,remaining));
+                if(bytes.Length>limit || bytes.Length>remaining)throw new InvalidDataException("エフェクト素材のサイズ上限を超えました。");
+                remaining-=bytes.Length;
+                return bytes;
+            }
+            ImageAsset[] Images(SurfacePlan plan,string effectPath) => plan.Textures.Where(t=>!string.IsNullOrWhiteSpace(t.Resource))
+                .Select(t=>t.Resource).Distinct().Select(resource=>{
+                    string file=BoundedFile.ResolveRelative(root,Path.GetDirectoryName(effectPath),resource);
+                    var image=new ImageAsset{resource=resource,bytes=Read(file,EffectImages.MaxBytes)};
+                    EffectImages.Validate(image);files.Add(file);
+                    return image;
+                }).ToArray();
+            var source=EffectCompiler.Source(path,files,Read,root);stop.ThrowIfCancellationRequested();
             var passes=EffectCompiler.Compile(source,out var plan);
             try{if(validate)foreach(var pass in passes)pass.ValidateDevice();}finally{foreach(var pass in passes)pass.Dispose();}
-            var images=plan.Textures.Where(t=>!string.IsNullOrWhiteSpace(t.Resource)).Select(t=>t.Resource).Distinct().Select(resource=>{
-                string file=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path),resource));files.Add(file);
-                var data=read==null?File.ReadAllBytes(file):read(file);
-                if(data.Length>64*1024*1024)throw new IOException("参照画像が大きすぎます: "+resource);
-                return new ImageAsset{resource=resource,bytes=data};
-            }).ToArray();
+            var images=Images(plan,path);
             var effects=new List<RuleEffect>();
             foreach(var tex in plan.Textures.Where(t=>t.DefaultEffect!=null))
                 foreach(var rule in tex.DefaultEffect.Split(';'))
                 {
                     int sep=rule.IndexOf('=');if(sep<0)continue;var file=rule.Substring(sep+1).Trim();
                     if(!file.EndsWith(".fx",StringComparison.OrdinalIgnoreCase) || effects.Any(e=>e.file==file))continue;
-                    string other=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path),file));
-                    stop.ThrowIfCancellationRequested();var childSource=EffectCompiler.Source(other,files,read);
+                    string other=BoundedFile.ResolveRelative(root,Path.GetDirectoryName(path),file);
+                    var childSource=EffectCompiler.Source(other,files,Read,root);
                     var stages=EffectCompiler.Compile(childSource,out var childPlan);
                     foreach(var stage in stages)stage.Dispose();
-                    var childImages=childPlan.Textures.Where(t=>!string.IsNullOrWhiteSpace(t.Resource)).Select(t=>t.Resource).Distinct().Select(resource=>{
-                        string image=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(other),resource));files.Add(image);
-                        var bytes=read==null?File.ReadAllBytes(image):read(image);
-                        if(bytes.Length>64*1024*1024)throw new IOException("参照画像が大きすぎます: "+resource);
-                        return new ImageAsset{resource=resource,bytes=bytes};
-                    }).ToArray();
-                    effects.Add(new RuleEffect {file=file,path=other,source=childSource,images=childImages});
+                    effects.Add(new RuleEffect {file=file,path=other,source=childSource,images=Images(childPlan,other)});
                 }
             stop.ThrowIfCancellationRequested();row.rules=effects.ToArray();
             row.targets=plan.Textures.Where(t=>t.Semantic=="OFFSCREENRENDERTARGET").Select(t=>new TargetInfo{name=t.Name,description=t.Description}).ToArray();
-            row.path=path;row.source=source;row.mode="effect";row.images=images;row.dependencies=files.Distinct().ToArray();
+            row.path=path;row.source=source;row.mode="effect";row.images=images;row.dependencies=files.Distinct().ToArray();row.localSource=local;
         }
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<string,string> sourceHashes=new System.Runtime.CompilerServices.ConditionalWeakTable<string,string>();
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ImageAsset[],string> imageHashes=new System.Runtime.CompilerServices.ConditionalWeakTable<ImageAsset[],string>();
@@ -234,11 +277,14 @@ namespace Ava.SurfaceEffects
         void Reload(bool force)
         {
             var next=state.Copy();bool changed=false;
-            foreach(var group in next.rows.Concat(next.defaults).Where(a=>a.mode=="effect" && File.Exists(a.path)).GroupBy(a=>a.path))
+            foreach(var group in next.rows.Concat(next.defaults).Where(a=>a.mode=="effect" && a.localSource).GroupBy(a=>a.path))
             {
                 var first=group.First();var deps=first.dependencies??new[]{first.path};bool different=force;
                 foreach(var file in deps){
-                    var last=File.GetLastWriteTimeUtc(file);
+                    DateTime last;
+                    try{last=File.GetLastWriteTimeUtc(BoundedFile.LocalFile(file));}
+                    catch(FileNotFoundException){last=DateTime.MinValue;}
+                    catch(DirectoryNotFoundException){last=DateTime.MinValue;}
                     if(checkedFiles.TryGetValue(file,out var prior) && prior!=last)different=true;
                     checkedFiles[file]=last;
                 }

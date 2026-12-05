@@ -120,6 +120,7 @@
 !/Native/Desktop/Windows/Localization/WorkspaceStrings.json
 !/Native/Desktop/Windows/app.manifest
 !/Native/Desktop/Windows/build.ps1
+!/Native/Desktop/Windows/check-product-build.ps1
 !/Native/Desktop/Windows/Installer.nsi
 
 # Scripts needed to build, install or control the application.

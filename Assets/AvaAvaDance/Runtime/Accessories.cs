@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Globalization;
 using System.Linq;
+using Ava.Extensions;
 using AvaAvaDance.Import;
 using UnityEngine;
 using AvaAvaDance.Bindings;
@@ -213,9 +214,10 @@ namespace AvaAvaDance
                 var lines=MmdText.Decode(ReadMmdFile(path)).Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
                 if(lines.Length<5)throw new InvalidDataException("VAC形式が不正です。");
                 var directory=Path.GetDirectoryName(Path.GetFullPath(path));
-                var target=Path.GetFullPath(Path.Combine(directory,lines[1].Trim()));
-                if(!target.StartsWith(directory+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) || !target.EndsWith(".x",StringComparison.OrdinalIgnoreCase))
+                var target=BoundedFile.ResolveRelative(directory,directory,lines[1].Trim());
+                if(!target.EndsWith(".x",StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("VACと同じフォルダー内のXファイルが必要です。");
+                target=BoundedFile.LocalFile(target);
                 float Scalar(string n)=>float.Parse(n.Trim(),NumberStyles.Float,CultureInfo.InvariantCulture);
                 Vector3 Triplet(string line) {
                     var n=line.Split(','); if(n.Length!=3)throw new InvalidDataException("VACの座標が不正です。");
@@ -249,13 +251,17 @@ namespace AvaAvaDance
                     var m=new Material(Shader.Find("Standard"));owned.Own(m);mats[i]=m;
                     string map=maps[i];
                     if(string.IsNullOrEmpty(map) || IsScreen(map))continue;
-                    if(!data.images.TryGetValue(map,out var bytes) && sourceDir!=null && !Path.IsPathRooted(map)) {
-                        var full=Path.GetFullPath(Path.Combine(sourceDir,map));
-                        if(full.StartsWith(sourceDir.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) && File.Exists(full)) {
-                            bytes=ReadMmdFile(full);
-                            if(data.images.Values.Sum(b=>(long)b.Length)+bytes.Length>BackdropLimit)throw new IOException("アクセサリ画像サイズ上限です。");
-                            data.images[map]=bytes;
+                    if(!data.images.TryGetValue(map,out var bytes) && sourceDir!=null) {
+                        string full;
+                        try{full=BoundedFile.ResolveRelative(sourceDir,sourceDir,map);}
+                        catch(InvalidDataException){continue;}
+                        try{
+                            int remaining=(int)Math.Min(MaxMotionBytes,BackdropLimit-data.images.Values.Sum(b=>(long)b.Length));
+                            bytes=BoundedFile.Read(BoundedFile.LocalFile(full),remaining);
                         }
+                        catch(FileNotFoundException){continue;}
+                        catch(DirectoryNotFoundException){continue;}
+                        data.images[map]=bytes;
                     }
                     if(bytes==null)continue;
                     if(!cache.TryGetValue(map,out var tex)) {

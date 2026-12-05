@@ -522,11 +522,17 @@ namespace AvaAvaDance
             var package=Import.UnityPackageReader.Read(archive);
             var model=package.First(a=>a.HasAsset && a.Path.EndsWith(".fbx",StringComparison.OrdinalIgnoreCase));
             var effect=Path.Combine(folder,Path.GetFileNameWithoutExtension(model.Path)+".fx");
-            File.WriteAllText(effect,"float4 Paint():COLOR{return float4(1,0,1,1);} technique Main{pass P{PixelShader=compile ps_3_0 Paint();}}");
+            const string fx="float4 Paint():COLOR{return float4(1,0,1,1);} technique Main{pass P{PixelShader=compile ps_3_0 Paint();}}";
+            File.WriteAllText(effect,fx);
             ImportModel(model,package,Import.PackageAvatar.LegacyPrefab(package,model));
             var scope=extensions.Single(p=>p.manifest.id=="ava.mme");
             WritePreview(Path.Combine(dir,"automatic.png"));
             bool Assigned()=>scope.Materials().Where(slot=>slot.ActorId==actor.id).Any(slot=>surfaceProviders.Any(p=>p.Resolve(slot)?.Passes?.Length>0));
+            if(Assigned())throw new Exception("UnityPackage auto assignment read a file next to the package");
+            package.Add(new Import.UnityPackageReader.PackageAsset(Guid.NewGuid().ToString("N"),Path.ChangeExtension(model.Path,".fx"),
+                System.Text.Encoding.UTF8.GetBytes(fx),null));
+            ImportModel(model,package,Import.PackageAvatar.LegacyPrefab(package,model));
+            WritePreview(Path.Combine(dir,"automatic.png"));
             if(!Assigned() || scope.ReadState()==null)throw new Exception("Automatic material assignment");
             var scene=Path.Combine(dir,"automatic.avaproject");SaveProject(scene);File.Delete(effect);OpenProject(scene);
             if(!Assigned())throw new Exception("Embedded automatic program");

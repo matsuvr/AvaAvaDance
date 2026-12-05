@@ -193,7 +193,7 @@ namespace AvaAvaDance
                 cancellation.Token.ThrowIfCancellationRequested();
                 if (this == null) return;
                 shaderLibrary.EnsureRestored();
-                shaderLibrary.LoadVerifiedPack(pack.bytes, pack.digest);
+                shaderLibrary.LoadVerifiedPack(release, pack.bytes, pack.digest);
                 int changed = ReapplyPackageShaders();
                 OfficialShaderStore.WriteConsent(release, pack.digest);
                 status.text = ShaderInstallResult(release.Title + " " + release.Version + " を導入しました。", changed);

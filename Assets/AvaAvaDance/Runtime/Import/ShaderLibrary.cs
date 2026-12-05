@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Ava.Extensions;
 using UnityEngine;
 
 namespace AvaAvaDance.Import
@@ -14,6 +15,7 @@ namespace AvaAvaDance.Import
         readonly Dictionary<string, (Shader shader, ShaderPackEntry entry)> byName = new(StringComparer.Ordinal);
         readonly Dictionary<string, (AssetBundle bundle, ShaderPackManifest manifest, byte[] bytes)> packs = new();
         readonly Dictionary<string, (ShaderPackManifest manifest, byte[] bytes)> selected = new();
+        readonly Dictionary<string, OfficialShaderRelease> official = new();
         partial void ReadCompiledPasses(ShaderPackManifest manifest,byte[] data);
         Action pendingRestore;
         Func<int> pendingPackCount;
@@ -59,44 +61,62 @@ namespace AvaAvaDance.Import
         VpmPackageIdentity loadedLilToon;
         public VpmPackageIdentity LoadedLilToon { get { EnsureRestored(); return loadedLilToon; } private set { loadedLilToon = value; } }
 
-        public int Load(string path) { EnsureRestored(); return LoadPack(ReadPackBytes(path), rememberSelection: true); }
+        public int Load(string path) => LoadSelectedPack(ReadPackBytes(path));
+
+        internal int LoadSelectedPack(byte[] bytes)
+        {
+            EnsureRestored();
+            return LoadPackAsync(bytes, OfficialShaderCatalog.Hash(bytes), rememberSelection: true, asynchronous: false,
+                approveSelection: true).GetAwaiter().GetResult();
+        }
+
+        static string ApprovalPath(string digest) => Path.Combine(OfficialShaderStore.VerificationCacheRoot ??
+            Path.Combine(Application.persistentDataPath, "ShaderPackages"), "ApprovedPacks", digest);
+
+        static void ApproveSelection(string key)
+        {
+            string path = ApprovalPath(key);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            using var approval = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
+        }
 
         internal static byte[] ReadPackBytes(string path)
         {
-            using var stream = File.OpenRead(path);
-            if(!Path.GetExtension(path).Equals(".avadshader",StringComparison.OrdinalIgnoreCase) || stream.Length<1 || stream.Length>MaxBytes)
+            if(!Path.GetExtension(path).Equals(".avadshader",StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Invalid shader pack path or size.");
-            using var reader = new BinaryReader(stream);
-            return reader.ReadBytes((int)stream.Length);
+            return BoundedFile.Read(path, (int)MaxBytes);
         }
 
-        internal int LoadVerifiedPack(byte[] bytes, string digest, object preParsedPasses = null) => LoadPack(bytes, true, digest, preParsedPasses);
+        internal int LoadVerifiedPack(OfficialShaderRelease release, byte[] bytes, string digest, object preParsedPasses = null) =>
+            LoadPackAsync(bytes, digest, true, false, preParsedPasses, verifiedRelease: release).GetAwaiter().GetResult();
 
         internal void RestoreProjectPacks(IEnumerable<byte[]> saved) =>
             RestoreProjectPacksAsync(saved, false).GetAwaiter().GetResult();
 
-        internal async Task RestoreProjectPacksAsync(IEnumerable<byte[]> saved, bool asynchronous)
+        internal async Task<string[]> CheckProjectPacksAsync(IEnumerable<byte[]> bytes, bool asynchronous)
         {
             EnsureRestored();
-            var bytes = saved.ToArray();
             string[] Digests() => bytes.Select(OfficialShaderCatalog.Hash).ToArray();
-            var keys = asynchronous && bytes.Length > 0 ? await Task.Run(Digests) : Digests();
-            bool Needed(ShaderPackManifest manifest) =>
-                !(LoadedLilToon != null && manifest.vpmPackage?.name == VpmInstaller.LilToon) &&
-                manifest.shaders.Any(entry => Resolve(entry.guid) == null);
-            if (packs.Keys.SequenceEqual(keys) && !selected.Values.Any(pack => Needed(pack.manifest))) return;
+            var keys = asynchronous && bytes.Any() ? await Task.Run(Digests) : Digests();
+            if (keys.Any(key => !selected.ContainsKey(key) && !File.Exists(ApprovalPath(key))))
+                throw new InvalidDataException("作品に未承認のシェーダーパックが含まれています。信頼できる元のパックをシェーダー追加から読み込んでください。");
+            return keys;
+        }
+
+        internal async Task RestoreProjectPacksAsync(IEnumerable<byte[]> saved, bool asynchronous, string[] keys = null)
+        {
+            var bytes = saved.ToArray();
+            keys ??= await CheckProjectPacksAsync(bytes, asynchronous);
+            bool Needed(string key, ShaderPackManifest manifest) => !packs.ContainsKey(key) &&
+                (official.ContainsKey(key) || manifest.shaders.Any(entry => Resolve(entry.guid) == null));
+            if (packs.Keys.SequenceEqual(keys) && !selected.Any(pair => Needed(pair.Key, pair.Value.manifest))) return;
 
             ClearPacks();
             for (int i = 0; i < bytes.Length; i++)
                 await LoadPackAsync(bytes[i], keys[i], false, asynchronous);
             foreach (var pair in selected)
-                if (Needed(pair.Value.manifest))
+                if (Needed(pair.Key, pair.Value.manifest))
                     await LoadPackAsync(pair.Value.bytes, pair.Key, false, asynchronous);
-        }
-
-        int LoadPack(byte[] bytes, bool rememberSelection = false, string verifiedDigest = null, object preParsedPasses = null)
-        {
-            return LoadPackAsync(bytes, verifiedDigest, rememberSelection, false, preParsedPasses).GetAwaiter().GetResult();
         }
 
         static Task WaitForCompletion(AsyncOperation request)
@@ -107,14 +127,32 @@ namespace AvaAvaDance.Import
             return completion.Task;
         }
 
-        async Task<int> LoadPackAsync(byte[] bytes, string key, bool rememberSelection, bool asynchronous, object preParsedPasses = null)
+        async Task<int> LoadPackAsync(byte[] bytes, string key, bool rememberSelection, bool asynchronous, object preParsedPasses = null,
+            bool approveSelection = false, OfficialShaderRelease verifiedRelease = null)
         {
             ThrowIfDisposed();
             if(bytes==null || bytes.Length==0 || bytes.LongLength>MaxBytes) throw new InvalidDataException("Invalid shader pack size.");
-            key ??= OfficialShaderCatalog.Hash(bytes);
+            bool markLilToon = (verifiedRelease ?? (official.TryGetValue(key, out var knownRelease) ? knownRelease : null)) == OfficialShaderCatalog.LilToon;
+            void CheckIdentity(ShaderPackManifest manifest)
+            {
+                if (markLilToon && (manifest.vpmPackage?.name != VpmInstaller.LilToon || manifest.vpmPackage.repo != VpmInstaller.OfficialRepository ||
+                    manifest.vpmPackage.version != OfficialShaderCatalog.LilToon.Version))
+                    throw new InvalidDataException("Invalid official lilToon VPM identity.");
+            }
+            void Remember(ShaderPackManifest manifest)
+            {
+                if (rememberSelection) selected[key] = (manifest, bytes);
+                if (verifiedRelease != null) official[key] = verifiedRelease;
+                if (markLilToon) LoadedLilToon = manifest.vpmPackage;
+            }
             if (packs.TryGetValue(key, out var existing))
             {
-                if (rememberSelection) selected[key] = (existing.manifest, existing.bytes);
+                CheckIdentity(existing.manifest);
+                if (markLilToon && loadedLilToon == null && existing.manifest.shaders.Any(entry =>
+                    existing.bundle.LoadAsset<Shader>(entry.assetPath) != byGuid[entry.guid]))
+                    throw new InvalidDataException("Existing shader conflicts with the official lilToon pack.");
+                if (approveSelection) ApproveSelection(key);
+                Remember(existing.manifest);
                 return 0;
             }
             if (Application.platform != RuntimePlatform.WindowsPlayer && Application.platform != RuntimePlatform.WindowsEditor)
@@ -139,17 +177,14 @@ namespace AvaAvaDance.Import
                     throw new InvalidDataException("Shader pack manifest is missing or too large.");
                 var manifest = JsonUtility.FromJson<ShaderPackManifest>(text.text);
                 ValidateManifest(manifest);
-                bool isLilToon = manifest.vpmPackage?.name == VpmInstaller.LilToon;
-                if (isLilToon && (loadedLilToon != null || manifest.vpmPackage.repo != VpmInstaller.OfficialRepository ||
-                    !Version.TryParse(manifest.vpmPackage.version, out _)))
-                    throw new InvalidDataException("Invalid or duplicate lilToon VPM identity.");
+                CheckIdentity(manifest);
                 if (preParsedPasses != null) ApplyCompiledPasses(manifest, preParsedPasses);
                 else if (asynchronous) await Task.Run(() => ReadCompiledPasses(manifest, bytes));
                 else ReadCompiledPasses(manifest, bytes);
                 var added = new List<(Shader shader, ShaderPackEntry entry)>();
                 foreach (var entry in manifest.shaders)
                 {
-                    if (byGuid.TryGetValue(entry.guid,out var existingShader) && existingShader.name==entry.name)
+                    if (byGuid.TryGetValue(entry.guid,out var existingShader) && existingShader.name==entry.name && !markLilToon)
                         continue;
                     if (existingShader!=null || byName.ContainsKey(entry.name))
                         throw new InvalidDataException("Conflicting shader GUID or name: " + entry.name);
@@ -165,14 +200,14 @@ namespace AvaAvaDance.Import
                         throw new InvalidDataException("Shader missing, name mismatch, or unsupported graphics backend: " + entry.name);
                     added.Add((shader, entry));
                 }
+                if (approveSelection) ApproveSelection(key);
                 foreach (var item in added) {
                     byGuid.Add(item.entry.guid, item.shader);
                     byName.Add(item.entry.name, item);
                 }
                 packs.Add(key, (bundle, manifest, bytes));
                 bundle = null;
-                if (rememberSelection) selected[key] = (manifest, bytes);
-                if (isLilToon) LoadedLilToon = manifest.vpmPackage;
+                Remember(manifest);
                 return added.Count;
             }
             finally { if (bundle != null) bundle.Unload(true); }

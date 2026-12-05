@@ -23,15 +23,17 @@ namespace Ava.SurfaceEffects
                 string stem=Path.GetFileNameWithoutExtension(item.Asset);
                 var names=new List<string>();if(tag.Success)names.Add(tag.Groups[1].Value);
                 names.Add(stem+".avaemd");names.Add(stem+".fx");
-                string file=names.SelectMany(n=>new[]{Path.Combine(Path.GetDirectoryName(item.Asset),n),
-                    item.Folder==null?null:Path.Combine(item.Folder,n)}).Where(n=>n!=null).Select(Path.GetFullPath).FirstOrDefault(item.Exists);
-                if(file==null)continue;
                 try{
+                    string folder=Path.GetDirectoryName(item.Asset),root=item.Folder??folder;
+                    string file=names.SelectMany(n=>new[]{folder,root}.Distinct(StringComparer.OrdinalIgnoreCase)
+                        .Select(dir=>BoundedFile.ResolveRelative(root,dir,n))).FirstOrDefault(item.Exists);
+                    if(file==null)continue;
+                    var read=item.ReadBounded??((string path,int limit)=>item.Read(path));
                     if(Path.GetExtension(file).Equals(".avaemd",StringComparison.OrdinalIgnoreCase)){
-                        var preset=EffectSettings.Decode(item.Read(file));if(preset.format!="avaemd")throw new InvalidDataException("材質設定の形式が不正です。");
+                        var preset=EffectSettings.Decode(read(file,EffectSettings.MaxBytes));if(preset.format!="avaemd")throw new InvalidDataException("材質設定の形式が不正です。");
                         foreach(var row in preset.rows){var copy=row.Copy();copy.slot=item.Owner+(row.slot=="."?"":row.slot);next.defaults.Add(copy);}
                     }else{
-                        var row=new Assignment{slot=item.Owner,visible=true};ReadEffect(row,file,item.Read);next.defaults.Add(row);
+                        var row=new Assignment{slot=item.Owner,visible=true};ReadEffect(row,file,read,root:root);next.defaults.Add(row);
                     }
                     changed=true;
                 }catch(Exception ex){context.Report(ex.Message);}

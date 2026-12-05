@@ -21,6 +21,8 @@ namespace AvaAvaDance
 
         const int MaxMixTracks = 16;
         const int MaxMixWaveBytes = 128 * 1024 * 1024;
+        static readonly Guid WavePcmSubtype = new("00000001-0000-0010-8000-00aa00389b71");
+        static readonly Guid WaveFloatSubtype = new("00000003-0000-0010-8000-00aa00389b71");
         readonly List<(MixClip clip, AudioSource source)> mixTracks = new();
         bool HasMovieAudio => soundtrack.clip != null || mixTracks.Count > 0;
         int MixEnd => mixTracks.Count == 0 ? 0 : mixTracks.Max(t => Mathf.Min(MaxFrame,
@@ -38,9 +40,9 @@ namespace AvaAvaDance
             using var stream = new MemoryStream(bytes, false);
             using var reader = new BinaryReader(stream, Encoding.ASCII);
             string Tag() => Encoding.ASCII.GetString(reader.ReadBytes(4));
-            if (Tag() != "RIFF") throw new InvalidDataException("RIFF WAVを指定してください。");
+            if (bytes.Length < 12 || Tag() != "RIFF") throw new InvalidDataException("RIFF WAVを指定してください。");
             long end = 8L + reader.ReadUInt32();
-            if (end > stream.Length || Tag() != "WAVE") throw new InvalidDataException("WAVヘッダーが不正です。");
+            if (end < 12 || end > stream.Length || Tag() != "WAVE") throw new InvalidDataException("WAVヘッダーが不正です。");
             int format = 0, channels = 0, rate = 0, bits = 0, align = 0, offset = 0, size = 0;
             while (stream.Position + 8 <= end) {
                 string tag = Tag(); uint length = reader.ReadUInt32(); long next = stream.Position + length;
@@ -48,6 +50,18 @@ namespace AvaAvaDance
                 if (tag == "fmt " && length >= 16) {
                     format = reader.ReadUInt16(); channels = reader.ReadUInt16(); rate = reader.ReadInt32();
                     reader.ReadUInt32(); align = reader.ReadUInt16(); bits = reader.ReadUInt16();
+                    if (format == 0xfffe)
+                    {
+                        if (length < 40) throw new InvalidDataException("WAV拡張形式のヘッダーが短すぎます。");
+                        int extension = reader.ReadUInt16();
+                        int validBits = reader.ReadUInt16();
+                        reader.ReadUInt32();
+                        var subtype = new Guid(reader.ReadBytes(16));
+                        if (extension < 22 || extension > length - 18 || validBits < 1 || validBits > bits ||
+                            (subtype == WaveFloatSubtype && validBits != 32))
+                            throw new InvalidDataException("WAV拡張形式のサンプル情報が不正です。");
+                        format = subtype == WavePcmSubtype ? 1 : subtype == WaveFloatSubtype ? 3 : 0;
+                    }
                 } else if (tag == "data") { offset = (int)stream.Position; size = (int)length; }
                 stream.Position = next + (length & 1);
             }

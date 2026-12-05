@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
 
@@ -18,7 +20,8 @@ namespace AvaAvaDance.Import
 
         readonly Dictionary<string, int> bones, expressions;
         readonly int root, fps, maxFrame, maxKeys;
-        readonly Dictionary<int, VmcMessage> pending = new();
+        readonly Dictionary<IPEndPoint, Dictionary<int, VmcMessage>> pending = new();
+        readonly List<(byte[] address, byte[] mask, long scope)> networks = new();
         readonly Socket socket;
         readonly Thread worker;
         internal readonly List<Key>[] Tracks;
@@ -39,16 +42,65 @@ namespace AvaAvaDance.Import
             this.root = root; this.bones = bones; this.expressions = expressions;
             this.fps = fps; this.maxFrame = maxFrame; this.maxKeys = maxKeys;
             Tracks = new List<Key>[trackCount];
-            socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            bool dual = Socket.OSSupportsIPv6;
+            socket = new Socket(dual ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
             try
             {
                 socket.ExclusiveAddressUse = true;
                 socket.ReceiveBufferSize = 1024 * 1024;
-                socket.Bind(new IPEndPoint(IPAddress.Loopback, port));
+                if (dual) socket.DualMode = true;
+                ReadLocalNetworks();
+                socket.Bind(new IPEndPoint(dual ? IPAddress.IPv6Any : IPAddress.Any, port));
                 worker = new Thread(Receive) { Name = "VMC capture", IsBackground = true };
                 worker.Start();
             }
             catch { socket.Dispose(); throw; }
+        }
+
+        void ReadLocalNetworks()
+        {
+            foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (network.OperationalStatus != OperationalStatus.Up || network.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                    continue;
+                foreach (var local in network.GetIPProperties().UnicastAddresses)
+                {
+                    var address = local.Address;
+                    byte[] bytes = address.GetAddressBytes();
+                    if (address.AddressFamily == AddressFamily.InterNetwork)
+                    {
+                        var mask = local.IPv4Mask?.GetAddressBytes();
+                        if (mask != null && mask.Any(part => part != 0)) networks.Add((bytes, mask, 0));
+                    }
+                    else if (address.AddressFamily == AddressFamily.InterNetworkV6)
+                    {
+                        int prefix;
+                        try { prefix = local.PrefixLength; }
+                        catch (NotImplementedException) { continue; }
+                        catch (PlatformNotSupportedException) { continue; }
+                        if (prefix < 1 || prefix > 128) continue;
+                        var mask = new byte[16];
+                        for (int i = 0; i < mask.Length; i++)
+                            mask[i] = (byte)(0xff << (8 - Math.Max(0, Math.Min(8, prefix - i * 8))));
+                        networks.Add((bytes, mask, address.ScopeId));
+                    }
+                }
+            }
+        }
+
+        bool LocalPeer(IPAddress peer)
+        {
+            if (peer.IsIPv4MappedToIPv6) peer = peer.MapToIPv4();
+            if (IPAddress.IsLoopback(peer)) return true;
+            byte[] bytes = peer.GetAddressBytes();
+            foreach (var (address, mask, scope) in networks)
+            {
+                if (bytes.Length != address.Length || (scope != 0 && peer.ScopeId != scope)) continue;
+                int i = 0;
+                while (i < bytes.Length && ((address[i] ^ bytes[i]) & mask[i]) == 0) i++;
+                if (i == bytes.Length) return true;
+            }
+            return false;
         }
 
         int FrameAt(long tick)
@@ -61,14 +113,17 @@ namespace AvaAvaDance.Import
         {
             var bytes = new byte[65536];
             var messages = new List<VmcMessage>();
+            EndPoint remote = new IPEndPoint(socket.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
             try
             {
                 while (!stopping)
                 {
                     if (!socket.Poll(50000, SelectMode.SelectRead)) continue;
-                    int length = socket.Receive(bytes);
+                    int length = socket.ReceiveFrom(bytes, ref remote);
                     long tick = Stopwatch.GetTimestamp();
                     if (stopping) break;
+                    var sender = (IPEndPoint)remote;
+                    if (!LocalPeer(sender.Address)) continue;
                     if (!VmcPacket.Read(bytes, length, messages)) continue;
                     int frame = FrameAt(tick);
                     if (frame > maxFrame) { Limited = true; LastFrame = maxFrame; break; }
@@ -83,11 +138,22 @@ namespace AvaAvaDance.Import
                                 if (bones.TryGetValue(message.Name, out int bone)) Record(bone, message, frame, tick);
                                 break;
                             case VmcChannel.Expression:
-                                if (expressions.TryGetValue(message.Name, out int expression)) pending[expression] = message;
+                                if (expressions.TryGetValue(message.Name, out int expression))
+                                {
+                                    if (!pending.TryGetValue(sender, out var values))
+                                    {
+                                        if (pending.Count == 32) pending.Remove(pending.Keys.First());
+                                        pending.Add(sender, values = new Dictionary<int, VmcMessage>());
+                                    }
+                                    values[expression] = message;
+                                }
                                 break;
                             case VmcChannel.ApplyExpressions:
-                                foreach (var pair in pending) Record(pair.Key, pair.Value, frame, tick);
-                                pending.Clear();
+                                if (pending.TryGetValue(sender, out var captured))
+                                {
+                                    foreach (var pair in captured) Record(pair.Key, pair.Value, frame, tick);
+                                    pending.Remove(sender);
+                                }
                                 break;
                         }
                     }

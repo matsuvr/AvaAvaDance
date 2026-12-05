@@ -175,7 +175,8 @@ namespace Ava.SurfaceEffects
                     if(error!=null){ShowLog(error.Message);context.Report(error.Message);return;}
                     var loaded=job.Result;
                     foreach(string key in keys){
-                        var a=Edit(key);a.mode="effect";a.path=file;a.source=loaded.source;a.images=loaded.images;a.targets=loaded.targets;a.rules=loaded.rules;a.dependencies=loaded.dependencies;
+                        var a=loaded.Copy();a.slot=key;a.target=target;a.visible=Edit(key).visible;
+                        working.rows[working.rows.FindIndex(r=>r.slot==key && (r.target??"Main")==target)]=a;
                     }
                     Refresh();Publish();
                 });
@@ -204,7 +205,7 @@ namespace Ava.SurfaceEffects
                         var a=Edit(rows[i].key);
                         if(id==Visible)a.visible=!a.visible;
                         else if(id==Reset)working.rows.Remove(a);
-                        else {a.mode="none";a.source=null;a.path=null;a.images=null;a.rules=null;a.targets=null;a.dependencies=null;}
+                        else {a.mode="none";a.source=null;a.path=null;a.images=null;a.rules=null;a.targets=null;a.dependencies=null;a.localSource=false;}
                     }
                     Refresh();Publish();break;
                 case Expand:ExpandSelection();break;
@@ -219,7 +220,7 @@ namespace Ava.SurfaceEffects
                     if(skipValidation)File.WriteAllText(flag,"1");else if(File.Exists(flag))File.Delete(flag);break;
                 case Load:
                     string path=Pick("設定読込","*.avaemm");
-                    if(path!=null){working=EffectSettings.Decode(File.ReadAllBytes(path));Refresh();Publish();}break;
+                    if(path!=null){working=EffectSettings.Read(path);Refresh();Publish();}break;
                 case Save:
                     string output=Pick("設定保存","*.avaemm",true);
                     if(output!=null)AtomicFile.Write(output,p=>File.WriteAllBytes(p,working.Encode()));break;
@@ -244,7 +245,7 @@ namespace Ava.SurfaceEffects
             }
             else
             {
-                var preset=EffectSettings.Decode(File.ReadAllBytes(path));
+                var preset=EffectSettings.Read(path);
                 if(preset.format!="avaemd")throw new InvalidDataException("材質プリセットを選択してください。");
                 foreach(var row in preset.rows){
                     row.slot=row.slot=="."?model.ActorId:model.ActorId+row.slot;

@@ -18,6 +18,8 @@ namespace AvaAvaDance.Import
 
     internal static class VmcPacket
     {
+        static readonly Encoding Utf8 = new UTF8Encoding(false, true);
+
         internal static bool Read(byte[] bytes, int length, List<VmcMessage> messages)
         {
             messages.Clear();
@@ -44,33 +46,39 @@ namespace AvaAvaDance.Import
                 return true;
             }
 
-            var message = new VmcMessage();
+            if (!address.StartsWith("/", StringComparison.Ordinal)) return false;
+            if (TryMessage(bytes, at, end, address, out var message)) messages.Add(message);
+            return true;
+        }
+
+        static bool TryMessage(byte[] bytes, int at, int end, string address, out VmcMessage message)
+        {
+            message = new VmcMessage();
             switch (address)
             {
                 case "/VMC/Ext/Root/Pos": message.Channel = VmcChannel.Root; break;
                 case "/VMC/Ext/Bone/Pos": message.Channel = VmcChannel.Bone; break;
                 case "/VMC/Ext/Blend/Val": message.Channel = VmcChannel.Expression; break;
                 case "/VMC/Ext/Blend/Apply": message.Channel = VmcChannel.ApplyExpressions; break;
-                default: return address.StartsWith("/", StringComparison.Ordinal);
+                default: return false;
             }
-            if (!ReadString(bytes, ref at, end, out string types)) return false;
+            if (!ReadString(bytes, ref at, end, out string types) || !types.StartsWith(",", StringComparison.Ordinal)) return false;
             if (message.Channel == VmcChannel.ApplyExpressions)
             {
-                if (types != "," || at != end) return false;
+                return true;
             }
             else
             {
                 if (!ReadString(bytes, ref at, end, out message.Name)) return false;
                 if (message.Channel == VmcChannel.Expression)
                 {
-                    if (types != ",sf" || end - at != 4) return false;
+                    if (!types.StartsWith(",sf", StringComparison.Ordinal) || end - at < 4) return false;
                     message.Weight = Float(bytes, at);
                     if (!float.IsFinite(message.Weight)) return false;
                 }
                 else
                 {
-                    bool extended = message.Channel == VmcChannel.Root && types == ",sfffffffffffff";
-                    if ((!extended && types != ",sfffffff") || end - at != (extended ? 52 : 28)) return false;
+                    if (!types.StartsWith(",sfffffff", StringComparison.Ordinal) || end - at < 28) return false;
                     message.Position = new Vector3(Float(bytes, at), Float(bytes, at + 4), Float(bytes, at + 8));
                     var q = new Quaternion(Float(bytes, at + 12), Float(bytes, at + 16), Float(bytes, at + 20), Float(bytes, at + 24));
                     float norm = Quaternion.Dot(q, q);
@@ -78,7 +86,6 @@ namespace AvaAvaDance.Import
                     message.Rotation = q.normalized;
                 }
             }
-            messages.Add(message);
             return true;
         }
 
@@ -96,7 +103,8 @@ namespace AvaAvaDance.Import
             if (next > end) return false;
             for (int i = zero + 1; i < next; i++)
                 if (bytes[i] != 0) return false;
-            value = Encoding.UTF8.GetString(bytes, at, zero - at);
+            try { value = Utf8.GetString(bytes, at, zero - at); }
+            catch (DecoderFallbackException) { return false; }
             at = next;
             return true;
         }

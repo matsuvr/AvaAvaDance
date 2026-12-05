@@ -65,8 +65,8 @@ namespace AvaAvaDance
             var revisions = owner.modelTracks.Select(track => (track, track.Revision)).ToArray();
             var bindings = new VmcBindings(owner);
             var dialog = ShowDialog(AnimationLabel("VMCモーションを録画", "Record VMC motion"), out var body);
-            body.Add(new Label(AnimationLabel("Virtual Motion Captureで同じモデルを開き、OSCモーション送信先を 127.0.0.1 と下記のポートに設定してください。",
-                "Open the same model in Virtual Motion Capture and send OSC motion to 127.0.0.1 on the port below.")));
+            body.Add(new Label(AnimationLabel("同じPCからは 127.0.0.1、同一LANの端末からはこのPCのIPアドレスを送信先に指定します。下記のUDPポートを使ってください。",
+                "Send OSC motion to 127.0.0.1 from this PC, or to this PC's IP address from the same LAN. Use the UDP port below.")));
             var port = new IntegerField(AnimationLabel("UDPポート", "UDP port")) { name = "vmc-port", value = vmcPort };
             var first = new IntegerField(AnimationLabel("挿入先フレーム", "Insert at frame")) { name = "vmc-frame", value = frame };
             body.Add(port); body.Add(first);
@@ -96,6 +96,8 @@ namespace AvaAvaDance
                 try { vmcReceiver = bindings.Listen(port.value); }
                 catch (SocketException ex)
                 { info.text = AnimationLabel("ポートを開けません。", "Could not open the port. ") + ex.Message; return; }
+                catch (System.Net.NetworkInformation.NetworkInformationException ex)
+                { info.text = AnimationLabel("LANの情報を取得できません。", "Could not read the local network settings. ") + ex.Message; return; }
                 vmcPort = port.value;
                 port.SetEnabled(false); record.SetEnabled(false); stop.SetEnabled(true);
                 StartCoroutine(Monitor(vmcReceiver));

@@ -72,6 +72,8 @@ namespace AvaAvaDance.Editor
 
         static void BuildWindows(string outputDirectory, bool development)
         {
+            ProductBuildCheck.CheckProject();
+            if (Directory.Exists(outputDirectory)) ProductBuildPolicy.CheckPayload(outputDirectory);
             OfficialShaderBuild.Stage();
             foreach (var input in new[] { "Assets/AvaAvaDance/Resources/MPLUS1p-Regular.ttf", "Assets/Plugins/x86_64/AvaFbx.dll",
                 "Assets/Plugins/x86_64/AvaRenderBridge.dll", "Assets/Plugins/x86_64/AvaWindows.dll", "Assets/Plugins/x86_64/AvaMp4.dll", "Assets/Plugins/x86_64/AvaEffekseer.dll",
@@ -123,6 +125,7 @@ namespace AvaAvaDance.Editor
                 File.Copy(source, Path.Combine(notices, Path.GetFileName(source)), true);
             OfficialShaderBuild.CopyTo(outputDirectory);
             BuildExtensions(outputDirectory,development);
+            ProductBuildPolicy.CheckPayload(outputDirectory);
             Debug.Log("AVA_BUILD_OK " + report.summary.totalSize);
         }
     }

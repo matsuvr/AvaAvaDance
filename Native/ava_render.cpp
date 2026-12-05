@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -30,6 +31,7 @@ static bool fail(const char* stage,HRESULT hr)
 }
 API bool ava_fx_error(char* output,int size)
 {
+    if(!output || size<=0)return false;
     std::lock_guard<std::mutex> lock(errorMutex);
     if(lastError.empty())return false;
     snprintf(output,size,"%s",lastError.c_str());lastError.clear();return true;
@@ -65,7 +67,16 @@ static ComPtr<ID3D11ShaderResourceView> resourceView(ID3D11Device* device,ID3D11
     if(FAILED(hr))fail("CreateShaderResourceView",hr);return srv;
 }
 
-struct Variable { UINT offset,size; std::string semantic; std::vector<BYTE> initial; bool columnMajor=false; };
+constexpr UINT MaxSlots=1024;
+constexpr size_t BaseValues=472, ValuesPerSlot=16;
+struct Variable {
+    UINT offset,size;
+    std::string semantic;
+    std::vector<BYTE> initial;
+    bool columnMajor=false;
+    UINT slot=MaxSlots;
+    bool texels=false;
+};
 struct Constants { UINT slot,size; std::vector<Variable> variables; };
 struct ResourceSlot { UINT slot,index; };
 struct Stage { ComPtr<ID3DBlob> code; std::vector<Constants> buffers;std::vector<ResourceSlot> textures,samplers; };
@@ -91,6 +102,15 @@ API void ava_fx_release(Program* program){
     }
 }
 
+static bool readSlot(const std::string& semantic,size_t prefix,UINT& slot,char* error,int capacity)
+{
+    const char* end=semantic.data()+semantic.size();
+    auto result=std::from_chars(semantic.data()+prefix,end,slot);
+    if(result.ec==std::errc{} && result.ptr==end && slot<MaxSlots)return true;
+    snprintf(error,capacity,"Invalid shader binding slot: %.128s",semantic.c_str());
+    return false;
+}
+
 static bool compile(Stage& stage,const char* source,int size,const char* entry,const char* profile,
     const std::unordered_map<std::string,std::string>& names,char* error,int capacity)
 {
@@ -111,8 +131,12 @@ static bool compile(Stage& stage,const char* source,int size,const char* entry,c
         auto& slots=bind.Type==D3D_SIT_TEXTURE?stage.textures:stage.samplers;
         std::string prefix=bind.Type==D3D_SIT_TEXTURE?"AVATEXTURE":"AVASAMPLER";
         auto found=names.find(bind.Name);UINT index=bind.BindPoint;
-        if(found!=names.end() && found->second.rfind(prefix,0)==0)
-            index=static_cast<UINT>(std::stoul(found->second.substr(prefix.size())));
+        if(found!=names.end() && found->second.rfind(prefix,0)==0 &&
+            !readSlot(found->second,prefix.size(),index,error,capacity))return false;
+        if(index>=MaxSlots || bind.BindCount>MaxSlots-index){
+            snprintf(error,capacity,"Shader resource binding exceeds the supported slot count: %.128s",bind.Name);
+            return false;
+        }
         for(UINT n=0;n<bind.BindCount;n++)slots.push_back({bind.BindPoint+n,index+n});
     }
     for(UINT i=0;i<shader.ConstantBuffers;i++){
@@ -121,9 +145,13 @@ static bool compile(Stage& stage,const char* source,int size,const char* entry,c
         if(FAILED(buffer->GetDesc(&desc)) || FAILED(info->GetResourceBindingDescByName(desc.Name,&bind)))continue;
         Constants constants{bind.BindPoint,desc.Size};
         for(UINT j=0;j<desc.Variables;j++){
-            D3D11_SHADER_VARIABLE_DESC v{};buffer->GetVariableByIndex(j)->GetDesc(&v);
+            D3D11_SHADER_VARIABLE_DESC v{};
+            if(FAILED(buffer->GetVariableByIndex(j)->GetDesc(&v)))continue;
             auto found=names.find(v.Name);
             Variable item{v.StartOffset,v.Size,found!=names.end()?found->second:v.Name};
+            item.texels=item.semantic.rfind("AVATEXELS",0)==0;
+            if(item.texels || item.semantic.rfind("AVACONTROL",0)==0)
+                if(!readSlot(item.semantic,item.texels?9:10,item.slot,error,capacity))return false;
             D3D11_SHADER_TYPE_DESC type{};
             if(SUCCEEDED(buffer->GetVariableByIndex(j)->GetType()->GetDesc(&type)))
                 item.columnMajor=type.Class==D3D_SVC_MATRIX_COLUMNS && type.Rows==4 && type.Columns==4;
@@ -137,6 +165,8 @@ static bool compile(Stage& stage,const char* source,int size,const char* entry,c
 
 API void* ava_fx_preprocess(const char* source,int size,int* outputSize,char* error,int capacity)
 {
+    if(outputSize)*outputSize=0;
+    if(!source || size<=0 || !outputSize || !error || capacity<=0)return nullptr;
     ComPtr<ID3DBlob> output,messages;
     D3D_SHADER_MACRO macros[]={{"MME_MIPMAP","1"},{nullptr,nullptr}};
     if(FAILED(D3DPreprocess(source,size,"effect",macros,nullptr,&output,&messages))){
@@ -144,13 +174,15 @@ API void* ava_fx_preprocess(const char* source,int size,int* outputSize,char* er
         return nullptr;
     }
     if(output->GetBufferSize()>32*1024*1024){snprintf(error,capacity,"FX source is too large");return nullptr;}
-    *outputSize=static_cast<int>(output->GetBufferSize());
-    void* bytes=CoTaskMemAlloc(*outputSize);
-    if(bytes)memcpy(bytes,output->GetBufferPointer(),*outputSize);return bytes;
+    size_t length=output->GetBufferSize();
+    void* bytes=CoTaskMemAlloc(length);
+    if(!bytes){snprintf(error,capacity,"Could not allocate preprocessed effect");return nullptr;}
+    memcpy(bytes,output->GetBufferPointer(),length);*outputSize=static_cast<int>(length);return bytes;
 }
 API Program* ava_fx_compile(const char* source,int size,const char* vs,const char* ps,const char* bindings,
     int blend,int zwrite,int cull,char* error,int capacity)
 {
+    if(!source || size<=0 || !vs || !ps || !bindings || !error || capacity<=0)return nullptr;
     try {
         auto result=std::make_unique<Program>();result->blend=blend;result->depthWrite=zwrite;result->cull=cull;
         std::unordered_map<std::string,std::string> semantics;std::istringstream lines(bindings);std::string name,semantic;
@@ -163,7 +195,7 @@ API Program* ava_fx_compile(const char* source,int size,const char* vs,const cha
 
 API void ava_fx_states(Program* p,const int* raster,const int* samplers,int count)
 {
-    if(!p || !raster || count<0 || count>1024)return;
+    if(!p || !raster || count<0 || count>static_cast<int>(MaxSlots) || (count>0 && !samplers))return;
     std::copy_n(raster,18,p->raster);p->samplers.resize(count);
     for(int i=0;i<count;i++)std::copy_n(samplers+i*6,6,p->samplers[i].begin());
 }
@@ -201,7 +233,9 @@ extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginUnload(){
 API void* ava_fx_packet(Program* program,ID3D11Resource* target,ID3D11Resource* const* textures,int textureCount,
     const float* vertices,int count,const int* indices,int indexCount,const float* values,int valueCount,int fullscreen)
 {
-    if(!program || !target || valueCount<472 || valueCount>472+16*1024 || textureCount<0 || textureCount>1024 || count<=0 || indexCount<=0) return nullptr;
+    if(!program || !target || !vertices || !indices || !values || (textureCount>0 && !textures) ||
+        valueCount<static_cast<int>(BaseValues) || valueCount>static_cast<int>(BaseValues+ValuesPerSlot*MaxSlots) ||
+        textureCount<0 || textureCount>static_cast<int>(MaxSlots) || count<=0 || indexCount<=0)return nullptr;
     try {
         auto p=std::make_unique<Packet>();program->refs++;p->program=program;p->target=target;p->fullscreen=(fullscreen&1)!=0;p->reverseDepth=(fullscreen&8)!=0;
         int inherited=(fullscreen>>1)&3;p->materialCull=inherited==0?D3D11_CULL_NONE:static_cast<D3D11_CULL_MODE>(inherited);
@@ -227,15 +261,20 @@ API int ava_fx_texture_indices(Program* program,int* destination,int capacity)
 
 API void* ava_fx_disassemble(Program* p,int* length)
 {
+    if(!length)return nullptr;
+    *length=0;
     if(!p)return nullptr;
-    std::string text;
-    for(auto stage:{&p->vertex,&p->pixel}){
-        ComPtr<ID3DBlob> code;
-        if(SUCCEEDED(D3DDisassemble(stage->code->GetBufferPointer(),stage->code->GetBufferSize(),0,nullptr,&code)))
-            text.append(static_cast<const char*>(code->GetBufferPointer())).append("\r\n");
-    }
-    *length=static_cast<int>(text.size());void* result=CoTaskMemAlloc(*length);
-    if(result)memcpy(result,text.data(),*length);return result;
+    try {
+        std::string text;
+        for(auto stage:{&p->vertex,&p->pixel}){
+            ComPtr<ID3DBlob> code;
+            if(SUCCEEDED(D3DDisassemble(stage->code->GetBufferPointer(),stage->code->GetBufferSize(),0,nullptr,&code)))
+                text.append(static_cast<const char*>(code->GetBufferPointer())).append("\r\n");
+        }
+        void* result=CoTaskMemAlloc(text.size());
+        if(result){memcpy(result,text.data(),text.size());*length=static_cast<int>(text.size());}
+        return result;
+    }catch(...){return nullptr;}
 }
 
 static bool prepare(Program& program,ID3D11Device* dev)
@@ -260,7 +299,7 @@ static bool prepare(Program& program,ID3D11Device* dev)
     return SUCCEEDED(hr) || fail("CreateInputLayout",hr);
 }
 API bool ava_fx_validate(Program* program,char* error,int capacity){
-    if(!program)return false;
+    if(!program || !error || capacity<=0)return false;
     ComPtr<ID3D11Device> device;D3D_FEATURE_LEVEL level{};
     auto hr=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&device,&level,nullptr);
     if(FAILED(hr)){snprintf(error,capacity,"CreateDevice (0x%08lX)",static_cast<unsigned long>(hr));return false;}
@@ -302,13 +341,13 @@ static void constants(ID3D11Device* device,ID3D11DeviceContext* ctx,const Stage&
             if(!v.initial.empty())memcpy(data.data()+v.offset,v.initial.data(),v.size);
             auto at=locations.find(v.semantic);
             if(at!=locations.end())memcpy(data.data()+v.offset,values+at->second.first,std::min(v.size,at->second.second*4));
-            else if(v.semantic.rfind("AVATEXELS",0)==0){
-                size_t offset=472+16*std::stoul(v.semantic.substr(9));
-                if(offset<payload.size())memcpy(data.data()+v.offset,values+offset,std::min<size_t>(v.size,(payload.size()-offset)*4));
-            }
-            else if(v.semantic.rfind("AVACONTROL",0)==0){
-                size_t offset=472+16*std::stoul(v.semantic.substr(10));
-                if(offset+16<=payload.size())memcpy(data.data()+v.offset,values+offset,std::min(v.size,64u));
+            else if(v.slot<MaxSlots){
+                size_t offset=BaseValues+ValuesPerSlot*v.slot;
+                if(offset<payload.size()){
+                    size_t available=payload.size()-offset;
+                    if(v.texels || available>=ValuesPerSlot)
+                        memcpy(data.data()+v.offset,values+offset,std::min<size_t>(v.size,(v.texels?available:ValuesPerSlot)*sizeof(float)));
+                }
             }
             else if(auto mat=matrices.find(v.semantic);mat!=matrices.end())memcpy(data.data()+v.offset,values+mat->second,std::min(v.size,64u));
             else continue;

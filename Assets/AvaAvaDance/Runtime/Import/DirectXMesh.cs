@@ -1,9 +1,11 @@
 using MmdText = Ava.Extensions.MmdText;
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -87,12 +89,22 @@ namespace AvaAvaDance.Import
 
         internal static Mesh Load(byte[] source,out MaterialSurface[] surfaces,out string[] maps)
         {
+            if(source==null || source.Length<=16 || source.Length>16*1024*1024 || Encoding.ASCII.GetString(source,0,4)!="xof " ||
+                Encoding.ASCII.GetString(source,4,4) is not ("0302" or "0303") ||
+                Encoding.ASCII.GetString(source,12,4) is not ("0032" or "0064"))
+                throw new InvalidDataException("Xメッシュのヘッダーまたはサイズが不正です。");
+            string format=Encoding.ASCII.GetString(source,8,4);
+            if(format is not ("txt " or "bin " or "tzip" or "bzip") ||
+                ((format=="tzip" || format=="bzip") && (source.Length<=20 ||
+                    BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(16)) is <=16 or >16*1024*1024)))
+                throw new InvalidDataException("Xメッシュの形式または展開サイズが不正です。");
             using var device=new LegacyDevice();
             IntPtr original=IntPtr.Zero,mesh=IntPtr.Zero,materials=IntPtr.Zero;
             try {
                 const uint systemMemory32=0x111;
                 Marshal.ThrowExceptionForHR(D3DXLoadMeshFromXInMemory(source,source.Length,systemMemory32,device.Handle,
                     IntPtr.Zero,out materials,IntPtr.Zero,out int count,out original));
+                if(original==IntPtr.Zero)throw new InvalidDataException("Xメッシュを取得できません。");
                 int nv=checked((int)LegacyDevice.Method<Size>(original,5)(original)),nf=checked((int)LegacyDevice.Method<Size>(original,4)(original));
                 if(nv<1 || nf<1 || nv>1000000 || nf>2000000 || count<0 || count>8192)throw new IOException("Xメッシュのサイズが不正です。");
                 Marshal.ThrowExceptionForHR(LegacyDevice.Method<Clone>(original,11)(original,systemMemory32,0x112,device.Handle,out mesh));
@@ -111,6 +123,8 @@ namespace AvaAvaDance.Import
                 surfaces=Enumerable.Repeat(new MaterialSurface{diffuse=Color.white},Math.Max(1,count)).ToArray();maps=new string[surfaces.Length];
                 if(count>0 && materials!=IntPtr.Zero) {
                     IntPtr start=LegacyDevice.Method<Buffer>(materials,3)(materials);
+                    if(start==IntPtr.Zero || LegacyDevice.Method<Size>(materials,4)(materials)<(uint)(count*Marshal.SizeOf<Surface>()))
+                        throw new InvalidDataException("Xメッシュの材質データが不正です。");
                     for(int i=0;i<count;i++) {
                         var m=Marshal.PtrToStructure<Surface>(IntPtr.Add(start,i*Marshal.SizeOf<Surface>()));surfaces[i]=m.properties;
                         if(m.texture!=IntPtr.Zero) { var bytes=new List<byte>();byte b;

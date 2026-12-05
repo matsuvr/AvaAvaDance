@@ -102,6 +102,7 @@ namespace AvaAvaDance
             void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
             string PathInRun(string name) => Path.Combine(directory, name);
             string MaterialShader() => actor.avatar.GetComponentInChildren<Renderer>().sharedMaterial.shader.name;
+            CheckExtensibleWave();
 
             var binary = Enumerable.Range(0, 10).Select(i => (byte)i).ToArray();
             for (int length = 0; length <= 8; length++)
@@ -198,6 +199,37 @@ namespace AvaAvaDance
             ApplyHistory(false);
             Check(cameraTrack.KeyAt(18) == null && cameraTrack.KeyAt(13) != null, "Undo was not restored");
             Debug.Log("AVA_FILE_IO PASS");
+        }
+
+        static void CheckExtensibleWave()
+        {
+            byte[] Wave(Guid subtype, ushort channels, ushort bits, ushort valid, byte[] samples)
+            {
+                using var output=new MemoryStream();using var writer=new BinaryWriter(output);
+                void Tag(string name)=>writer.Write(System.Text.Encoding.ASCII.GetBytes(name));
+                ushort align=(ushort)(channels*bits/8);
+                Tag("RIFF");writer.Write(60+samples.Length);Tag("WAVE");Tag("fmt ");writer.Write(40);
+                writer.Write((ushort)0xfffe);writer.Write(channels);writer.Write(48000);writer.Write(48000*align);
+                writer.Write(align);writer.Write(bits);writer.Write((ushort)22);writer.Write(valid);writer.Write(0);
+                writer.Write(subtype.ToByteArray());Tag("data");writer.Write(samples.Length);writer.Write(samples);
+                return output.ToArray();
+            }
+            var pcm=Wave(WavePcmSubtype,2,32,24,new byte[]{0,0,0,64,0,0,0,192});
+            var wave=Wave(WaveFloatSubtype,1,32,32,BitConverter.GetBytes(.25f));
+            foreach(var (bytes,expected) in new[]{(pcm,new[]{.5f,-.5f}),(wave,new[]{.25f})})
+            {
+                var clip=DecodeMixWave(bytes,"extensible");
+                try
+                {
+                    var data=new float[expected.Length];
+                    if(clip.samples!=1 || clip.channels!=data.Length || clip.frequency!=48000 ||
+                        !clip.GetData(data,0) || !data.SequenceEqual(expected))throw new InvalidOperationException("Extensible WAV sample mismatch");
+                }
+                finally{Destroy(clip);}
+            }
+            var bad=Wave(Guid.Empty,1,32,32,BitConverter.GetBytes(0f));
+            ExpectFileError<InvalidDataException>(()=>DecodeMixWave(bad,"unsupported subtype"));
+            Debug.Log("AVA_EXTENSIBLE_WAVE PASS");
         }
     }
 }

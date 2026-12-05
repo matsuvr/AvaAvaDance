@@ -26,6 +26,22 @@
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/WindowPlacement.cs" Link="WindowPlacement.cs" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/WorkspaceLanguages.cs" Link="WorkspaceLanguages.cs" />
   </ItemGroup>
+  <Target Name="CheckProductSource" BeforeTargets="PrepareForBuild">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\check-product-build.ps1&quot; -SourceDirectory &quot;$(MSBuildProjectDirectory)&quot;" />
+  </Target>
+  <Target Name="CheckProductPublishFiles" AfterTargets="ComputeResolvedFilesToPublishList">
+    <PropertyGroup>
+      <ProductPublishList>$([System.IO.Path]::Combine($([System.IO.Path]::GetTempPath()), 'ava-publish-$([System.Guid]::NewGuid()).txt'))</ProductPublishList>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(ProductPublishList)"
+                      Lines="@(ResolvedFileToPublish->'%(RelativePath)');@(ResolvedFileToPublish->'%(Filename)%(Extension)')" Overwrite="true" />
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\check-product-build.ps1&quot; -PublishList &quot;$(ProductPublishList)&quot;" />
+    <Delete Files="$(ProductPublishList)" />
+    <OnError ExecuteTargets="RemoveProductPublishList" />
+  </Target>
+  <Target Name="RemoveProductPublishList">
+    <Delete Files="$(ProductPublishList)" />
+  </Target>
   <Target Name="PublishWpfMixedModeLibraries" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(PublishSingleFile)' == 'true'">
     <ItemGroup>
       <ResolvedFileToPublish Update="@(ResolvedFileToPublish)"

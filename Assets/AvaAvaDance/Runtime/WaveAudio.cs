@@ -124,12 +124,11 @@ namespace AvaAvaDance
                 { status.text = "WAV読込中止　ファイルサイズの上限は128 MiBです。"; yield break; }
                 using var request = UnityWebRequestMultimedia.GetAudioClip(new Uri(Path.GetFullPath(path)).AbsoluteUri, AudioType.WAV);
                 yield return request.SendWebRequest();
-                if (request.result != UnityWebRequest.Result.Success)
-                { status.text = "WAV読込中止　" + request.error; yield break; }
                 AudioClip clip = null;
                 try
                 {
-                    clip = DownloadHandlerAudioClip.GetContent(request);
+                    clip = request.result == UnityWebRequest.Result.Success ? DownloadHandlerAudioClip.GetContent(request) :
+                        DecodeMixWave(ReadMixWave(path), Path.GetFileName(path));
                     if (clip != null) clip.name=Path.GetFileName(path);
                     if (clip == null || clip.samples < 1 || clip.frequency < 1 || clip.channels < 1 || clip.channels > 8)
                         throw new InvalidDataException("WAVの音声データを読み取れません。");

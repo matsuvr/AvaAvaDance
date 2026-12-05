@@ -22,6 +22,7 @@ namespace AvaAvaDance
         delegate int ConfigureMcpHost(int port, [MarshalAs(UnmanagedType.LPStr)] string token);
 
         McpEndpoint mcp;
+        readonly System.Threading.SemaphoreSlim mcpDispatchSlot = new(1, 1);
         bool mcpBackground;
         double mcpActiveUntil;
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
@@ -60,7 +61,7 @@ namespace AvaAvaDance
             try
             {
                 var configure = DesktopCallbacks.Bind<ConfigureMcpHost>("AVA_DESKTOP_MCP");
-                mcp = new McpEndpoint(processId, Application.dataPath, McpDispatch, (port, token) => configure(port, token) == 1);
+                mcp = new McpEndpoint(processId, Application.dataPath, McpDispatch, (port, token) => configure(port, token) == 1, mcpDispatchSlot);
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
                 mcpWake = (_, __, ___, ____) => WakePendingMcp();
                 mcpTimer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 200, mcpWake);

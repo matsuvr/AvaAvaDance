@@ -6,6 +6,7 @@ extern "C" __declspec(dllexport) bool ava_ui_bounds(HWND window,int* box,BOOL re
 {
     if(!window || !box || IsIconic(window))return false;
     UINT dpi=GetDpiForWindow(window);
+    if(!dpi)return false;
     if(!restore){
         RECT r{};if(!GetWindowRect(window,&r))return false;
         box[0]=r.left;box[1]=r.top;box[2]=MulDiv(r.right-r.left,96,dpi);box[3]=MulDiv(r.bottom-r.top,96,dpi);

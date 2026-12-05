@@ -1,4 +1,4 @@
-"""Record real loopback OSC datagrams through the Windows app and reopen the resulting motion."""
+"""Record OSC datagrams from loopback and a local interface, then reopen the resulting motion."""
 from ctypes import byref
 from ctypes.wintypes import DWORD
 from pathlib import Path
@@ -29,6 +29,8 @@ def bundle(*messages):
 
 
 def check(application, directory):
+    local = next((item[4][0] for item in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+                  if not item[4][0].startswith("127.")), None)
     model = directory / "vmc.vrm"
     project = directory / "vmc.avaproject"
     make_fixture(model, motion=True)
@@ -95,11 +97,18 @@ def check(application, directory):
                 send(bundle(message("Bone/Pos", "LeftHand", 4, 5, 6, 0, 0, 0, 1), b"bad!"))
                 send(message("Bone/Pos", "LeftHand", 0, 0, 0, 0, math.nan, 0, 1))
                 send(bundle(message("Bone/Pos", "LastBone", 0, 0, 0, 0, 0, 0, 1),
+                            message("Bone/Pos", "LeftHand", 0, 0, 0, 0, math.nan, 0, 1),
                             message("Root/Pos", "root", .1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0),
                             bundle(message("Bone/Pos", "Hips", .12, 1.08, 0, 0, 0, 0, 1),
-                                   message("Blend/Val", "Blink", .75), message("Blend/Apply"))))
+                                   message("Blend/Val", "Blink", .75, 1), message("Blend/Apply"))))
                 time.sleep(.16)
-                send(message("Bone/Pos", "Hips", .4, 1.15, 0, 0, 0, .6, .8))
+                final_pose = message("Bone/Pos", "Hips", .4, 1.15, 0, 0, 0, .6, .8)
+                if local:
+                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as lan_sender:
+                        lan_sender.bind((local, 0))
+                        lan_sender.sendto(final_pose, (local, port))
+                else:
+                    send(final_pose)
                 send(message("Blend/Val", "Blink", .1))
                 time.sleep(.08)
                 click("vmc-stop")
@@ -143,6 +152,7 @@ def check(application, directory):
             api.call("transport", action="seek", frame=end)
             assert abs(api.call("keys", owner=owner, track=hips)["current"]["Rotation"]["Z"] - .6) < .0001
     print("PASS VMC loopback capture, timed root/bones/expressions, insertion, cancellation, undo/redo and cold reopen")
+    print("PASS VMC capture on a local LAN interface" if local else "SKIP VMC LAN interface (none found)")
 
 
 if __name__ == "__main__":

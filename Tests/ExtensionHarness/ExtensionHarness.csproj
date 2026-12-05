@@ -3,6 +3,7 @@
     <TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Extensions/Effekseer/EffectFile.cs" Link="EffectFile.cs" />
     <None Include="../../Assets/Plugins/x86_64/AvaRenderBridge.dll"
           Condition="Exists('../../Assets/Plugins/x86_64/AvaRenderBridge.dll')"
           Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

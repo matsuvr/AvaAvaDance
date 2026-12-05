@@ -26,7 +26,7 @@ CASES = {
     "motion": Smoke("player", "triangle", ("-avaMotionSmoke",), "registered bone/morph/camera/light"),
     "sizing": Smoke("player", "triangle", ("-avaFileSizingSmoke",), "PASS AvaMotion file sizing", ("sized.avamotion",)),
     "file-io": Smoke("player", "shader", ("-avaFileIoSmoke",), "PASS standalone", ("scene.avamotion", "saved.avaproject"),
-                     ("AVA_FILE_IO PASS", "AVA_SHADER_RESTORE PASS", "AVA_SHADER_VALIDATED lilToon")),
+                     ("AVA_FILE_IO PASS", "AVA_SHADER_RESTORE PASS", "AVA_SHADER_VALIDATED lilToon", "AVA_EXTENSIBLE_WAVE PASS")),
     "host": Smoke("player", "rig", ("-avaPhysicsBakeSmoke", "-avaProjectTransportSmoke", "-avaExtensionSmoke"),
                   "PASS standalone", ("host.avaproject", "blobs.avaproject"), ("AVA_PHYSICS_BAKING PASS PhysBone", "AVA_PROJECT_TRANSPORT PASS")),
     "vrm-constraints": Smoke("player", "vrm", ("-avaVrmConstraintSmoke",), "PASS VRM node and spring constraints", ("vrm-constraints.avaproject",)),

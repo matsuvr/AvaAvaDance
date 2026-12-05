@@ -30,7 +30,7 @@ claude mcp add --scope user --transport stdio avaavadance -- "$ava" --mcp
 
 ## VMCモーションを録画する
 
-同じPCでVirtual Motion CaptureとAvaAvaDanceに同じVRMモデルを開きます。Virtual Motion CaptureのOSCモーション送信を有効にし、送信先を `127.0.0.1`、ポートを `39539` に設定してください。
+Virtual Motion Captureなどの送信アプリとAvaAvaDanceで同じVRMモデルを開き、OSCモーション送信を有効にします。同じPCから送る場合は `127.0.0.1`、同じLANのスマートフォンや別のPCから送る場合はAvaAvaDanceを開いているPCのIPアドレスを指定します。初期ポートは UDP `39539` です。[VMC プロトコル仕様](https://protocol.vmc.info/specification)
 
 AvaAvaDanceでモデルを選び、「アニメーション」→「VMCモーションを録画…」を開いて「録画開始」を押します。「録画停止」の後、挿入先フレームを指定して「挿入」を押します。初期値はタイムラインの現在位置です。ルート、ボーン、表情が30 fpsの編集キーになり、録画区間の対応するベースキーを上書きします。挿入全体を1回の「元に戻す」で取り消せます。
 

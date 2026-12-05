@@ -51,15 +51,13 @@ namespace AvaAvaDance
                 Encoding.UTF8.GetBytes(JsonUtility.ToJson(descriptor)), null) { ContainerPath = source.ContainerPath };
             assets.Insert(0, model);
             long size = source.Data.Length;
+            string directory = Path.GetDirectoryName(BoundedFile.LocalPath(source.ContainerPath));
             foreach (var relative in format.Dependencies(source.Data).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) || relative.Contains(":"))
-                    throw new InvalidDataException("エフェクトの参照先には相対パスを指定してください。");
-                var file = new FileInfo(Path.Combine(Path.GetDirectoryName(source.ContainerPath), relative));
-                if (!file.Exists) throw new FileNotFoundException("エフェクトの参照ファイルが見つかりません: " + relative);
-                if (file.Length > UnityPackageReader.MaxFileBytes || (size += file.Length) > 512L * 1024 * 1024)
-                    throw new InvalidDataException("エフェクトの素材データが大きすぎます。");
-                assets.Add(new Asset(Guid.NewGuid().ToString("N"), relative, File.ReadAllBytes(file.FullName), null));
+                string file = BoundedFile.LocalFile(BoundedFile.ResolveRelative(directory, directory, relative));
+                var bytes = BoundedFile.Read(file, (int)Math.Min(UnityPackageReader.MaxFileBytes, 512L * 1024 * 1024 - size));
+                size += bytes.Length;
+                assets.Add(new Asset(Guid.NewGuid().ToString("N"), relative, bytes, null));
             }
             AttachModel(model, assets, null);
         }

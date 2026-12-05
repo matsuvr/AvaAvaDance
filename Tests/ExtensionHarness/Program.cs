@@ -13,8 +13,11 @@ if(args.Length==2 && args[0]=="--compile-effect"){
 }
 var dir=Directory.CreateTempSubdirectory();
 try {
+    WindowChecks.FileBoundaries(dir.FullName);
+    WindowChecks.NativeHeaders();
     if(args.Contains("--windows")) {
         WindowChecks.ShaderGraph();
+        WindowChecks.RestoredAssignments(dir.FullName);
         WindowChecks.Assignments(dir.FullName);
     }
 } finally { dir.Delete(true); }

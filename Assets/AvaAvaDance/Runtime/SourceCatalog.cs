@@ -8,16 +8,17 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        static bool LocalAsset(string path,string[] roots)
+        static bool LocalAsset(string path,string root)
         {
-            string full=Path.GetFullPath(path);
-            return roots.Any(prefix=>full.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)) && File.Exists(full);
+            if(root==null || !Path.GetFullPath(path).StartsWith(root,StringComparison.OrdinalIgnoreCase))return false;
+            try{return File.Exists(BoundedFile.LocalFile(path));}
+            catch(FileNotFoundException){return false;}
+            catch(DirectoryNotFoundException){return false;}
         }
-        static byte[] ReadLocalAsset(string path,string[] roots)
+        static byte[] ReadLocalAsset(string path,string root,int limit)
         {
-            if(!LocalAsset(path,roots))throw new FileNotFoundException(path);
-            if(new FileInfo(path).Length>64L*1024*1024)throw new InvalidDataException("参照ファイルが大きすぎます。");
-            return File.ReadAllBytes(path);
+            if(root==null || !Path.GetFullPath(path).StartsWith(root,StringComparison.OrdinalIgnoreCase))throw new FileNotFoundException(path);
+            return BoundedFile.Read(BoundedFile.LocalFile(path),limit);
         }
         SceneSnapshot SceneState()
         {
@@ -54,24 +55,44 @@ namespace AvaAvaDance
         }
         IEnumerable<SourceFiles> SourceFiles()
         {
-            var roots=drawOrder.SelectMany(o=>o.modelAssets.Select(a=>a.ContainerPath)).Concat(props.Select(p=>p.Data.sourcePath))
-                .Where(p=>!string.IsNullOrEmpty(p)).Select(p=>Path.GetDirectoryName(Path.GetFullPath(p)).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar)
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            const int defaultLimit=64*1024*1024;
+            string Prefix(string folder)=>folder.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
             foreach(var owner in drawOrder){
                 var asset=owner.modelAssets.FirstOrDefault(m=>m.Guid==owner.modelGuid);
                 if(asset==null)continue;
-                string folder=string.IsNullOrEmpty(asset.ContainerPath)?null:Path.GetDirectoryName(asset.ContainerPath);
-                string root=folder??Path.Combine(Path.GetTempPath(),"ava-project-assets",owner.id);
-                var files=owner.modelAssets.Where(a=>a.HasAsset).GroupBy(a=>Path.GetFullPath(Path.Combine(root,a.Path)),StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
-                yield return new SourceFiles{Owner=owner.id,Name=owner.controller?.alias??owner.label,Asset=Path.GetFullPath(Path.Combine(root,asset.Path)),Folder=folder,
-                    Exists=p=>files.ContainsKey(p) || LocalAsset(p,roots),
-                    Read=p=>files.TryGetValue(p,out var entry)?(byte[])entry.Data.Clone():ReadLocalAsset(p,roots)};
+                string container=asset.ContainerPath;
+                string folder=!string.IsNullOrEmpty(container) && (IsVrm(container) || IsController(container))
+                    ?Path.GetDirectoryName(container):null;
+                string root=folder??Path.Combine(Path.GetTempPath(),"ava-project-assets");
+                string diskRoot=folder==null?null:Prefix(folder);
+                var files=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
+                string modelPath=null;
+                foreach(var entry in owner.modelAssets.Where(a=>a.HasAsset))
+                {
+                    string path;
+                    try{path=BoundedFile.ResolveRelative(root,root,entry.Path);}
+                    catch(ArgumentException){continue;}
+                    catch(InvalidDataException){continue;}
+                    files.TryAdd(path,entry.Data);
+                    if(entry==asset)modelPath=path;
+                }
+                if(modelPath==null)continue;
+                byte[] Read(string path,int limit)
+                {
+                    if(!files.TryGetValue(path,out var entry))return ReadLocalAsset(path,diskRoot,limit);
+                    if(entry.Length>limit)throw new InvalidDataException("参照ファイルが大きすぎます。");
+                    return (byte[])entry.Clone();
+                }
+                yield return new SourceFiles{Owner=owner.id,Name=owner.controller?.alias??owner.label,Asset=modelPath,Folder=root,
+                    Exists=p=>files.ContainsKey(p) || LocalAsset(p,diskRoot),Read=p=>Read(p,defaultLimit),ReadBounded=Read};
             }
             foreach(var prop in props){
                 string path=prop.Data.sourcePath;
-                if(path!=null)yield return new SourceFiles{Owner=prop.Data.id,Name=prop.Data.name,Asset=path,Folder=Path.GetDirectoryName(path),
-                    Exists=p=>LocalAsset(p,roots),Read=p=>ReadLocalAsset(p,roots)};
+                if(path==null)continue;
+                string folder=Path.GetDirectoryName(path),diskRoot=Prefix(folder);
+                yield return new SourceFiles{Owner=prop.Data.id,Name=prop.Data.name,Asset=path,Folder=folder,
+                    Exists=p=>LocalAsset(p,diskRoot),Read=p=>ReadLocalAsset(p,diskRoot,defaultLimit),
+                    ReadBounded=(p,limit)=>ReadLocalAsset(p,diskRoot,limit)};
             }
         }
     }

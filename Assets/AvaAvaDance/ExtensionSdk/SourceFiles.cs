@@ -7,6 +7,7 @@ namespace Ava.Extensions
         public string Owner, Name, Asset, Folder;
         public Func<string,bool> Exists;
         public Func<string,byte[]> Read;
+        public Func<string,int,byte[]> ReadBounded;
     }
     public interface IAssetCatalog
     {

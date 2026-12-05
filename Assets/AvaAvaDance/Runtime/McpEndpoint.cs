@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,18 +27,28 @@ namespace AvaAvaDance
         readonly ConcurrentQueue<Call> pending = new();
         readonly HashSet<TcpClient> clients = new();
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
-        readonly string secret = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+        readonly SemaphoreSlim dispatchSlot;
+        readonly byte[] secret = CreateSecret();
         readonly string descriptor;
         readonly uint pid;
         volatile bool stopped;
-        internal bool HasPending => !pending.IsEmpty;
+        internal bool HasPending => !pending.IsEmpty || dispatchSlot.CurrentCount == 0;
+
+        static byte[] CreateSecret()
+        {
+            using var random = RandomNumberGenerator.Create();
+            var bytes = new byte[32];
+            random.GetBytes(bytes);
+            return Encoding.ASCII.GetBytes(BitConverter.ToString(bytes).Replace("-", ""));
+        }
 
         internal McpEndpoint(uint pid, string appPath, Func<JObject, Task<JToken>> dispatch,
-            Func<int, string, bool> configureHost)
+            Func<int, string, bool> configureHost, SemaphoreSlim dispatchSlot)
         {
             this.pid = pid;
             this.dispatch = dispatch;
             this.configureHost = configureHost;
+            this.dispatchSlot = dispatchSlot;
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AvaAvaDance", "Mcp");
             Directory.CreateDirectory(folder);
             descriptor = Path.Combine(folder, pid + "-" + Guid.NewGuid().ToString("N") + ".json");
@@ -45,11 +56,12 @@ namespace AvaAvaDance
             try
             {
                 int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-                if (!configureHost(port, secret))
+                string token = Encoding.ASCII.GetString(secret);
+                if (!configureHost(port, token))
                     throw new InvalidOperationException("Could not start the desktop MCP server.");
                 string escapedPath = EscapeJson(appPath);
                 string payload = "{\"protocol\":1,\"pid\":" + pid + ",\"editor\":false,\"appPath\":\"" + escapedPath +
-                    "\",\"token\":\"" + secret + "\",\"port\":" + port + ",\"hosted\":true}";
+                    "\",\"token\":\"" + token + "\",\"port\":" + port + ",\"hosted\":true}";
                 File.WriteAllText(descriptor + ".tmp", payload);
                 File.Move(descriptor + ".tmp", descriptor);
                 _ = Task.Run(Accept);
@@ -113,7 +125,7 @@ namespace AvaAvaDance
                 client.ReceiveTimeout = client.SendTimeout = 5000;
                 using var stream = client.GetStream();
                 using var reader = new BinaryReader(stream, Encoding.UTF8, true);
-                if (Encoding.ASCII.GetString(reader.ReadBytes(64)) != secret) return;
+                if (!CryptographicOperations.FixedTimeEquals(reader.ReadBytes(secret.Length), secret)) return;
                 int size = reader.ReadInt32();
                 if (size <= 0 || size > 4 * 1024 * 1024) return;
                 byte[] bytes = reader.ReadBytes(size);
@@ -127,7 +139,11 @@ namespace AvaAvaDance
                     else
                     {
                         var call = new Call { Request = request };
-                        pending.Enqueue(call);
+                        lock (clients)
+                        {
+                            if (stopped) return;
+                            pending.Enqueue(call);
+                        }
                         if (Task.WaitAny(new Task[] { call.Reply.Task }, 10000) < 0 &&
                             Interlocked.CompareExchange(ref call.StartedOrExpired, 1, 0) == 0)
                             throw new TimeoutException("Unity is busy or paused. Check native windows and resume the player.");
@@ -151,13 +167,18 @@ namespace AvaAvaDance
 
         internal async void Pump()
         {
-            while (pending.TryDequeue(out var call))
+            if (stopped || pending.IsEmpty || !dispatchSlot.Wait(0)) return;
+            try
             {
-                if (Interlocked.Exchange(ref call.StartedOrExpired, 1) != 0) continue;
-                try { call.Reply.TrySetResult(await dispatch(call.Request)); }
-                catch (Exception ex) { call.Reply.TrySetException(ex); }
-                break;
+                while (pending.TryDequeue(out var call))
+                {
+                    if (Interlocked.Exchange(ref call.StartedOrExpired, 1) != 0) continue;
+                    try { call.Reply.TrySetResult(await dispatch(call.Request)); }
+                    catch (Exception ex) { call.Reply.TrySetException(ex); }
+                    break;
+                }
             }
+            finally { dispatchSlot.Release(); }
         }
 
         public void Dispose()

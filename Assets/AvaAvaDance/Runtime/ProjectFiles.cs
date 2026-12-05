@@ -512,7 +512,10 @@ namespace AvaAvaDance
             if (p.accessories != null) {
                 if(p.accessories.Count>255 || p.accessories.Any(a=>string.IsNullOrEmpty(a?.name) || a.textures==null || a.textures.Length>8192))throw new InvalidDataException("アクセサリ構成が不正です。");
                 for(int n=0;n<p.accessories.Count;n++) {
-                    var prop=p.accessories[n];prop.mesh=resources.Read("prop/"+n+"/mesh",MaxMotionBytes);
+                    var prop=p.accessories[n];
+                    if(prop.textures.Any(string.IsNullOrWhiteSpace) || prop.textures.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=prop.textures.Length)
+                        throw new InvalidDataException("アクセサリの画像名が不正、または重複しています。");
+                    prop.mesh=resources.Read("prop/"+n+"/mesh",MaxMotionBytes);
                     prop.images=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
                     for(int m=0;m<prop.textures.Length;m++)prop.images.Add(prop.textures[m],resources.Read("prop/"+n+"/tex"+m,MaxMotionBytes));
                 }
@@ -540,11 +543,14 @@ namespace AvaAvaDance
             var cancellation = destroyCancellationToken;
             caller ??= new RuntimeOnlyAwaitCaller();
             Project p; var packs = new List<byte[]>(); AudioClip clip = null;
+            string[] shaderDigests;
             Vector2[] amplitudes = Array.Empty<Vector2>();
             try {
                 status.text = "プロジェクト読込中…";
                 using(var stream=await caller.Run(() => File.OpenRead(path))) {
                     p = await caller.Run(() => ReadArchive(stream, packs, cancellation));
+                    cancellation.ThrowIfCancellationRequested();
+                    shaderDigests = await shaderLibrary.CheckProjectPacksAsync(packs, !(caller is ImmediateCaller));
                     cancellation.ThrowIfCancellationRequested();
                     if (p.samples != 0) {
                         clip = AudioClip.Create(p.soundName ?? "WAV", p.samples, p.channels, p.rate, false);
@@ -558,7 +564,7 @@ namespace AvaAvaDance
                 var undoBefore=undo.ToArray();var redoBefore=redo.ToArray();var clipboardBefore=keyClipboard.ToArray();
                 var poseBefore=poseClipboard; var selectedBefore=selectedKeys.ToArray(); bool previousRange=rangeSelected;
                 var priorModelTracks=drawOrder.SelectMany(a=>a.modelTracks.Select(t=>(t,a.id))).ToDictionary(k=>k.t,k=>k.id);
-                try { await ApplyProjectAsync(p,packs,clip,amplitudes,caller); }
+                try { await ApplyProjectAsync(p,packs,clip,amplitudes,caller,shaderDigests); }
                 catch when (!cancellation.IsCancellationRequested) {
                     await ApplyProjectAsync(before,priorPacks,oldClip,oldPeaks,caller);
                     MotionTrack Map(MotionTrack track) => (priorModelTracks.TryGetValue(track,out string id)?drawOrder.First(a=>a.id==id).modelTracks:sceneTracks.Concat(retainedLights.Select(l=>l.Track)))
@@ -628,13 +634,13 @@ namespace AvaAvaDance
             list.Sort((a,b)=>Array.IndexOf(ids,a.id).CompareTo(Array.IndexOf(ids,b.id)));
         }
 
-        async Task ApplyProjectAsync(Project p,List<byte[]> packs,AudioClip clip, Vector2[] amplitudes, IAwaitCaller caller)
+        async Task ApplyProjectAsync(Project p,List<byte[]> packs,AudioClip clip, Vector2[] amplitudes, IAwaitCaller caller,string[] shaderDigests=null)
         {
             documentGeneration++; extraEntries=p.extensionPayload ?? new Dictionary<string,byte[]>();
             bookmarks.Clear(); if(p.bookmarks!=null) bookmarks.UnionWith(p.bookmarks.Where(f=>f>=0 && f<=MaxFrame));
             bookmarkMemos.Clear();foreach(var note in p.bookmarkNotes??Array.Empty<BookmarkNote>())if(note!=null && bookmarks.Contains(note.frame) && !string.IsNullOrEmpty(note.memo))bookmarkMemos[note.frame]=note.memo;
             StopPlayback();externalParents.Clear(); ClearAllActors();
-            await shaderLibrary.RestoreProjectPacksAsync(packs, !(caller is ImmediateCaller));
+            await shaderLibrary.RestoreProjectPacksAsync(packs, !(caller is ImmediateCaller),shaderDigests);
             if(p.others!=null)foreach(var extra in p.others)await RestoreActorAsync(extra,caller);
             if(!string.IsNullOrEmpty(p.modelGuid))await RestoreActorAsync(p,caller);else front=Vector3.forward;
             RestoreOrder(drawOrder,p.renderOrder); RestoreOrder(calculationOrder,p.simulationOrder); ApplyDrawOrder();

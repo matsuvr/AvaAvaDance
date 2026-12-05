@@ -45,11 +45,14 @@ internal sealed class McpBridge
     internal async Task<object> LaunchAsync(CancellationToken cancellation)
     {
         string exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate AvaAvaDance.exe.");
-        using var player = Process.Start(new ProcessStartInfo(exe)
+        var start = new ProcessStartInfo(exe)
         {
             WorkingDirectory = Path.GetDirectoryName(exe)!,
-            UseShellExecute = true
-        }) ?? throw new InvalidOperationException("Could not start AvaAvaDance.");
+            UseShellExecute = false
+        };
+        foreach (string key in start.Environment.Keys.ToArray())
+            if (key.StartsWith("AVA_DESKTOP_", StringComparison.OrdinalIgnoreCase)) start.Environment.Remove(key);
+        using var player = Process.Start(start) ?? throw new InvalidOperationException("Could not start AvaAvaDance.");
         var deadline = Stopwatch.StartNew();
         while (deadline.Elapsed < TimeSpan.FromSeconds(45))
         {

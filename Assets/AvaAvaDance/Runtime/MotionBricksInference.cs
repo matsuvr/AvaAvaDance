@@ -75,19 +75,23 @@ namespace AvaAvaDance.Inbetween
                 env.GetEpDevices().Any(device => device.EpName == "DmlExecutionProvider");
             bool coreMl = Array.IndexOf(available, "CoreMLExecutionProvider") >= 0;
             if (!directMl && !coreMl) return;
-            var model = await ModelPath(half, progress, token).ConfigureAwait(false);
-            progress("load", 0);
             try
             {
                 using var options = new SessionOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
+                string model;
                 if (directMl)
                 {
-                    model = DirectMlPath(model, half, token);
+                    model = await DirectMlPath(half, progress, token).ConfigureAwait(false);
                     options.EnableMemoryPattern = false;
                     options.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL;
                     options.AppendExecutionProvider_DML();
                 }
-                else options.AppendExecutionProvider_CoreML();
+                else
+                {
+                    model = await ModelPath(half, progress, token).ConfigureAwait(false);
+                    options.AppendExecutionProvider_CoreML();
+                }
+                progress("load", 0);
                 engine = new MotionBricks(model, options);
                 provider = directMl ? "DirectML" : "CoreML";
             }
@@ -108,13 +112,15 @@ namespace AvaAvaDance.Inbetween
             provider = "CPU";
         }
 
+        static string ModelFile(bool half) => half ? "mmm_v6_soma_fp16.onnx" : "mmm_v6_soma_fp32.onnx";
+
         async Task<string> ModelPath(bool half, Action<string, float> progress, CancellationToken token)
         {
-            string file = half ? "mmm_v6_soma_fp16.onnx" : "mmm_v6_soma_fp32.onnx";
+            string file = ModelFile(half);
             string expected = half ? HalfHash : FullHash;
             long size = half ? 380327058 : 757864273;
             string destination = Path.Combine(cache, file);
-            if (HasModel(destination, size, expected)) return destination;
+            if (HasModel(destination, size, expected, token)) return destination;
             Directory.CreateDirectory(cache);
             string partial = destination + "." + Guid.NewGuid().ToString("N") + ".part";
             try
@@ -145,12 +151,13 @@ namespace AvaAvaDance.Inbetween
             finally { File.Delete(partial); }
         }
 
-        static string DirectMlPath(string original, bool half, CancellationToken token)
+        async Task<string> DirectMlPath(bool half, Action<string, float> progress, CancellationToken token)
         {
-            string destination = Path.ChangeExtension(original, ".directml.onnx");
+            string destination = Path.Combine(cache, Path.ChangeExtension(ModelFile(half), ".directml.onnx"));
             string expected = half ? DirectMlHalfHash : DirectMlFullHash;
             long size = half ? 380328705 : 757865920;
-            if (HasModel(destination, size, expected)) return destination;
+            if (HasModel(destination, size, expected, token)) return destination;
+            string original = await ModelPath(half, progress, token).ConfigureAwait(false);
             string partial = destination + "." + Guid.NewGuid().ToString("N") + ".part";
             try
             {
@@ -165,25 +172,38 @@ namespace AvaAvaDance.Inbetween
 
         static void PublishModel(string partial, string destination, long size, string expected, CancellationToken token)
         {
-            if (!HasModel(partial, size, expected))
+            if (!HasModel(partial, size, expected, token))
                 throw new InvalidDataException("MotionBricks model checksum does not match.");
             token.ThrowIfCancellationRequested();
             if (File.Exists(destination))
             {
-                if (!HasModel(destination, size, expected)) File.Replace(partial, destination, null);
+                if (!HasModel(destination, size, expected, token)) File.Replace(partial, destination, null);
                 return;
             }
             try { File.Move(partial, destination); }
-            catch (IOException) when (HasModel(destination, size, expected)) { }
+            catch (IOException)
+            {
+                if (!HasModel(destination, size, expected, token)) throw;
+            }
         }
 
-        static bool HasModel(string path, long size, string expected)
+        static bool HasModel(string path, long size, string expected, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var file = new FileInfo(path);
             if (!file.Exists || file.Length != size) return false;
-            using var sha = SHA256.Create();
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var input = file.OpenRead();
-            return BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "") == expected;
+            if (input.Length != size) return false;
+            var buffer = new byte[128 * 1024];
+            int count;
+            while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
+            {
+                token.ThrowIfCancellationRequested();
+                sha.AppendData(buffer, 0, count);
+            }
+            token.ThrowIfCancellationRequested();
+            return BitConverter.ToString(sha.GetHashAndReset()).Replace("-", "") == expected;
         }
 
         void Release()

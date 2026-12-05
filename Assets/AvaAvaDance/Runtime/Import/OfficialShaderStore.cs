@@ -180,12 +180,12 @@ namespace AvaAvaDance.Import
                 {
                     results.Remove(release.Id);
                     if (preloaded.Error != null) throw preloaded.Error;
-                    if (preloaded.Bytes != null) library.LoadVerifiedPack(preloaded.Bytes, preloaded.Digest, preloaded.ParsedPasses);
+                    if (preloaded.Bytes != null) library.LoadVerifiedPack(release, preloaded.Bytes, preloaded.Digest, preloaded.ParsedPasses);
                     return;
                 }
             }
             var bytes = ReadConsentedPack(release, out string digest);
-            if (bytes != null) library.LoadVerifiedPack(bytes, digest);
+            if (bytes != null) library.LoadVerifiedPack(release, bytes, digest);
         }
 
         static byte[] ReadConsentedPack(OfficialShaderRelease release, out string digest) =>

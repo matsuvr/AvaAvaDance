@@ -12,6 +12,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "Native/Desktop/Windows/Installer.nsi"
+PRODUCT_CHECK = SCRIPT.with_name("check-product-build.ps1")
 ROOT_FILES = ("AvaAvaDance.exe", "UnityPlayer.dll", "UnityCrashHandler64.exe", "LICENSE",
               "DirectWriteForwarder.dll", "System.Printing.dll", "ijwhost.dll", "vcruntime140_cor3.dll")
 APP_DIRS = ("AvaAvaDance_Data", "MonoBleedingEdge", "Extensions", "ShaderPackages", "ThirdPartyNotices")
@@ -55,6 +56,8 @@ def player_for_release(path, work):
 def payload_files(app, work):
     if not (app / ".ava-desktop-build").is_file():
         raise ValueError(f"Expected a Windows desktop build from BuildApp.Windows at {app}")
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-File", PRODUCT_CHECK, "-PayloadDirectory", app], check=True)
     for relative in (*ROOT_FILES, *REQUIRED_FILES):
         if not (app / relative).is_file():
             raise ValueError(f"Missing build file: {relative}")
@@ -67,10 +70,10 @@ def payload_files(app, work):
             for entry in [Path(folder), *(Path(folder) / item for item in (*dirs, *names))]:
                 if entry.lstat().st_file_attributes & 0x400:
                     raise ValueError(f"Unexpected link in the build: {entry}")
-            dirs[:] = sorted(item for item in dirs if not item.endswith("_DoNotShip") and item != "__pycache__")
+            dirs[:] = sorted(item for item in dirs if not item.endswith("_DoNotShip"))
             for item in sorted(names):
                 path = Path(folder) / item
-                if not item.startswith(".") and path.suffix.lower() not in {".log", ".pdb", ".mdb", ".pyc"}:
+                if not item.startswith(".") and path.suffix.lower() not in {".log", ".pdb", ".mdb"}:
                     files[path.relative_to(app)] = path
     for path in files.values():
         if path.lstat().st_file_attributes & 0x400:

@@ -146,11 +146,11 @@ namespace AvaAvaDance
                         new Progress<string>(s => status.text = s), CancellationToken.None);
                     Check(!OfficialShaderStore.HasConsent(release), "Downloading alone must not persist consent");
                     shaderLibrary.EnsureRestored();
-                    Check(shaderLibrary.LoadVerifiedPack(pack.bytes, pack.digest) > 0, "Official shader pack loads");
+                    Check(shaderLibrary.LoadVerifiedPack(release, pack.bytes, pack.digest) > 0, "Official shader pack loads");
                     ReapplyPackageShaders();
                     OfficialShaderStore.WriteConsent(release, pack.digest);
                     Check(OfficialShaderStore.HasConsent(release), "Consent/source identity persists");
-                    Check(shaderLibrary.LoadVerifiedPack(pack.bytes, pack.digest) == 0, "Duplicate install is idempotent");
+                    Check(shaderLibrary.LoadVerifiedPack(release, pack.bytes, pack.digest) == 0, "Duplicate install is idempotent");
                     Check(OfficialShaderLoaded(release), "Official shader status");
                     if (release == OfficialShaderCatalog.LilToon)
                         foreach (string name in new[] { "Hidden/lilToonLite", "Hidden/lilToonRefraction", "Hidden/lilToonFur", "Hidden/lilToonGem" })

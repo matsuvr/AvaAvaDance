@@ -86,9 +86,10 @@ static class ShaderInstallTests
                 File.Exists(Path.Combine(project, "Assets/Shader/Editor/Untrusted.cs")) || File.Exists(Path.Combine(project, "Assets/Shader/plugin.dll")) ||
                 File.ReadAllText(Path.Combine(project, "Assets/AvaPack/Editor/PackageShaderBuilder.cs")) != "trusted builder")
                 throw new Exception("UnityPackage extraction isolation failed");
-            assets.Add(new UnityPackageReader.PackageAsset("5", "Assets/../../escape.shader", Bytes("escape"), "guid: 5"));
+            assets.Add(new UnityPackageReader.PackageAsset("5", "Assets/../Outside.txt", Bytes("outside assets"), "guid: 5"));
             try { PackageShaderCompiler.Prepare(assets, "trusted builder", project); throw new Exception("Extraction traversal accepted"); }
             catch (InvalidDataException) { }
+            if (File.Exists(Path.Combine(project, "Outside.txt"))) throw new Exception("Extraction wrote outside Assets");
             Console.WriteLine("PASS shader installer: VPM identity/BOM, source integrity, offline cache, cancellation, isolated extraction");
         }
         finally { Directory.Delete(root, true); }

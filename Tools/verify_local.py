@@ -16,6 +16,7 @@ HARNESSES = {
     "retiming": "TimelineRetiming", "playback": "Playback", "media-placement": "MediaPlacement",
     "physics-range": "PhysicsBake", "motion-sizing": "MotionSizing", "pose": "Pose",
     "packages": "Reader", "materials": "Material", "song-lip": "SongLip", "vsqx": "Vsqx",
+    "product-build": "ProductBuild",
 }
 PROPERTY_CHECKS = {"motion-properties", "player-motion-properties"}
 GROUPS = {
@@ -38,7 +39,7 @@ EXPECTED = {
     "wpf-rendering": "WPF input coalescing and FIFO reads, native layout, paths and converted pixels",
     "unhosted": "Unhosted Player exits without creating workspace settings",
     "desktop-workflow": "Native seek, model and key history, saved state after restart, decoded H.264",
-    "vmc-capture": "Loopback OSC recording, insertion on a VRM, key history and saved project playback",
+    "vmc-capture": "Loopback and LAN OSC recording, insertion on a VRM, key history and saved project playback",
     "foot-ik": "World-space foot contacts, swing, range boundaries, undo and reload on edited and captured motion",
     "desktop-mcp": "Shipped MCP stdio server, tool validation, native UI, project editing and media export",
     "motion-mcp": "MCP motion examples, kinematic images, curves, draft revisions, retries, undo and project round trip",

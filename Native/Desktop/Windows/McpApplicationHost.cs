@@ -58,25 +58,37 @@ internal sealed class McpApplicationHost : IDisposable
 
     async Task AcceptAsync(NamedPipeServerStream first, CancellationToken stopping)
     {
-        var slots = new SemaphoreSlim(MaximumClients - 1, MaximumClients);
+        var active = new List<Task>(MaximumClients);
         NamedPipeServerStream? listening = first;
         try
         {
             while (true)
             {
                 await listening.WaitForConnectionAsync(stopping);
-                _ = ServeAsync(listening, slots, stopping);
+                active.Add(ServeAsync(listening, stopping));
                 listening = null;
-                await slots.WaitAsync(stopping);
+                active.RemoveAll(task => task.IsCompletedSuccessfully);
+                var failed = active.FirstOrDefault(task => task.IsCompleted);
+                if (failed != null) await failed;
+                if (active.Count == MaximumClients)
+                {
+                    var finished = await Task.WhenAny(active).WaitAsync(stopping);
+                    await finished;
+                    active.Remove(finished);
+                }
                 listening = Listen();
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         catch (IOException error) { Console.Error.WriteLine($"AvaAvaDance MCP: {error.Message}"); }
-        finally { listening?.Dispose(); }
+        finally
+        {
+            listening?.Dispose();
+            await Task.WhenAll(active);
+        }
     }
 
-    async Task ServeAsync(NamedPipeServerStream pipe, SemaphoreSlim slots, CancellationToken stopping)
+    async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken stopping)
     {
         try
         {
@@ -86,14 +98,15 @@ internal sealed class McpApplicationHost : IDisposable
             var message = request.RootElement;
             string name = message.GetProperty("name").GetString() ?? throw new JsonException("Missing tool name.");
             stopping.ThrowIfCancellationRequested();
-            using var operation = new CancellationTokenSource(TimeSpan.FromSeconds(65));
+            using var operation = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+            operation.CancelAfter(TimeSpan.FromSeconds(65));
             object result;
             try
             {
                 var arguments = McpServer.ReadArguments(name, message.GetProperty("arguments"));
                 result = await McpServer.ExecuteAsync(endpoint, name, arguments, operation.Token);
             }
-            catch (Exception error)
+            catch (Exception error) when (!stopping.IsCancellationRequested)
             {
                 result = McpServer.ToolError(name, error);
             }
@@ -101,7 +114,8 @@ internal sealed class McpApplicationHost : IDisposable
             if (reply.Length > ReplyLimit)
                 reply = JsonSerializer.SerializeToUtf8Bytes(
                     McpServer.ToolError(name, new IOException("MCP reply is too large. Ask for fewer preview frames.")), WireJson);
-            using var writeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var writeTimeout = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+            writeTimeout.CancelAfter(TimeSpan.FromSeconds(5));
             await WriteAsync(pipe, reply, writeTimeout.Token);
         }
         catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or
@@ -109,7 +123,6 @@ internal sealed class McpApplicationHost : IDisposable
         finally
         {
             pipe.Dispose();
-            slots.Release();
         }
     }
 

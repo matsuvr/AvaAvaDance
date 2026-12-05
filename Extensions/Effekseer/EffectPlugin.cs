@@ -41,6 +41,7 @@ namespace Ava.Effekseer
         static extern int ava_efk_inspect(byte[] source, int length, ResourcePath visit);
         public string[] Dependencies(byte[] source)
         {
+            EffectFile.Validate(source);
             var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (ava_efk_inspect(source, source.Length, path => result.Add(path.Replace('\\', '/'))) == 0)
                 throw new InvalidDataException("Effekseer のエフェクトデータを読み込めません。");
@@ -68,6 +69,7 @@ namespace Ava.Effekseer
 
             public Instance(byte[] source, IReadOnlyDictionary<string, byte[]> resources)
             {
+                EffectFile.Validate(source);
                 id = ava_efk_create(source, source.Length);
                 if (id == 0) throw new InvalidDataException("Effekseer の初期化に失敗しました。");
                 try
