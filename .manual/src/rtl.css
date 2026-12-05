@@ -1,0 +1,9 @@
+html[dir="rtl"] .sl-markdown-content pre {
+  direction: ltr;
+  text-align: left;
+}
+
+html[dir="rtl"] .sl-markdown-content code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
