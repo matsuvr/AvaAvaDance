@@ -1,10 +1,11 @@
 ---
+import { Icon } from '@astrojs/starlight/components';
 import DefaultFrame from '@astrojs/starlight/components/PageFrame.astro';
 import config from 'virtual:starlight/user-config';
 
 const { head, lang, entry } = Astro.locals.starlightRoute;
 const fromErrorPage = entry.id.split('/').at(-1) === '404';
-const localeLinks = Object.entries(config.locales).flatMap(([code, locale]) => {
+const locales = Object.entries(config.locales).flatMap(([code, locale]) => {
   if (!locale) return [];
 
   const alternate = head.find(({ tag, attrs }) =>
@@ -13,29 +14,20 @@ const localeLinks = Object.entries(config.locales).flatMap(([code, locale]) => {
   const href = fromErrorPage ? home : alternate?.attrs.href;
   if (typeof href !== 'string') return [];
 
-  return [{
-    label: locale.label,
-    lang: locale.lang,
-    dir: locale.dir,
-    path: new URL(href, Astro.url).pathname,
-  }];
+  return [{ ...locale, path: new URL(href, Astro.url).pathname }];
 });
 ---
 
-<nav class="language-bar" aria-label={Astro.locals.t('languageSelect.accessibleLabel')} dir="ltr">
-  <div class="language-links">
-    {localeLinks.map((locale) => (
-      <a
-        href={locale.path}
-        lang={locale.lang}
-        hreflang={locale.lang}
-        dir={locale.dir}
-        translate="no"
-        aria-current={locale.lang === lang ? 'true' : undefined}
-      >{locale.label}</a>
+<div class="language-picker" dir="ltr">
+  <Icon name="translate" class="language-icon" />
+  <select id="manual-language" aria-label={Astro.locals.t('languageSelect.accessibleLabel')} autocomplete="off" translate="no">
+    {locales.map((locale) => (
+      <option value={locale.path} lang={locale.lang} dir={locale.dir} selected={locale.lang === lang}>
+        {locale.label}
+      </option>
     ))}
-  </div>
-</nav>
+  </select>
+</div>
 
 <DefaultFrame>
   <Fragment slot="header"><slot name="header" /></Fragment>
@@ -43,90 +35,76 @@ const localeLinks = Object.entries(config.locales).flatMap(([code, locale]) => {
   <slot />
 </DefaultFrame>
 
+<script>
+  const picker = document.querySelector<HTMLSelectElement>('#manual-language');
+  if (picker) {
+    const current = picker.querySelector<HTMLOptionElement>('option[selected]');
+    picker.addEventListener('change', () => window.location.assign(picker.value));
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted && current) picker.value = current.value;
+    });
+  }
+</script>
+
 <style>
   :global(html) {
-    --language-bar-rows: 2;
-    --language-link-height: 2.75rem;
-    --language-bar-spacing: calc(.5rem + 1px + env(safe-area-inset-bottom, 0px));
-    --language-bar-height: calc(var(--language-link-height) * var(--language-bar-rows) + var(--language-bar-spacing));
-    scroll-padding-block-end: var(--language-bar-height);
+    --language-control-size: 2.75rem;
+    --language-control-offset: max(.5rem, env(safe-area-inset-bottom, 0px));
+    --language-control-clearance: calc(var(--language-control-size) + var(--language-control-offset) + .5rem);
+    scroll-padding-block-end: var(--language-control-clearance);
   }
 
-  :global(body) {
-    padding-block-end: var(--language-bar-height);
-  }
-
+  :global(body),
   :global(#starlight__sidebar) {
-    inset-block-end: var(--language-bar-height);
+    padding-block-end: var(--language-control-clearance);
   }
 
   :global(starlight-lang-select) {
     display: none;
   }
 
-  .language-bar {
+  .language-picker {
     position: fixed;
-    inset: auto 0 0;
     z-index: var(--sl-z-index-navbar);
-    border-block-start: 1px solid var(--sl-color-hairline-shade);
-    padding-block: .25rem calc(.25rem + env(safe-area-inset-bottom, 0px));
-    padding-inline: max(.25rem, env(safe-area-inset-left, 0px)) max(.25rem, env(safe-area-inset-right, 0px));
+    bottom: var(--language-control-offset);
+    left: 50%;
+    transform: translateX(-50%);
+    color: var(--sl-color-gray-1);
+  }
+
+  .language-icon {
+    position: absolute;
+    top: 50%;
+    left: .625rem;
+    transform: translateY(-50%);
+    font-size: 1rem;
+    pointer-events: none;
+  }
+
+  select {
+    min-block-size: var(--language-control-size);
+    max-inline-size: calc(100vw - 1rem);
+    padding-inline: 2rem .5rem;
+    border: 1px solid var(--sl-color-hairline-shade);
+    border-radius: .5rem;
     background: var(--sl-color-bg-nav);
+    color: inherit;
+    font: inherit;
+    font-size: 1rem;
+    cursor: pointer;
   }
 
-  .language-links {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    max-inline-size: 64rem;
-    margin-inline: auto;
-  }
-
-  a {
-    display: grid;
-    place-items: center;
-    min-block-size: var(--language-link-height);
-    padding-inline: .15rem;
-    border-radius: .375rem;
-    color: var(--sl-color-white);
-    font-size: .8125rem;
-    line-height: 1.25;
-    text-align: center;
-    text-decoration: none;
-    overflow-wrap: anywhere;
-  }
-
-  a:hover {
-    background: var(--sl-color-gray-6);
-    text-decoration: underline;
-  }
-
-  a[aria-current] {
-    background: var(--sl-color-accent-low);
-    color: var(--sl-color-accent-high);
-    font-weight: 700;
-  }
-
-  a:focus-visible {
+  select:focus-visible {
     outline: 2px solid var(--sl-color-text-accent);
-    outline-offset: -2px;
-  }
-
-  @media (min-width: 44rem) {
-    :global(html) {
-      --language-bar-rows: 1;
-    }
-
-    .language-links {
-      grid-template-columns: repeat(10, minmax(0, 1fr));
-    }
+    outline-offset: 2px;
   }
 
   @media print {
     :global(html) {
-      --language-bar-height: 0px;
+      --language-control-clearance: 0px;
     }
 
-    .language-bar {
+    .language-picker {
       display: none;
     }
   }
