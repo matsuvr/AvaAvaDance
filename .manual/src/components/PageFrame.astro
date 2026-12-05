@@ -1,0 +1,133 @@
+---
+import DefaultFrame from '@astrojs/starlight/components/PageFrame.astro';
+import config from 'virtual:starlight/user-config';
+
+const { head, lang, entry } = Astro.locals.starlightRoute;
+const fromErrorPage = entry.id.split('/').at(-1) === '404';
+const localeLinks = Object.entries(config.locales).flatMap(([code, locale]) => {
+  if (!locale) return [];
+
+  const alternate = head.find(({ tag, attrs }) =>
+    tag === 'link' && attrs.rel === 'alternate' && attrs.hreflang === locale.lang);
+  const home = code === 'root' ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + code + '/';
+  const href = fromErrorPage ? home : alternate?.attrs.href;
+  if (typeof href !== 'string') return [];
+
+  return [{
+    label: locale.label,
+    lang: locale.lang,
+    dir: locale.dir,
+    path: new URL(href, Astro.url).pathname,
+  }];
+});
+---
+
+<nav class="language-bar" aria-label={Astro.locals.t('languageSelect.accessibleLabel')} dir="ltr">
+  <div class="language-links">
+    {localeLinks.map((locale) => (
+      <a
+        href={locale.path}
+        lang={locale.lang}
+        hreflang={locale.lang}
+        dir={locale.dir}
+        translate="no"
+        aria-current={locale.lang === lang ? 'true' : undefined}
+      >{locale.label}</a>
+    ))}
+  </div>
+</nav>
+
+<DefaultFrame>
+  <Fragment slot="header"><slot name="header" /></Fragment>
+  <Fragment slot="sidebar"><slot name="sidebar" /></Fragment>
+  <slot />
+</DefaultFrame>
+
+<style>
+  :global(html) {
+    --language-bar-rows: 2;
+    --language-link-height: 2.75rem;
+    --language-bar-spacing: calc(.5rem + 1px + env(safe-area-inset-bottom, 0px));
+    --language-bar-height: calc(var(--language-link-height) * var(--language-bar-rows) + var(--language-bar-spacing));
+    scroll-padding-block-end: var(--language-bar-height);
+  }
+
+  :global(body) {
+    padding-block-end: var(--language-bar-height);
+  }
+
+  :global(#starlight__sidebar) {
+    inset-block-end: var(--language-bar-height);
+  }
+
+  :global(starlight-lang-select) {
+    display: none;
+  }
+
+  .language-bar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: var(--sl-z-index-navbar);
+    border-block-start: 1px solid var(--sl-color-hairline-shade);
+    padding-block: .25rem calc(.25rem + env(safe-area-inset-bottom, 0px));
+    padding-inline: max(.25rem, env(safe-area-inset-left, 0px)) max(.25rem, env(safe-area-inset-right, 0px));
+    background: var(--sl-color-bg-nav);
+  }
+
+  .language-links {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    max-inline-size: 64rem;
+    margin-inline: auto;
+  }
+
+  a {
+    display: grid;
+    place-items: center;
+    min-block-size: var(--language-link-height);
+    padding-inline: .15rem;
+    border-radius: .375rem;
+    color: var(--sl-color-white);
+    font-size: .8125rem;
+    line-height: 1.25;
+    text-align: center;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  a:hover {
+    background: var(--sl-color-gray-6);
+    text-decoration: underline;
+  }
+
+  a[aria-current] {
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-accent-high);
+    font-weight: 700;
+  }
+
+  a:focus-visible {
+    outline: 2px solid var(--sl-color-text-accent);
+    outline-offset: -2px;
+  }
+
+  @media (min-width: 44rem) {
+    :global(html) {
+      --language-bar-rows: 1;
+    }
+
+    .language-links {
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+    }
+  }
+
+  @media print {
+    :global(html) {
+      --language-bar-height: 0px;
+    }
+
+    .language-bar {
+      display: none;
+    }
+  }
+</style>

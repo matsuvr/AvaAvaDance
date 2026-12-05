@@ -24,6 +24,7 @@ export default defineConfig({
       { tag: 'link', attrs: { rel: 'icon', type: 'image/png', sizes: '16x16', href: '/AvaAvaDance/favicon-16x16.png' } },
       { tag: 'link', attrs: { rel: 'apple-touch-icon', sizes: '180x180', href: '/AvaAvaDance/apple-touch-icon.png' } },
     ],
+    components: { PageFrame: './src/components/PageFrame.astro' },
     customCss: ['./src/rtl.css'],
     defaultLocale: 'root',
     locales: {
