@@ -52,17 +52,17 @@ namespace AvaAvaDance
 
         void BuildSceneControls(WorkspaceNode bottom)
         {
-            camera = Panel(bottom, "camera", "カメラ操作");
-            var options = Box(camera, "camera-options", "row");
+            cameraPanel = Panel(bottom, "camera", "カメラ操作");
+            var options = Box(cameraPanel, "camera-options", "row");
             Action(options, "初期化", true, () => EditCameraPose(CameraPose.Initial));
             perspective = new Toggle("パース"); options.Add(perspective);
             perspective.RegisterValueChangedCallback(e =>
             {
                 var pose = EditingCamera.Current; pose.Perspective = e.newValue; EditCameraPose(pose);
             });
-            camera.Add(new Label("視野角"));
+            cameraPanel.Add(new Label("視野角"));
             fov = new SliderInt(1, 135) { showInputField = true };
-            camera.Add(fov);
+            cameraPanel.Add(fov);
             BindDraftSlider(fov, () => EditingCamera, () => EditingCamera.Target == null);
             fov.RegisterValueChangedCallback(e =>
             {
@@ -70,16 +70,16 @@ namespace AvaAvaDance
                 navigationView = null;
                 EditDraftSlider(fov, EditingCamera, pose, EditingCamera.Target == null);
             });
-            Action(camera, "登録", true, () => RegisterKey(EditingCamera));
+            Action(cameraPanel, "登録", true, () => RegisterKey(EditingCamera));
 
-            light = Panel(bottom, "light", "照明操作");
-            BuildLightSelector(light);
+            lightPanel = Panel(bottom, "light", "照明操作");
+            BuildLightSelector(lightPanel);
             string[] labels = { "赤", "緑", "青", "X", "Y", "Z" };
             for (int i = 0; i < labels.Length; i++)
             {
                 int axis = i;
                 var slider = new Slider(labels[i], i < 3 ? 0 : -1, i < 3 ? 255 : 1) { showInputField = true };
-                lightSliders[i] = slider; light.Add(slider);
+                lightSliders[i] = slider; lightPanel.Add(slider);
                 BindDraftSlider(slider, () => EditingLight);
                 slider.RegisterValueChangedCallback(e =>
                 {
@@ -93,7 +93,7 @@ namespace AvaAvaDance
                     if (selectedTrack != target) SelectTrack(target);
                 });
             }
-            var actions = Box(light, "light-actions", "row");
+            var actions = Box(lightPanel, "light-actions", "row");
             Action(actions, "初期化", true, () => { var target=EditingLight; SetDraftValues(new Dictionary<MotionTrack,object>{{target,LightPose.Initial}}, true); SelectTrack(target); });
             Action(actions, "登録", true, () => RegisterKey(EditingLight));
         }

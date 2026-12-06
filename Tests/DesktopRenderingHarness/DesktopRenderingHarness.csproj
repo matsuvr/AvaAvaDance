@@ -26,6 +26,11 @@
     <Compile Include="../../Native/Desktop/Windows/WorkspaceInput.cs" Link="WorkspaceInput.cs" />
     <Compile Include="../../Native/Desktop/Windows/WorkspaceContextMenu.cs" Link="WorkspaceContextMenu.cs" />
     <Compile Include="../../Native/Desktop/Windows/EngineBridge.cs" Link="EngineBridge.cs" />
+    <Compile Include="../../Native/Desktop/Windows/MotionSuggestion*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../Native/Desktop/Windows/Kimodo*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../Native/Desktop/Windows/LlamaNative.cs" Link="LlamaNative.cs" />
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/MotionSuggestionProtocol.cs" Link="MotionSuggestionProtocol.cs" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.32.0" />
     <Compile Include="../../Native/Desktop/Windows/Mcp*.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

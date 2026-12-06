@@ -11,6 +11,7 @@ import tempfile
 import time
 
 from verify_smoke import CASES, ROOT, TESTS, integration, run
+from build_windows_installer import MOTION_SUGGESTION_DLLS, MOTION_SUGGESTION_LICENSES, MOTION_SUGGESTION_MODELS
 
 HARNESSES = {
     "retiming": "TimelineRetiming", "playback": "Playback", "media-placement": "MediaPlacement",
@@ -26,10 +27,12 @@ GROUPS = {
     "player": ["unhosted", *(name for name, case in CASES.items() if case.route == "player"),
                "player-motion-properties"],
     "desktop": ["desktop-batch", *(name for name, case in CASES.items() if case.route == "desktop"),
-                "desktop-workflow", "desktop-mcp", "motion-mcp", "motion-mcp-python", "vmc-capture", "foot-ik", "desktop-host", "desktop-placement", "desktop-rtl"],
+                "desktop-workflow", "desktop-mcp", "motion-mcp", "motion-mcp-python", "vmc-capture", "foot-ik", "desktop-host", "desktop-placement", "desktop-rtl",
+                "desktop-motion-suggestion"],
     "desktop-ime": ["ime-ja", "ime-zh-hans", "ime-zh-hant", "ime-ko"],
     "performance": ["startup", "repeated-open"],
     "ai-inbetween": ["motionbricks"],
+    "motion-suggestion": ["motion-suggestion-model", "desktop-motion-suggestion"],
 }
 EXPECTED = {
     "static": "Project metadata, runtime/editor boundary and WPF workspace contracts",
@@ -41,6 +44,8 @@ EXPECTED = {
     "desktop-workflow": "Native seek, model and key history, saved state after restart, decoded H.264",
     "vmc-capture": "Loopback and LAN OSC recording, insertion on a VRM, key history and saved project playback",
     "foot-ik": "World-space foot contacts, swing, range boundaries, undo and reload on edited and captured motion",
+    "motion-suggestion-model": "Packaged model files, bit-identical Japanese condition, unconditional zeros and 100 Kimodo steps",
+    "desktop-motion-suggestion": "Japanese text through the Windows editor, cancellation, layer playback, undo/redo and project reopen",
     "desktop-mcp": "Shipped MCP stdio server, tool validation, native UI, project editing and media export",
     "motion-mcp": "MCP motion examples, kinematic images, curves, draft revisions, retries, undo and project round trip",
     "motion-mcp-python": "The motion MCP integration cases through the Python stdio bridge",
@@ -82,7 +87,7 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
         for group, exe in [("player", player), ("desktop", desktop)]:
             members = GROUPS[group]
             if group == "desktop":
-                members += GROUPS["desktop-ime"] + GROUPS["performance"]
+                members = members + GROUPS["desktop-ime"] + GROUPS["performance"] + GROUPS["motion-suggestion"]
             if any(name in members for name in names):
                 print(f"{group}: {json.dumps(build_identity(exe), ensure_ascii=False)}", flush=True)
 
@@ -138,6 +143,21 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
             elif name == "models":
                 env = dict(os.environ, TMPDIR=str(out), TEMP=str(out), TMP=str(out))
                 run([sys.executable, ROOT / "Tools/verify_formal.py"], log, env=env, timeout=1800)
+            elif name == "motion-suggestion-model":
+                app = desktop.parent
+                for folder, files in (("runtimes/win-x64/native", MOTION_SUGGESTION_DLLS + ("LICENSE-llama.cpp", "LICENSE-LLVM-OpenMP")),
+                                      ("models/motion_suggestion", MOTION_SUGGESTION_MODELS),
+                                      ("licenses", MOTION_SUGGESTION_LICENSES)):
+                    for filename in files:
+                        if not (app / folder / filename).is_file():
+                            raise ValueError(f"Missing published motion suggestion file {folder}/{filename}")
+                project = TESTS / "MotionSuggestionHarness"
+                artifacts = out / "dotnet"
+                run(["dotnet", "build", project / "MotionSuggestionHarness.csproj", "-c", "Release",
+                     "--artifacts-path", artifacts, "-p:RestoreConfigFile=" + str(TESTS / "FormalHarness/NuGet.Config"),
+                     "--nologo", "-v:q", "-warnaserror"], log)
+                run(["dotnet", artifacts / "bin/MotionSuggestionHarness/release/MotionSuggestionHarness.dll", app],
+                    log, timeout=240)
             else:
                 exe = player if name in GROUPS["player"] or name in GROUPS["ai-inbetween"] else desktop
                 integration(name, exe, out, log, shader_cases, ime_hid_driver=ime_hid_driver)

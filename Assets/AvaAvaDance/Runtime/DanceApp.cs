@@ -7,7 +7,7 @@ namespace AvaAvaDance
     public sealed partial class DanceApp : MonoBehaviour
     {
         private WorkspacePanel mainPanel;
-        private WorkspaceNode timeline, viewport, bone, morph, camera, light, accessory;
+        private WorkspaceNode timeline, viewport, bone, morph, cameraPanel, lightPanel, accessory;
         private Label status, viewportTitle, viewportNote;
         private DropdownField modeField;
         private IntegerField frameField;
@@ -117,7 +117,7 @@ namespace AvaAvaDance
             visibilityToggle.SetEnabled(actor.avatar != null);
             visibilityToggle.SetValueWithoutNotify(actor.avatar != null && actor.avatar.activeSelf);
             bone.EnableInClassList("hidden", !modelMode); morph.EnableInClassList("hidden", !modelMode);
-            camera.EnableInClassList("hidden", false); light.EnableInClassList("hidden", false);
+            cameraPanel.EnableInClassList("hidden", false); lightPanel.EnableInClassList("hidden", false);
             firstRow = 0;
             SelectTrack(modelMode ? (actor.modelSelection ?? (MotionTrack)actor.selectedBone?.Track ?? actor.modelTracks.Find(t => t is MotionTrack<float>)) : sceneSelection);
             ApplyView();

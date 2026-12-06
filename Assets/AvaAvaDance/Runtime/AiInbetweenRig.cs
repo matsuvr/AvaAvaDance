@@ -39,7 +39,7 @@ namespace AvaAvaDance
 
             internal readonly MotionTrack[] Tracks;
 
-            internal InbetweenRig(DanceApp app, Actor owner, int first, int last, bool wrists)
+            internal InbetweenRig(DanceApp app, Actor owner, int first, int last, bool wrists, Vector3[] sourceReference = null)
             {
                 this.app = app;
                 this.owner = owner;
@@ -100,7 +100,10 @@ namespace AvaAvaDance
                 float sceneFloor = app.shadowFloor == null ? owner.placementPosition.y : app.shadowFloor.transform.position.y;
                 floor = float.IsFinite(lowest) && Mathf.Abs(lowest - sceneFloor) > height * .08f ? lowest : sceneFloor;
                 origin.y = floor;
-                transfer = new MotionBricksRetarget(mapped, rotations, positions, facing, origin, height / SomaSkeleton.LocalPositions[0].y);
+                float sourceHeight = sourceReference == null ? SomaSkeleton.LocalPositions[0].y :
+                    sourceReference[0].y - Mathf.Min(sourceReference[25].y, sourceReference[29].y);
+                if (!(sourceHeight > 1e-5f)) throw new InvalidDataException("Invalid SOMA30 reference height.");
+                transfer = new MotionBricksRetarget(mapped, rotations, positions, facing, origin, height / sourceHeight, sourceReference);
 
                 var known = edited.Select((bone, index) => (bone.Joint, index)).ToDictionary(x => x.Joint, x => x.index);
                 editedParents = new int[edited.Length];

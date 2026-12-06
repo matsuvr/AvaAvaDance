@@ -31,7 +31,7 @@ namespace AvaAvaDance.Inbetween
         readonly float scale;
 
         internal MotionBricksRetarget(bool[] mapped, Quaternion[] bindRotations, Vector3[] bindPositions,
-            Quaternion facing, Vector3 origin, float scale)
+            Quaternion facing, Vector3 origin, float scale, Vector3[] sourceReference = null)
         {
             this.mapped = mapped;
             this.facing = facing;
@@ -48,17 +48,21 @@ namespace AvaAvaDance.Inbetween
                     {
                         if (!mapped[child]) continue;
                         Vector3 from = Vector3.zero;
-                        for (int j = child; j != i; j = SomaSkeleton.Parents[j])
-                            from += Unity(SomaSkeleton.BindRotations[SomaSkeleton.Parents[j]]) * Unity(SomaSkeleton.LocalPositions[j]);
+                        if (sourceReference != null)
+                            from = sourceReference[child] - sourceReference[i];
+                        else
+                            for (int j = child; j != i; j = SomaSkeleton.Parents[j])
+                                from += Unity(SomaSkeleton.BindRotations[SomaSkeleton.Parents[j]]) * Unity(SomaSkeleton.LocalPositions[j]);
                         var to = Reflect(bindPositions[child] - bindPositions[i]);
                         if (from.sqrMagnitude > 1e-8f && to.sqrMagnitude > 1e-8f)
                             adjustments[i] = Quaternion.FromToRotation(from, to);
                         break;
                     }
                 }
-                var reference = adjustments[i] * Unity(SomaSkeleton.BindRotations[i]);
+                var reference = sourceReference == null
+                    ? adjustments[i] * Unity(SomaSkeleton.BindRotations[i]) : adjustments[i];
                 toSoma[i] = (Quaternion.Inverse(Reflect(bindRotations[i])) * reference).normalized;
-                unmapped[i] = i == 0 ? reference :
+                unmapped[i] = i == 0 ? reference : sourceReference != null ? Quaternion.identity :
                     Quaternion.Inverse(Unity(SomaSkeleton.BindRotations[parent])) * Unity(SomaSkeleton.BindRotations[i]);
             }
         }

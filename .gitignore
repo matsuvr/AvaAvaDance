@@ -129,6 +129,7 @@
 !/Tools/mcp_python/
 !/Tools/mcp_python/*.py
 !/Tools/build_windows_installer.py
+!/Tools/export_kimodo.py
 !/Tools/restore_inputs.py
 !/Tools/restore_liltoon.py
 !/Tools/restore_official_shaders.py
@@ -142,6 +143,7 @@
 !/Docs/mcp.md
 !/Docs/mcp-motion.md
 !/Docs/mcp-motion-python.md
+!/Docs/motion-suggestion.md
 !/Tools/verify_formal.py
 !/Tools/verify_local.py
 !/Tools/verify_smoke.py
@@ -172,6 +174,7 @@
 !/Tests/check_main_window.py
 !/Tests/check_lyric_video.py
 !/Tests/check_motion_mcp.py
+!/Tests/check_motion_suggestion.py
 !/Tests/check_vmc_capture.py
 !/Tests/check_foot_ik.py
 !/Tests/check_movie_output.py
@@ -193,6 +196,8 @@
 !/ThirdPartyNotices/NodoAme-MIT.txt
 !/ThirdPartyNotices/MotionBricks-Apache-2.0.txt
 !/ThirdPartyNotices/MotionBricks.txt
+!/ThirdPartyNotices/MotionSuggestion/
+!/ThirdPartyNotices/MotionSuggestion/*.txt
 !/ThirdPartyNotices/ONNX-Runtime-MIT.txt
 !/ThirdPartyNotices/OpenCV-Zoo-Pose.txt
 !/ThirdPartyNotices/DirectML-LICENSE.txt

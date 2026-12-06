@@ -12,10 +12,15 @@ namespace AvaAvaDance
         static readonly string[] lightKeywords={"DIRECTIONAL","DIRECTIONAL_COOKIE","POINT","POINT_COOKIE","SPOT"};
         void DrawAdditionalLights(CommandBuffer commands,Renderer renderer,Material material,int slot,int pass)
         {
-            var lights=Light.GetLights(LightType.Directional,renderer.gameObject.layer)
-                .Concat(Light.GetLights(LightType.Point,renderer.gameObject.layer)).Concat(Light.GetLights(LightType.Spot,renderer.gameObject.layer))
-                .Where(l=>l!=previewLamp && l.isActiveAndEnabled && l.intensity>0 && l.renderMode!=LightRenderMode.ForceVertex &&
-                    (l.type==LightType.Directional || renderer.bounds.SqrDistance(l.transform.position)<l.range*l.range)).ToArray();
+            int layerMask = 1 << renderer.gameObject.layer;
+            var lights = FindObjectsByType<Light>(FindObjectsSortMode.None)
+                .Where(l => l != previewLamp && l.isActiveAndEnabled && l.intensity > 0 &&
+                    l.renderMode != LightRenderMode.ForceVertex && (l.cullingMask & layerMask) != 0 &&
+                    (l.type == LightType.Directional ||
+                        (l.type == LightType.Point || l.type == LightType.Spot) &&
+                        renderer.bounds.SqrDistance(l.transform.position) < l.range * l.range))
+                .OrderBy(l => l.type == LightType.Directional ? 0 : l.type == LightType.Point ? 1 : 2)
+                .ToArray();
             if(lights.Length==0)return;
             if(surfaceAttenuation==null){
                 surfaceAttenuation=new Texture2D(128,1,TextureFormat.RGBA32,false,true){wrapMode=TextureWrapMode.Clamp};

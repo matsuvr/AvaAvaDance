@@ -42,6 +42,10 @@ python Tools/verify_local.py --build all
 
 `python Tools/verify_local.py --build video-pose` は、人物写真を動かした固定・可変 FPS の動画と無人動画を作り、Windows Player で姿勢推定、30 fps への変換、キーの登録と復元を検査する。検査用の写真は MediaPipe から取得し、SHA-256 を照合する。オフラインでは取得済みの `pose.jpg` を環境変数 `AVA_POSE_TEST_IMAGE` に指定する。
 
+`python Tools/verify_local.py --build motion-suggestion` は、発行した Windows アプリのモデル、DLL、ライセンスを照合し、日本語入力と空白入力の条件ベクトル、Kimodo の100ステップ、編集レイヤーの追加と作品の再読込を確認する。 [モーション提案のビルド入力](motion-suggestion.md)
+
+`motion-suggestion` は日本語の文字数、多言語のトークン数、前処理込みのトークン上限も検査する。`ime-ja` はモーション提案の入力欄で、未確定の文字を数えず、確定後に100文字の上限を反映することを確認する。
+
 ### 必要な環境
 
 - 基本のC#テストにはPython 3.9以降、Git、.NET 8以降のSDK、.NET 8ランタイムと参照パックを使う。形式検証にはJava 17以降も用意する。TLCのJARは同梱し、起動前にSHA-256を照合する。

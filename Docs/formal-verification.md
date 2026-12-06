@@ -72,6 +72,10 @@ python Tools/verify_formal.py --install-hook
 
 [FootPlant](../Formal/FootPlant.tla) は、左右の足の接地、選択区間外の保存、計算中の作品変更と取消、補正の一括確定および Undo・Redo を扱います。接地の開始・継続を分ける高さと速度の境界は本体の判定と照合します。`python Tools/verify_local.py --build foot-ik` は、手打ちとVMC録画について、Windows版で接地位置、遊脚、区間外の姿勢、保存・再読込を検査します。
 
+[MotionSuggestion](../Formal/MotionSuggestion.tla) は、テキスト条件付けとデノイザーの初期化、推論失敗、取消、編集対象の変更、ウィンドウ終了を扱います。推論と姿勢の変換が終わってから編集レイヤーを追加し、取消や失敗ではベースキーを保ちます。Windows 版では `python Tools/verify_local.py --build motion-suggestion` で、実モデルを使った一連の操作を検査します。
+
+[MotionSuggestionInput](../Formal/MotionSuggestionInput.tla) は、入力の超過、計測失敗、計測中の入力確定や画面の開き直しを扱います。最新の入力が制限内だと確認できた場合に、モーション案の作成を受け付けます。
+
 ## 探索の範囲
 
 ファイル入出力は Player の `file-io` で検査します。Windows が実際に置換を拒むように保存先を開き、失敗前後のファイルをバイト単位で比較します。シェーダーの復元条件は検査用フォルダーに作った小さなファイルで調べ、描画時の材質と作品への埋め込みはビルドに同梱した実パックで確認します。TLC のモデル読込上限は2体、製品の上限は255体です。候補の解放はモデル上の所有状態として扱います。

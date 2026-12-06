@@ -1,0 +1,47 @@
+THIRD-PARTY SOFTWARE AND MODEL NOTICES
+======================================
+
+This application includes the following third-party models and runtime libraries
+for the Motion Suggestion (モーション提案) feature.
+
+----------------------------------------------------------------------
+1. EmbeddingGemma 2 (modified / fine-tuned Q8_0 GGUF: ardy-text-v4-Q8_0.gguf)
+----------------------------------------------------------------------
+Upstream model: google/embeddinggemma-2 by Google DeepMind
+License: Apache License, Version 2.0 (see LICENSE-Apache-2.0.txt)
+Modification notice: ardy-text-v4-Q8_0.gguf is a fine-tuned and Q8_0-quantized
+derivative of google/embeddinggemma-2 adapted for Japanese/multilingual motion
+conditioning.
+
+----------------------------------------------------------------------
+2. NVIDIA Kimodo (nvidia/Kimodo-SOMA-RP-ArdyRep-v1.2)
+----------------------------------------------------------------------
+Licensed by NVIDIA Corporation under the NVIDIA Open Model License
+License: NVIDIA Open Model License Agreement (see LICENSE-NVIDIA-Open-Model.txt)
+Reference: https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
+The bundled kimodo-denoiser.onnx converts checkpoint revision
+032d1ee4725587b04615d765243a9ce40ad17915 to ONNX, accepting preprojected
+root and body text conditions and emitting SOMA30 motion features.
+The export uses Kimodo source from https://github.com/nv-tlabs/kimodo
+(Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES, Apache License 2.0).
+
+----------------------------------------------------------------------
+3. llama.cpp (b13006: llama.dll, ggml.dll, ggml-base.dll, ggml-cpu-*.dll)
+----------------------------------------------------------------------
+Copyright (c) 2023-2026 The ggml authors
+License: MIT License (see LICENSE-llama.cpp.txt)
+Source: https://github.com/ggml-org/llama.cpp (release b13006)
+
+----------------------------------------------------------------------
+4. LLVM OpenMP Runtime (libomp.dll)
+----------------------------------------------------------------------
+License: Apache License v2.0 with LLVM Exceptions (see LICENSE-LLVM-OpenMP.txt)
+Source: https://llvm.org/
+
+----------------------------------------------------------------------
+5. Microsoft.ML.OnnxRuntime (NuGet package)
+----------------------------------------------------------------------
+Copyright (c) Microsoft Corporation
+License: MIT License (see LICENSE-ONNX-Runtime.txt)
+Third-party dependencies: ONNX-Runtime-ThirdPartyNotices.txt
+Source: https://github.com/microsoft/onnxruntime/blob/main/LICENSE

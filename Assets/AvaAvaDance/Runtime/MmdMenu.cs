@@ -6,7 +6,7 @@ namespace AvaAvaDance
     internal enum Command
     {
         ScaleKeyframes = 1000, ClearBookmarks, AudioPlacement, BackdropPlacement, ModelPlacement, ViewTargetFollow, BakePhysics, ShotCamera, CameraLook, TraceVideo, WaveLip, AudioMixer, VideoPose, SaveVpdPose,
-        VmcCapture, AutoFootIK,
+        VmcCapture, AutoFootIK, MotionSuggestion,
         ImportModel = 1100, ImportProp, SaveRig, AddLight, AddLayer, CutKeys, CopyKeys, PasteKeys, PasteMirroredKeys,
         DeleteKeys, InsertTimelineColumn, DeleteTimelineColumn, UndoKeys, RedoKeys, ToggleBookmark, PreviousBookmark,
         NextBookmark, SelectUnregistered, SelectColumn, SelectTimelineRange, MirrorPose, HandPose, ExternalParent, RegisterKeys,
@@ -160,6 +160,7 @@ namespace AvaAvaDance
                 new Entry(Command.PreviousFolder, "前回のフォルダーを記憶する(&E)", "Remember last folder(&E)"),
                 new Entry(Command.Quit, "終了(&X)", "Quit(&X)")),
             new Entry(Command.Edit, "編集(&D)", "Edit(&D)",
+                new Entry(Command.MotionSuggestion, "モーション提案…", "Motion suggestion…"),
                 new Entry(Command.EditTransform, "位置と回転を数値で入力(&O)", "Enter transform values(&O)"),
                 new Entry(Command.ZeroAngles, "回転をリセット(&Z)", "Reset rotation(&Z)"),
                 new Entry(Command.PasteAt, "現在フレームに貼り付け (F)", "Paste at playhead (F)"),

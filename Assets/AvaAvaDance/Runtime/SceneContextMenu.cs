@@ -15,8 +15,8 @@ namespace AvaAvaDance
 
         MotionTrack InspectorContextTrack(WorkspaceNode e)
         {
-            if (InScenePanel(camera, e)) return EditingCamera;
-            if (InScenePanel(light, e)) return EditingLight;
+            if (InScenePanel(cameraPanel, e)) return EditingCamera;
+            if (InScenePanel(lightPanel, e)) return EditingLight;
             if (InScenePanel(accessory, e)) return activeProp?.Track;
             if (InScenePanel(shadowPanel, e)) return shadowTrack;
             if (InScenePanel(bone, e)) return actor.selectedBone?.Track;

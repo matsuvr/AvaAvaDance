@@ -28,6 +28,7 @@ internal sealed unsafe class EngineBridge
     private string? startupError;
     private nint unityParent;
     private McpApplicationHost? mcpHost;
+    private readonly MotionSuggestionHost motionSuggestion = new();
 
     internal nint UnityParent
     {
@@ -75,6 +76,7 @@ internal sealed unsafe class EngineBridge
         Export("AVA_DESKTOP_FRAME", (nint)(delegate* unmanaged[Cdecl]<nint, int, int, long, long, void>)&PublishFrame);
         Export("AVA_DESKTOP_CAPTURE", (nint)(delegate* unmanaged[Cdecl]<long, int, int, long, long, nint, int, int>)&Capture);
         Export("AVA_DESKTOP_MCP", (nint)(delegate* unmanaged[Cdecl]<int, nint, int>)&ConfigureMcp);
+        Export(MotionSuggestionProtocol.Callback, (nint)(delegate* unmanaged[Cdecl]<int, nint, int, int, long, int, int*, int>)&SuggestMotion);
         var engine = new Thread(() =>
         {
             int result = -1;
@@ -103,6 +105,7 @@ internal sealed unsafe class EngineBridge
             catch (Exception e) { error = e.Message; }
             finally
             {
+                motionSuggestion.Dispose();
                 StopMcp();
                 lock (gate) unityParent = 0;
                 if (parkingWindow != 0) KillTimer(parkingWindow, 1);
@@ -114,6 +117,15 @@ internal sealed unsafe class EngineBridge
         }) { Name = "Unity Player" };
         engine.SetApartmentState(ApartmentState.STA);
         engine.Start();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SuggestMotion(int operation, nint data, int size, int frames, long request, int japaneseContext, int* progress)
+    {
+        if (active == null || progress == null)
+            return MotionSuggestionProtocol.Unavailable;
+        try { return active.motionSuggestion.Invoke(operation, data, size, frames, request, out *progress, japaneseContext != 0); }
+        catch (Exception) { return MotionSuggestionProtocol.Unavailable; }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

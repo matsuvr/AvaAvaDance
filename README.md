@@ -28,6 +28,12 @@ claude mcp add --scope user --transport stdio avaavadance -- "$ava" --mcp
 
 接続の許可は「プリファレンス」→「外部連携」→「MCP 接続を許可する」で変更できます。既定はオンです。[操作例と接続の確認方法](Docs/mcp.md)
 
+## モーション提案
+
+Windows 版で VRM または Humanoid モデルを選び、「編集」→「モーション提案…」を開きます。「うれしくてつい足取りが弾む」のように動きを入力し、長さと開始フレームを指定して「案を作成」を押します。「追加して再生」を押すと、提案した区間が編集できるレイヤーに追加されます。追加したレイヤーは、一度の「元に戻す」で取り消せます。
+
+日本語や英語などの入力に対応し、同梱モデルを使ってオフラインで動作します。「ヘルプ」→「バージョン情報」からライセンスを確認できます。 [モデルとビルド入力](Docs/motion-suggestion.md)
+
 ## VMCモーションを録画する
 
 Virtual Motion Captureなどの送信アプリとAvaAvaDanceで同じVRMモデルを開き、OSCモーション送信を有効にします。同じPCから送る場合は `127.0.0.1`、同じLANのスマートフォンや別のPCから送る場合はAvaAvaDanceを開いているPCのIPアドレスを指定します。初期ポートは UDP `39539` です。[VMC プロトコル仕様](https://protocol.vmc.info/specification)

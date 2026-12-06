@@ -15,7 +15,18 @@ SCRIPT = ROOT / "Native/Desktop/Windows/Installer.nsi"
 PRODUCT_CHECK = SCRIPT.with_name("check-product-build.ps1")
 ROOT_FILES = ("AvaAvaDance.exe", "UnityPlayer.dll", "UnityCrashHandler64.exe", "LICENSE",
               "DirectWriteForwarder.dll", "System.Printing.dll", "ijwhost.dll", "vcruntime140_cor3.dll")
-APP_DIRS = ("AvaAvaDance_Data", "MonoBleedingEdge", "Extensions", "ShaderPackages", "ThirdPartyNotices")
+APP_DIRS = ("AvaAvaDance_Data", "MonoBleedingEdge", "Extensions", "ShaderPackages", "ThirdPartyNotices",
+            "runtimes", "models", "licenses")
+MOTION_SUGGESTION_DLLS = (
+    "llama.dll", "ggml.dll", "ggml-base.dll", "libomp.dll", "onnxruntime.dll", "onnxruntime_providers_shared.dll",
+    *(f"ggml-cpu-{name}.dll" for name in ("alderlake", "cannonlake", "cascadelake", "cooperlake", "haswell",
+      "icelake", "ivybridge", "piledriver", "sandybridge", "sapphirerapids", "skylakex", "sse42", "x64", "zen4")),
+)
+MOTION_SUGGESTION_MODELS = ("ardy-text-v4-Q8_0.gguf", "condition-head-v4.onnx", "kimodo-denoiser.onnx")
+MOTION_SUGGESTION_LICENSES = (
+    "THIRD_PARTY_NOTICES.txt", "LICENSE-Apache-2.0.txt", "LICENSE-NVIDIA-Open-Model.txt", "LICENSE-llama.cpp.txt",
+    "LICENSE-LLVM-OpenMP.txt", "LICENSE-ONNX-Runtime.txt", "ONNX-Runtime-ThirdPartyNotices.txt",
+)
 REQUIRED_FILES = (
     "AvaAvaDance_Data/globalgamemanagers", "AvaAvaDance_Data/Managed/AvaAvaDance.Runtime.dll",
     "AvaAvaDance_Data/Plugins/x86_64/AvaWindows.dll", "AvaAvaDance_Data/Plugins/x86_64/AvaRenderBridge.dll",
@@ -23,6 +34,9 @@ REQUIRED_FILES = (
     "ShaderPackages/liltoon/shaders.avadshader", "ShaderPackages/vrm/shaders.avadshader",
     "ThirdPartyNotices/dotnet-runtime-LICENSE.txt", "ThirdPartyNotices/dotnet-runtime-ThirdPartyNotices.txt",
     "ThirdPartyNotices/WPF-LICENSE.txt",
+    *(f"runtimes/win-x64/native/{name}" for name in MOTION_SUGGESTION_DLLS + ("LICENSE-llama.cpp", "LICENSE-LLVM-OpenMP")),
+    *(f"models/motion_suggestion/{name}" for name in MOTION_SUGGESTION_MODELS),
+    *(f"licenses/{name}" for name in MOTION_SUGGESTION_LICENSES),
 )
 
 ORIGINAL_PLAYER = "c2871ee449bef29e658380bf47f1a23839abde7d1e4dcb9bc1ada7a93ae08da6"

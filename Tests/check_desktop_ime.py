@@ -2,7 +2,7 @@
 # requires-python = ">=3.10,<3.15"
 # dependencies = ["pywinauto==0.6.9", "pillow>=11,<13"]
 # ///
-"""Drive the installed Windows IME in the shipping WPF search and lyric fields."""
+"""Drive the installed Windows IME in the shipping WPF text fields."""
 import argparse
 from dataclasses import dataclass
 import json
@@ -14,6 +14,7 @@ import check_main_window as window
 from desktop_ime_input import (InputProfile, activate_profile, active_profile, desktop_input,
                                guid, profile_manager, send, window_language)
 from desktop_mcp import connect_mcp
+from make_spring_bone_fixture import make_fixture
 from PIL import ImageGrab
 from pywinauto import Desktop
 from pywinauto.uia_defines import IUIA
@@ -37,7 +38,7 @@ SCANS = {key: start + index for start, row in ((0x02, "1234567890"), (0x10, "qwe
                                               (0x1e, "asdfghjkl"), (0x2c, "zxcvbnm"))
          for index, key in enumerate(row)}
 SHIFT, CTRL, ALT = 0x2a, 0x1d, 0x38
-ESC, BACKSPACE, ENTER, SPACE, UP, DOWN, RIGHT = 1, 0x0e, 0x1c, 0x39, 0xe048, 0xe050, 0xe04d
+ESC, BACKSPACE, ENTER, SPACE, UP, DOWN, RIGHT, END = 1, 0x0e, 0x1c, 0x39, 0xe048, 0xe050, 0xe04d, 0xe04f
 CASES = {
     "ime-ja": Scenario("Microsoft Japanese IME", 0x0411,
                        "03b5835f-f03c-411b-9ce2-aa23e1171e36", "a76c93d9-5523-4e90-aafa-4db112f9ac76",
@@ -290,6 +291,46 @@ def exercise_lyrics(api, field, case):
     assert snapshot(api) == baseline, "Lyric registration moved the playhead or changed core history"
 
 
+def exercise_motion_prompt(api, field, case, model):
+    make_fixture(model, motion=True)
+    api.call("command", id="core.ImportModel", paths=[str(model)])
+    wait_for("Humanoid model", lambda: api.call("state")["modelMode"])
+    api.call("command", id="core.MotionSuggestion")
+
+    def ui(name):
+        return next(row for row in api.call("ui", query=name)["items"] if row["name"] == name)
+
+    def committed(text, count, allowed):
+        return (ui("motion-suggestion-prompt")["value"] == text
+                and f"{count}/100 文字" in ui("motion-suggestion-usage")["label"]
+                and ui("motion-suggestion-start")["enabled"] is allowed)
+
+    field.focus()
+    type_reading(field, case, "a", allow_mode_switch=True)
+    field.press(ENTER)
+    wait_for("first committed motion prompt character", lambda: committed("あ", 1, True))
+    prefix = "あ" * 99
+    field.control.wrapper_object().iface_value.SetValue(prefix)
+    wait_for("99 committed characters", lambda: committed(prefix, 99, True))
+    field.check("set the native field near the limit", prefix)
+    field.focus()
+    field.press(END)
+    type_reading(field, case, "a", prefix)
+    assert committed(prefix, 99, True), "The counter changed before the IME committed its reading"
+    field.press(ENTER)
+    full = prefix + "あ"
+    wait_for("100 committed characters", lambda: committed(full, 100, True))
+    type_reading(field, case, "i", full)
+    assert committed(full, 100, True), "An uncommitted reading consumed the character budget"
+    field.press(ENTER)
+    wait_for("101 committed characters", lambda: committed(full + "い", 101, False))
+    field.check("over-limit text stays in the field", full + "い")
+    field.press(BACKSPACE)
+    wait_for("back below the limit", lambda: committed(full, 100, True))
+    api.call("control", id=ui("motion-suggestion-cancel")["id"], action="activate")
+    print("PASS Japanese IME: committed motion prompt at 99, 100 and 101 characters", flush=True)
+
+
 def exercise(application, directory, case, hid_driver=None):
     directory.mkdir(parents=True, exist_ok=False)
     evidence = directory / "ime.jsonl"
@@ -320,6 +361,9 @@ def exercise(application, directory, case, hid_driver=None):
             if not window.user.PostMessageW(lyrics, 0x10, 0, 0):
                 raise OSError("Could not close the tested lyrics window")
             wait_for("closed lyrics window", lambda: not win32gui.IsWindowVisible(lyrics))
+            if case.language == 0x0411:
+                exercise_motion_prompt(api, Field(hwnd, "motion-suggestion-prompt", evidence, "motion-prompt", hid_driver),
+                                       case, directory / "motion-prompt.vrm")
         finally:
             if active_profile(manager).identity() != original.identity():
                 activate_profile(manager, original)

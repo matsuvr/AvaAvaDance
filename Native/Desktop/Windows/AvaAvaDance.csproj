@@ -25,8 +25,36 @@
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/DesktopDelivery.cs" Link="DesktopDelivery.cs" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/WindowPlacement.cs" Link="WindowPlacement.cs" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/WorkspaceLanguages.cs" Link="WorkspaceLanguages.cs" />
+    <Compile Include="../../../Assets/AvaAvaDance/Runtime/MotionSuggestionProtocol.cs" Link="MotionSuggestionProtocol.cs" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" GeneratePathProperty="true" ExcludeAssets="native" />
+    <MotionSuggestionFile Include="MotionSuggestionAssets/models/motion_suggestion/ardy-text-v4-Q8_0.gguf;
+                                  MotionSuggestionAssets/models/motion_suggestion/condition-head-v4.onnx;
+                                  MotionSuggestionAssets/models/motion_suggestion/kimodo-denoiser.onnx"
+                          TargetPath="models/motion_suggestion/%(Filename)%(Extension)" />
+    <MotionSuggestionFile Include="MotionSuggestionAssets/runtimes/win-x64/native/*"
+                          TargetPath="runtimes/win-x64/native/%(Filename)%(Extension)" />
+    <MotionSuggestionFile Include="../../../ThirdPartyNotices/MotionSuggestion/*.txt" TargetPath="licenses/%(Filename)%(Extension)" />
+    <MotionSuggestionFile Include="$(PkgMicrosoft_ML_OnnxRuntime)/LICENSE" TargetPath="licenses/LICENSE-ONNX-Runtime.txt" />
+    <MotionSuggestionFile Include="$(PkgMicrosoft_ML_OnnxRuntime)/ThirdPartyNotices.txt"
+                          TargetPath="licenses/ONNX-Runtime-ThirdPartyNotices.txt" />
+    <MotionSuggestionOrt Include="$(PkgMicrosoft_ML_OnnxRuntime)/runtimes/win-x64/native/onnxruntime.dll;
+                                 $(PkgMicrosoft_ML_OnnxRuntime)/runtimes/win-x64/native/onnxruntime_providers_shared.dll" />
+    <Content Include="@(MotionSuggestionFile)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <Target Name="CopyMotionSuggestionOrtToOutput" AfterTargets="Build">
+    <Copy SourceFiles="@(MotionSuggestionOrt)" DestinationFolder="$(OutDir)runtimes/win-x64/native" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyMotionSuggestionOrtToPublish" AfterTargets="Publish">
+    <Copy SourceFiles="@(MotionSuggestionOrt)" DestinationFolder="$(PublishDir)runtimes/win-x64/native" SkipUnchangedFiles="true" />
+  </Target>
   <Target Name="CheckProductSource" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('%(MotionSuggestionFile.Identity)')" Text="Missing motion suggestion build input: %(MotionSuggestionFile.Identity)" />
+    <ItemGroup>
+      <MotionSuggestionCpuBackend Include="MotionSuggestionAssets/runtimes/win-x64/native/ggml-cpu-*.dll" />
+    </ItemGroup>
+    <Error Condition="'@(MotionSuggestionCpuBackend->Count())' != '14' Or !Exists('MotionSuggestionAssets/runtimes/win-x64/native/llama.dll')"
+           Text="Restore the Windows x64 llama.cpp b13006 runtime for motion suggestion." />
     <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\check-product-build.ps1&quot; -SourceDirectory &quot;$(MSBuildProjectDirectory)&quot;" />
   </Target>
   <Target Name="CheckProductPublishFiles" AfterTargets="ComputeResolvedFilesToPublishList">

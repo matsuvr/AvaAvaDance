@@ -34,6 +34,7 @@ namespace AvaAvaDance
             Bind(Command.TraceVideo, ShowTraceOptions);
             Bind(Command.VideoPose, ChooseVideoPose, ModelBones);
             Bind(Command.VmcCapture, ShowVmcCapture, () => ModelBones() && actor.humanBones?.Count > 0);
+            Bind(Command.MotionSuggestion, ShowMotionSuggestion, CanSuggestMotion);
             Bind(Command.AutoFootIK, () => ShowFootPlant(FootPlantRange(frame)), CanPlantFeet);
             Bind(Command.AudioMixer, ShowAudioMixer, () => !loadingWave);
             Bind(Command.WaveLip, ChooseWaveLip, () => HasMorphs() && !loadingWave);
@@ -135,6 +136,8 @@ namespace AvaAvaDance
                 var notice = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath), "ThirdPartyNotices", "Unity-Trademarks.txt");
                 Application.OpenURL(new Uri(notice).AbsoluteUri);
             });
+            if (NativeDesktopActive)
+                Action(body, SceneLabel("モーション提案のライセンス", "Motion suggestion licenses"), true, ShowMotionSuggestionLicenses);
             Action(body, "OK", true, CloseDialog);
         }
 

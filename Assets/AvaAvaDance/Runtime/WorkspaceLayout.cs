@@ -188,7 +188,7 @@ namespace AvaAvaDance
             BuildSceneControls(sceneAttributes);
             BuildShadowPanel(sceneAttributes);
             BuildAccessories(sceneAttributes);
-            foreach (var panel in new[] { camera, light, shadowPanel, accessory })
+            foreach (var panel in new[] { cameraPanel, lightPanel, shadowPanel, accessory })
                 MakeCollapsible(panel, panel != accessory);
             var view = Panel(inspectorPages[2], "view-options", "View");
             BuildViewControls(view);
@@ -258,13 +258,13 @@ namespace AvaAvaDance
         void PresentChannelTarget()
         {
             WorkspaceNode details = selectedTrack switch {
-                MotionTrack<CameraPose> => camera,
-                MotionTrack<LightPose> => light,
+                MotionTrack<CameraPose> => cameraPanel,
+                MotionTrack<LightPose> => lightPanel,
                 MotionTrack<AccessoryPose> => accessory,
                 _ => null
             };
             bool showInChannel = !inspectorCollapsed && inspectorTab == InspectorTab.Channels;
-            foreach (var section in new[] { camera, light, shadowPanel, accessory })
+            foreach (var section in new[] { cameraPanel, lightPanel, shadowPanel, accessory })
             {
                 var parent = showInChannel && section == details ? channelDetails : sceneAttributes;
                 if (section.parent != parent)
@@ -272,7 +272,7 @@ namespace AvaAvaDance
                     section.RemoveFromHierarchy();
                     if (parent == sceneAttributes)
                     {
-                        var order = new[] { camera, light, shadowPanel, accessory };
+                        var order = new[] { cameraPanel, lightPanel, shadowPanel, accessory };
                         int index = sceneAttributes.Children().Count(item => Array.IndexOf(order, item) < Array.IndexOf(order, section));
                         parent.Insert(index, section);
                     }
