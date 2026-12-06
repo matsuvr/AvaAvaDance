@@ -25,6 +25,7 @@ namespace AvaAvaDance
             public float placementScale;
             public List<AssetInfo> assets;
             public SavedMotion modelMotion, modelDraft;
+            public MaterialSpan[] materialSpans;
             public bool visible, selfShadow;
             public string[] customIK, dynamicOff;
             public bool ignoreVrmConstraints;
@@ -99,6 +100,7 @@ namespace AvaAvaDance
             state.selfShadow=owner.modelSelfShadow;state.customIK=owner.customIK.ToArray();
             state.dynamicOff=owner.excludedDynamic.ToArray();
             state.ignoreVrmConstraints=owner.ignoreVrmConstraints;
+            state.materialSpans = owner.materialSpans.Length == 0 ? null : owner.materialSpans;
             state.assets=owner.modelAssets.Select(a=>new AssetInfo{guid=a.Guid,path=a.Path,metadataOnly=!a.HasAsset}).ToList();
             if (!contentOnly) state.payload = owner.modelAssets.ToList();
             if (owner.avatar != null) {
@@ -229,14 +231,14 @@ namespace AvaAvaDance
         IDisposable BeginProjectOperation()
         {
             if (importing) throw new InvalidOperationException("他の読込・保存処理が進行中です。");
-            var workspace = MenuRoot.Q("workspace");
-            bool wasEnabled = workspace.enabledSelf;
             importing = true;
-            workspace.SetEnabled(false);
+            projectOperationActive = true;
+            UpdateWorkspaceInput();
             AcquireActivity();
             return new Registration(() => {
                 importing = false;
-                if (this != null) workspace.SetEnabled(wasEnabled);
+                projectOperationActive = false;
+                if (this != null) UpdateWorkspaceInput();
                 ReleaseActivity();
             });
         }
@@ -609,7 +611,7 @@ namespace AvaAvaDance
             var model=assets.Single(a=>a.Guid==p.modelGuid);
             var prefab = IsVrm(model.Path) || IsController(model.Path)
                 ? null : PackageAvatar.ProjectPrefab(assets, model, p.prefabGuid);
-            await ImportModelAsync(model,assets,prefab,caller);
+            await ImportModelAsync(model, assets, prefab, caller, requireHumanoid: false);
             actor.ignoreVrmConstraints = p.ignoreVrmConstraints && HasVrmConstraints(actor);
             if(!string.IsNullOrEmpty(p.id))actor.id=p.id;
             if(!string.IsNullOrEmpty(p.label))actor.label=p.label;
@@ -623,6 +625,7 @@ namespace AvaAvaDance
             foreach(var setting in actor.modelOverrides.physics)ApplyDynamicSetting(setting);
             RestoreModelPlacement(actor,p.placementPosition,p.placementAngles,p.placementScale == 0 ? 1 : p.placementScale);
             await RestoreMotionAsync(p.modelMotion,true,caller);actor.avatar.SetActive(p.visible);actor.modelSelfShadow=p.selfShadow;
+            actor.materialSpans = ReadMaterialSpans(p.materialSpans);
             ApplyModelDisplay();
         }
 

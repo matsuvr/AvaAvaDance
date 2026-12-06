@@ -102,6 +102,7 @@ Toggle { margin: 2px 3px; color: #E3E8EF; align-items: center; }
 .timeline-segment { flex-grow: 1; width: auto; height: 60px; overflow: hidden; }
 .status { min-height: 22px; white-space: normal; flex-shrink: 0; background-color: #30343A; color: #B8C2CD; border-top-width: 1px; border-top-color: #484F58; padding-left: 10px; padding-right: 10px; font-size: 11px; text-align: middle-left; }
 .modal { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: #a60c0e11; align-items: center; justify-content: center; }
+.modal.motion-suggestion-dialog { align-items: flex-end; background-color: transparent; }
 .dialog-body { width: 390px; max-width: 95%; max-height: 95%; padding: 18px; border-width: 1px; border-color: #484F58; border-radius: 2px; background-color: #35393F; color: #E3E8EF; }
 .dialog-body .row, .import-dialog .row, #dependency-notice, #audio-controls, #timeline-tabs { flex-wrap: wrap; }
 .dialog-body Label, .import-dialog Label { white-space: normal; }
@@ -200,6 +201,8 @@ Toggle { margin: 2px 3px; color: #E3E8EF; align-items: center; }
 .dopesheet-pane.graph-tracks { width: 156px; flex-grow: 0; flex-shrink: 0; }
 .graph-tracks .waveform, .graph-tracks #time-scroll { display: none; }
 .keyframe-body .timeline { flex-basis: 0; min-height: 44px; margin: 0; }
+#material-summary { flex-grow: 0; flex-shrink: 0; }
+#suggest-first-motion { flex-grow: 0; height: 20px; min-height: 20px; }
 .keyframe-body .waveform { margin: 0; height: 18px; flex-shrink: 0; }
 .keyframe-body .dock-audio { flex-grow: 1; }
 #time-scroll { min-height: 20px; align-items: center; }

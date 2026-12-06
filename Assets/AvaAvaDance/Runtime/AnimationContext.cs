@@ -95,6 +95,13 @@ namespace AvaAvaDance
             {
                 Vector2 Position(WorkspaceNode surface) => ctx.element.ChangeCoordinatesTo(surface, ctx.local);
                 var window = floatingTime;
+                if (hit.name == "material-summary-row" && hit.userData is Actor summaryOwner && drawOrder.Contains(summaryOwner))
+                {
+                    ChooseMode(summaryOwner.label);
+                    AddMotionWorkflowContext(ctx, TimeAt(Position(hit).x, null));
+                    GuardAnimationContext(ctx);
+                    return;
+                }
                 if (hit == timeline || hit == window?.Board)
                 {
                     if (playing) StopPlayback();
@@ -274,6 +281,7 @@ namespace AvaAvaDance
             bool canRemove = selectedKeys.Any(k => k.frame > 0 || k.track.Target != null);
             bool canRegister = rows.Any(t => t.Target?.muted != true && t.LocalTime(at, out _));
             void AtClick(Action action) { if (frame != at) SetFrame(at); action(); }
+            AddMotionWorkflowContext(ctx, at);
             ctx.Item(AnimationLabel($"{at} F に移動", $"Go to frame {at}"), () => SetFrame(at));
             ctx.Item(AnimationLabel($"{at} F にキーを登録", $"Set key at frame {at}"), () => AtClick(() => CommitKeys(rows.SelectMany(RegistrationEdits))), canRegister);
             ctx.Item(AnimationLabel("キーを切り取り", "Cut keys"), CutKeys, canRemove);
@@ -284,7 +292,6 @@ namespace AvaAvaDance
                 if (oneRow) PasteKeys(); else PasteOriginalKeys(false);
             }), oneRow ? CanPaste(at) : PreparePaste(false, destination: at));
             ctx.Item(AnimationLabel("キーを削除", "Delete keys"), DeleteKeys, canRemove);
-            ctx.Item(AnimationLabel("AI中割り…", "AI inbetweening…"), () => ShowInbetween(at), CanInbetween());
             ctx.Item(AnimationLabel("選択区間の足IKを自動設定…", "Set foot IK for a range…"), () => ShowFootPlant(footRange), canPlant);
             ctx.Group(AnimationLabel("キーの編集", "Edit keys"), () => {
                 if (oneRow) ctx.Item(AnimationLabel("元の行に貼り付け", "Paste to original tracks"), () => AtClick(() => PasteOriginalKeys(false)), PreparePaste(false, destination: at));

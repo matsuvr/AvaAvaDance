@@ -68,8 +68,8 @@ namespace AvaAvaDance
             }
             finally { PackageFileDialog.AutomationChooser = choose; }
             while (importing) await Task.Yield();
-            Check(undo.Count == history + 1 && hip.LastFrame == 16 &&
-                hip.Frames.Where(f => f >= 7).SequenceEqual(Enumerable.Range(7, 10)), "Imported range: " + status.text);
+            Check(undo.Count == history + 1 && hip.LastFrame == 17 &&
+                hip.Frames.Where(f => f >= 7).SequenceEqual(Enumerable.Range(7, 11)) && SameInbetweenPose(leg.Sample(17), before), "Imported range: " + status.text);
             var generated = leg.Sample(7);
             var moved = hip.Sample(16);
             Check(Quaternion.Angle(before.Rotation, generated.Rotation) > 2, "Detected pose did not reach the leg");
@@ -79,13 +79,13 @@ namespace AvaAvaDance
             ApplyHistory(false);
             Check(hip.LastFrame == 0 && SameInbetweenPose(leg.Sample(7), before), "Undo retained generated keys");
             ApplyHistory(true);
-            Check(hip.LastFrame == 16 && SameInbetweenPose(hip.Sample(16), moved), "Redo changed generated keys");
+            Check(hip.LastFrame == 17 && SameInbetweenPose(hip.Sample(16), moved), "Redo changed generated keys");
             string project = Path.Combine(output, "pose.avaproject");
             string hipId = hip.Id;
             await SaveProjectAsync(project, new UniGLTF.RuntimeOnlyAwaitCaller());
             await OpenProjectAsync(project);
             var restored = actor.modelTracks.OfType<MotionTrack<BonePose>>().Single(t => t.Id == hipId);
-            Check(restored.LastFrame == 16 && SameInbetweenPose(restored.Sample(16), moved), "Saved pose changed on reopen");
+            Check(restored.LastFrame == 17 && SameInbetweenPose(restored.Sample(16), moved), "Saved pose changed on reopen");
             return "PASS video pose, presentation timestamps, cancellation, stale target, history and saved keys";
         }
     }

@@ -92,12 +92,19 @@ namespace AvaAvaDance
                     foreach(var group in groups.ArrayItems())if(group.TryGet("name",out var name))expressions.Add(name.GetString());
                 if(extension.Value.TryGet("expressions",out var expr))foreach(var category in expr.ObjectItems())
                     foreach(var item in category.Value.ObjectItems())expressions.Add(item.Key.GetString());
-                if(!extension.Value.TryGet("humanoid",out var human) || !human.TryGet("humanBones",out var bones))continue;
-                if(extension.Key.GetString()=="VRM") foreach(var bone in bones.ArrayItems()) Role(bone["node"].GetInt32(),bone["bone"].GetString());
-                if(extension.Key.GetString()=="VRMC_vrm") foreach(var bone in bones.ObjectItems()) Role(bone.Value["node"].GetInt32(),bone.Key.GetString());
+                foreach (var bone in VrmHumanNodes(extension.Key.GetString(), extension.Value)) Role(bone.node, bone.role);
             }
             RigMeasurements.FromGltf(data,rigProfile,world);
             rigProfile.morphs=expressions.ToArray();rigProfile.shapes=shapes.ToArray();return new[]{rigProfile};
+        }
+
+        internal static IEnumerable<(string role, int node)> VrmHumanNodes(string extension, JsonNode data)
+        {
+            if (!data.TryGet("humanoid", out var human) || !human.TryGet("humanBones", out var bones)) yield break;
+            if (extension == "VRM")
+                foreach (var bone in bones.ArrayItems()) yield return (bone["bone"].GetString(), bone["node"].GetInt32());
+            if (extension == "VRMC_vrm")
+                foreach (var bone in bones.ObjectItems()) yield return (bone.Key.GetString(), bone.Value["node"].GetInt32());
         }
 
         static RigShape RoundShape(string joint,int index,Vector3 start,Vector3 end,float radius,bool capsule,int number)

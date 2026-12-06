@@ -122,7 +122,7 @@ namespace AvaAvaDance
                 sources.IndexOf(layer.Source(clip.source)));
             sourceField.SetEnabled(sources.Count>1);body.Add(sourceField);
             var parentField=new DropdownField("親クリップ",new[]{"作品"}.Concat(parents.Select((c,i)=>(i+1)+". "+c.RangeLabel)).ToList(),parents.FindIndex(c=>c.id==clip.parent)+1);body.Add(parentField);
-            var start=Integer("配置フレーム",clip.start);var length=Integer("配置長",Math.Max(1,clip.EndFrame-clip.start));
+            var start=Integer("配置フレーム",clip.start);var length=Integer("配置長",Math.Max(1,clip.length));
             var first=Integer("ソース開始",clip.sourceStart);var last=Integer("ソース終了",clip.sourceEnd);
             var speed=Number("時間スケール",1f/clip.rate);var weight=Number("重み",clip.weight);
             var fadeIn=Number("ブレンドイン",clip.fadeIn);var fadeOut=Number("ブレンドアウト",clip.fadeOut);
@@ -147,7 +147,7 @@ namespace AvaAvaDance
                 if(copy && layer.clips.Count>=256 || separate && layer.sources.Count>=256){error.text="配置またはソースの上限に達しました。";return;}
                 var result=new ClipPlacement{id=copy?Guid.NewGuid().ToString("N"):clip.id,source=sources[sourceField.index].id,start=start.value,length=length.value,
                     parent=parentField.index>0?parents[parentField.index-1].id:null,sourceStart=first.value,sourceEnd=last.value,rate=1f/speed.value,weight=weight.value,repeat=range.index==1 || range.index>=3,muted=mute.value,
-                    infinite=range.index==4,cycles=range.index==3?cycles.value:range.index>=2?1:0,
+                    infinite=range.index==4,cycles=range.index==3?cycles.value:range.index>=2?1:0,holds=clip.holds,
                     fadeIn=fadeIn.value,fadeOut=fadeOut.value,warp=new EaseCurve{custom=warp.value,a=new Vector2(x1.value,y1.value),b=new Vector2(x2.value,y2.value)}};
                 if(range.index>=2)result.length=1;
                 if(!result.Valid || (range.index==3 && cycles.value<1)){error.text="配置、範囲、倍率、回数、重み、制御点を確認してください。";return;}

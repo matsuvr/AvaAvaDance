@@ -63,7 +63,7 @@ namespace AvaAvaDance.Import
             throw new InvalidDataException("anim の数値が不正です。");
         }
 
-        internal static HumanoidAnimCurves Read(FileStream input)
+        internal static HumanoidAnimCurves Read(Stream input)
         {
             int first=input.ReadByte();
             input.Position=0;
@@ -72,12 +72,12 @@ namespace AvaAvaDance.Import
             return ReadText(reader);
         }
 
-        static HumanoidAnimCurves ReadBinary(FileStream input)
+        static HumanoidAnimCurves ReadBinary(Stream input)
         {
             var manager=new AssetsManager();
             try
             {
-                var file=manager.LoadAssetsFile(input,false);
+                var file=manager.LoadAssetsFile(input,"motion.anim",false,null);
                 if (!file.file.Metadata.TypeTreeEnabled)
                     throw new InvalidDataException("型情報のないバイナリ .anim は Unity の Force Text で保存してください。");
                 var info=file.file.GetAssetsOfType(AssetClassID.AnimationClip).Single();

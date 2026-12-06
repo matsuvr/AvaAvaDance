@@ -24,7 +24,7 @@ internal sealed partial class WorkspaceView
         internal long Document;
         internal long? TimeHitMap;
         internal string Previous = "";
-        internal bool Delayed, Integer, Dirty, Composing, ChannelMenu, ViewportInput;
+        internal bool Delayed, Integer, Dirty, Composing, ChannelMenu, ViewportInput, FileDrop;
         internal string ModelValue = "";
         internal string LastText = "";
         internal string[] Choices = [];
@@ -364,6 +364,7 @@ internal sealed partial class WorkspaceView
     private void Update(Item item, JsonElement row)
     {
         var e = item.Element;
+        item.FileDrop = Flag(row, "fileDrop", false);
         item.TimeHitMap = row.TryGetProperty("timeHitMap", out var map) ? map.GetInt64() : null;
         var layout = item.Layout;
         if (row.TryGetProperty("bounds", out var rect))

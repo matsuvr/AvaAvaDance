@@ -258,7 +258,8 @@ namespace AvaAvaDance
             }
             if (previewTexture == null || !previewTexture.IsCreated() || exporting) return;
             int w = previewTexture.width, h = previewTexture.height;
-            previewCamera.Render();
+            if (renderMotionSuggestion == null) previewCamera.Render();
+            else renderMotionSuggestion();
             var resolved = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
             var previous = RenderTexture.active;
             try

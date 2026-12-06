@@ -48,16 +48,16 @@ namespace AvaAvaDance
         float groundBrightness = 1;
         Toggle modelSelfToggle;
 
-        readonly List<WorkspaceNode> dialogDisabled=new List<WorkspaceNode>();
+        bool projectOperationActive;
+        void UpdateWorkspaceInput() => MenuRoot.Q("workspace")?.SetEnabled(modal == null && !projectOperationActive);
+
         WorkspaceNode ShowDialog(string title, out WorkspaceNode body, bool scrollBody = true)
         {
             CloseDialog();
             StopPlayback();
             var root = MenuRoot;
             modal = Box(root, "modal", "modal");
-            var workspace=root.Q("workspace");
-            void Disable(WorkspaceNode element){if(element.enabledSelf){dialogDisabled.Add(element);element.SetEnabled(false);}}
-            Disable(workspace);
+            UpdateWorkspaceInput();
             if (scrollBody)
             {
                 var scroll = new ScrollView(ScrollViewMode.Vertical);
@@ -77,9 +77,8 @@ namespace AvaAvaDance
             vmcReceiver?.Dispose();
             vmcReceiver = null;
             modal.RemoveFromHierarchy(); modal = null;
-            var workspace = MenuRoot.Q("workspace");
-            foreach (var child in dialogDisabled) child.SetEnabled(true);
-            dialogDisabled.Clear(); workspace?.Focus();
+            UpdateWorkspaceInput();
+            if (!projectOperationActive) MenuRoot.Q("workspace")?.Focus();
         }
 
         void BuildShadowPanel(WorkspaceNode parent)

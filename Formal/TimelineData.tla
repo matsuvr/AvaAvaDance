@@ -28,6 +28,10 @@ Bake(first, last, bones, budget) ==
                  /\ bones * (last - first + 3) <= budget
     IN <<"bake", first, last, bones, budget, Bit(valid),
            Mask({first - 1, last + 1} \cap Frames), MaxFrame>>
+Ripple(keys, at, duration) ==
+    LET moved == {IF f >= at THEN f + duration ELSE f : f \in keys}
+        valid == at \in Frames /\ duration >= 1 /\ at + duration - 1 <= MaxFrame /\ moved \subseteq Frames
+    IN <<"ripple", Mask(keys), at, duration, MaxFrame, Bit(valid), Mask(IF valid THEN moved ELSE keys)>>
 Audio(frame, start, hz, outSample) ==
     LET n == (frame - start) * hz
     IN <<"audio", frame, start, hz, outSample,
@@ -77,6 +81,8 @@ Init ==
           sample = Retime(keys, selected, origin, factor, pin)
     \/ \E a,b \in -1..(MaxFrame+1), bones \in 0..2, budget \in 0..12 :
           sample = Bake(a,b,bones,budget)
+    \/ \E keys \in SUBSET Frames, at \in -1..(MaxFrame+1), duration \in 0..(MaxFrame+1) :
+          sample = Ripple(keys, at, duration)
     \/ \E f,s \in Frames, hz \in {11, 44100, 48000}, n \in {0,1,1599,1600} :
           sample = Audio(f,s,hz,n)
     \/ \E w,h \in Sizes, rate \in {0,1,30,120,121} : sample = Output(w,h,rate)

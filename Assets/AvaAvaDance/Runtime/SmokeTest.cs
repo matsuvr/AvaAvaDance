@@ -12,7 +12,7 @@ namespace AvaAvaDance
     public sealed partial class DanceApp
     {
         void ImportModel(UnityPackageReader.PackageAsset model, List<UnityPackageReader.PackageAsset> assets, UnityPackageReader.PackageAsset prefab)
-            => ImportModelAsync(model, assets, prefab, new UniGLTF.ImmediateCaller()).GetAwaiter().GetResult();
+            => ImportModelAsync(model, assets, prefab, new UniGLTF.ImmediateCaller(), requireHumanoid: false).GetAwaiter().GetResult();
 
         void OpenProject(string path)
             => OpenProjectAsync(path, new UniGLTF.ImmediateCaller()).GetAwaiter().GetResult();

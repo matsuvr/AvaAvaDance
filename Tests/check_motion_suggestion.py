@@ -2,6 +2,7 @@
 from ctypes import byref
 from ctypes.wintypes import DWORD
 from pathlib import Path
+import json
 import sys
 import time
 
@@ -78,6 +79,8 @@ def check(application, directory):
             initial = wait_for(lambda state: state["modelMode"])
             owner = initial["selectedOwner"]
             before = samples(owner)
+            hips = api.call("motion_context", owner=owner, startFrame=0, endFrame=1, bones=["hips"])["roles"]["hips"]
+            hip_keys = api.call("keys", owner=owner, track=hips)
             api.call("command", id="core.MotionSuggestion")
             check_limit("あ" * 100, "100/100 文字", True)
             check_limit("あ" * 101, "101/100 文字", False)
@@ -98,12 +101,22 @@ def check(application, directory):
             wait_for(lambda state: ui("motion-suggestion-start")["enabled"], seconds=240)
             assert ui("motion-suggestion-apply")["enabled"], ui("motion-suggestion-status")
             assert api.call("state")["undo"] == initial["undo"]
+            assert int(ui("motion-suggestion-frames")["value"]) == 30
+            assert api.call("keys", owner=owner, track=hips) == hip_keys
+            first_image = api.call("preview", surface="camera", size=320)
+            wait_for(lambda state: api.call("preview", surface="camera", size=320) != first_image)
+            click("motion-suggestion-start")
+            wait_for(lambda state: ui("motion-suggestion-apply")["enabled"], seconds=240)
+            assert ui("motion-suggestion-prompt")["value"] == "うれしくてつい足取りが弾む"
+            assert api.call("state")["undo"] == initial["undo"]
             click("motion-suggestion-apply")
             assert wait_for(lambda state: not state["dialog"])["undo"] == initial["undo"] + 1
             api.call("transport", action="stop")
             after = samples(owner)
             assert after[0] == before[0] and after[-1] == before[-1]
             assert after[1:-1] != before[1:-1]
+            context = api.call("motion_context", owner=owner, startFrame=9, endFrame=38, keyLimit=32, bones=["hips"])
+            assert set(range(9, 39)) <= {key["frame"] for key in context["keys"][0]["keys"]}
             api.call("transport", action="undo")
             assert samples(owner) == before
             api.call("transport", action="redo")
@@ -114,7 +127,43 @@ def check(application, directory):
             api.call("command", id="core.Open", paths=[str(project)])
             restored = wait_for(lambda state: state["projectPath"] == str(project))
             assert samples(restored["selectedOwner"]) == after
-    print("PASS motion suggestion input limits, cancellation, playback, range, undo/redo and reopen", flush=True)
+            owner = restored["selectedOwner"]
+            context = api.call("motion_context", owner=owner, startFrame=99, endFrame=110, bones=["hips"])
+            hips = context["roles"]["hips"]
+            name = next(t["name"] for t in context["tracks"] if t["track"] == hips)
+            for at, x in ((100, -.5), (106, .5)):
+                pose = directory / f"pose-{at}.avapose"
+                pose.write_text(json.dumps({"format": "AvaAvaDance pose 1", "bones": [
+                    dict(name=name, position=dict(x=x, y=0, z=0), rotation=dict(x=0, y=0, z=0, w=1))]}), encoding="utf8")
+                api.call("transport", action="seek", frame=at)
+                api.call("command", id="core.InsertMotionMaterial", paths=[str(pose)])
+                field("material-sizing", False)
+                click("material-insert")
+                wait_for(lambda state: not state["dialog"])
+            def gap_keys():
+                page = api.call("motion_context", owner=owner, startFrame=100, endFrame=106, bones=["hips"])
+                return {key["frame"]: key["value"] for key in page["keys"][0]["keys"]}
+            boundaries = gap_keys()
+            api.call("transport", action="seek", frame=103)
+            api.call("command", id="core.MotionSuggestion")
+            field("motion-suggestion-placement", "前後のキーの間を埋める")
+            assert ui("motion-suggestion-first")["value"] == 101 and ui("motion-suggestion-frames")["value"] == 5
+            click_label("手を振る")
+            wait_for(lambda state: ui("motion-suggestion-start")["enabled"])
+            click("motion-suggestion-start")
+            wait_for(lambda state: ui("motion-suggestion-apply")["enabled"], seconds=240)
+            click("motion-suggestion-apply")
+            wait_for(lambda state: not state["dialog"])
+            api.call("transport", action="stop")
+            filled = gap_keys()
+            assert all(filled[at] == value for at, value in boundaries.items() if at not in (101, 105))
+            target = boundaries[106]["Position"]["X"]
+            assert abs(filled[105]["Position"]["X"] - target) < abs(boundaries[105]["Position"]["X"] - target)
+            assert set(range(101, 106)) <= filled.keys()
+            api.call("transport", action="undo")
+            assert gap_keys() == boundaries
+            api.call("command", id="core.Save")
+    print("PASS motion suggestion preview, regeneration, ripple insertion, gap fitting, undo/redo and reopen", flush=True)
 
 
 if __name__ == "__main__":

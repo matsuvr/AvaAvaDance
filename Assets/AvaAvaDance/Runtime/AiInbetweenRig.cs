@@ -87,7 +87,17 @@ namespace AvaAvaDance
                 void Observe(bool start)
                 {
                     app.SolveIK(owner.modelSwitch?.Sample(start ? first : last));
-                    if (start) origin = bones[0].Joint.position;
+                    if (start)
+                    {
+                        var hips = bones[0].Joint;
+                        origin = hips.position;
+                        if (sourceReference != null)
+                        {
+                            var bindForward = Quaternion.Inverse(owner.bindPose[hips].WorldBasis) * owner.humanForward * Vector3.forward;
+                            var heading = Vector3.ProjectOnPlane(HumanoidBindRotation.RotationBasis(hips) * bindForward, Vector3.up);
+                            if (heading.sqrMagnitude > 1e-8f) facing = Quaternion.LookRotation(heading);
+                        }
+                    }
                     foreach (int index in new[] { 24, 25, 28, 29 })
                     {
                         if (!mapped[index]) continue;
@@ -136,12 +146,14 @@ namespace AvaAvaDance
             internal SortedDictionary<int, LayerKey>[] CreateCurves() =>
                 Tracks.Select(_ => new SortedDictionary<int, LayerKey>()).ToArray();
 
-            internal LayerKey[] Identity(int at)
+            internal LayerKey[] SampleKeys(int at)
             {
-                var key = LayerKey.Identity;
-                key.frame = at;
                 var keys = new LayerKey[edited.Length];
-                Array.Fill(keys, key);
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    keys[i] = LayerKey.From(edited[i].Track.Sample(at));
+                    keys[i].frame = at;
+                }
                 return keys;
             }
 
@@ -187,11 +199,38 @@ namespace AvaAvaDance
 
             internal LayerKey[] ToKeys(int at, SomaPose pose, float4 contacts, bool feet, float envelope)
             {
-                var keys = Identity(at);
+                var keys = new LayerKey[edited.Length];
+                Array.Fill(keys, LayerKey.Identity);
                 if (!math.all(math.isfinite(pose.RootPosition)) || !math.all(math.isfinite(contacts)))
                     throw new InvalidDataException("MotionBricks returned a non-finite pose.");
-                At(at, () => ApplyPose(at, pose, contacts, feet, envelope, keys));
+                At(at, () =>
+                {
+                    ApplyPose(at, pose, contacts, feet, envelope, keys);
+                    for (int i = 0; i < keys.Length; i++)
+                    {
+                        var composed = LayerKey.From(edited[i].Track.Current);
+                        composed.Append(keys[i], 1);
+                        composed.frame = at;
+                        composed.curves = null;
+                        keys[i] = composed;
+                    }
+                });
                 return keys;
+            }
+
+            internal void RenderPreview(int at, LayerKey[] pose, Camera camera)
+            {
+                At(at, () =>
+                {
+                    for (int i = 0; i < edited.Length; i++)
+                    {
+                        var track = edited[i].Track;
+                        track.Preview((BonePose)pose[i].Into(track.Current));
+                    }
+                    app.SolveIK(owner.modelSwitch?.Sample(at));
+                    ApplyVrmNodeConstraints(owner);
+                    camera.Render();
+                });
             }
 
             void ApplyPose(int at, SomaPose pose, float4 contacts, bool feet, float envelope, LayerKey[] keys)

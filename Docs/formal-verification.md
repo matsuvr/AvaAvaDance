@@ -30,7 +30,8 @@ python Tools/verify_formal.py --install-hook
 
 | TLCモデル | 対象とする順序・境界 | 対応する実装・観測 |
 | --- | --- | --- |
-| [AiInbetween](../Formal/AiInbetween.tla) | 姿勢の取得、モデルの公開、推論、反映の間に失敗・中断・対象の失効が起きる場合を探索する。元のキーと範囲外の姿勢を保ち、生成分全体を一度の Undo・Redo で切り替える。 | `RunInbetween` の失効確認、`MotionBricksInference` の一時ファイルと検証済みモデルの公開、`CommitInbetween` の有界クリップと一括履歴。 |
+| [WorkspaceInput](../Formal/WorkspaceInput.tla) | 素材選択ダイアログと読込処理を任意の順序で開閉する。両方が終了した時点で編集操作を再開できる。 | `motion-materials` で素材を続けて挿入し、ビューポートとタイムラインで次のドロップを受け付けることを確認する。 |
+| [AiInbetween](../Formal/AiInbetween.tla) | 姿勢の取得、モデルの公開、推論、反映の間に失敗・中断・対象の失効が起きる場合を探索する。元のキーと範囲外の姿勢を保ち、生成分全体を一度の Undo・Redo で切り替える。 | `RunInbetween` の失効確認、`MotionBricksInference` の一時ファイルと検証済みモデルの公開、`CommitGeneratedGap` のベースキーと一括履歴。 |
 | [WorkspaceLanguage](../Formal/WorkspaceLanguage.tla) | 環境変数と Windows の表示言語を変更して再起動する。値の削除と不明な言語コードも探索する。 | 起動時の言語を `WorkspaceLanguages.Resolve` と照合する。起動後に設定を変えても、表示言語は次の起動まで維持される。 |
 | [WorkspacePreferences](../Formal/WorkspacePreferences.tla) | プリファレンスでカテゴリを切り替え、編集中の値を保持する。出力プリセットに入力エラーがあるときは全カテゴリの保存を保留し、出力に戻る。キャンセルすると保存済みの値に戻る。 | `menu` で入力エラー、修正後の一括保存、取り消し、パフォーマンス設定とホットキーの適用を確認する。`desktop-host` で実際の WPF メニューから開き、保存後の値とフォーカス中のキー入力を確認する。 |
 | [DesktopInputQueue](../Formal/DesktopInputQueue.tla) | 移動、リサイズ、押下、確定、解放を最大5回送る間に、Unityが任意の時点でキューの先頭を取得する。連続する同種の更新だけをまとめ、最後の値と確定操作の順序を保つ。 | `wpf-rendering` で本番の `EngineBridge.Send` と `ReadCommand` を呼ぶ。異なるコントロールへの移動、受信バッファ不足、読取中の追加送信を含めて値と順序を照合する。 |
@@ -45,19 +46,19 @@ python Tools/verify_formal.py --install-hook
 | [WindowPlacement](../Formal/WindowPlacement.tla) | 初回・モニター変更時の中央配置、DPI変換、作業領域の上限。復元前の終了や保存失敗では、保存済みの配置を保つ。全画面化に失敗したときは元の配置の復元を試みる。 | 境界と丸めを `WindowPlacement.Fit` に照合する。ワークスペースの幅・比率と狭幅レイアウトへの切替も照合する。WPF の `WindowState` は全画面化の前に配置を保存し、復元に成功するまで終了時の上書きを抑止する。通常・最大化・再起動は WPF アプリで検査する。 |
 | [Workspace](../Formal/Workspace.tla) | MCPのキー編集要求を保持したまま、保存、読込失敗と復元、動画出力、物理焼き込みが割り込む。処理中の書込、旧作品への書込、変更済みキーへの上書きを防ぐ。 | `McpCanEdit`、`ApplyMotionChanges`、`ApplyProjectAsync`、`BakePhysics`。Playerの拡張検査でも作品世代とトラック更新後の拒否を確認。 |
 | [ProjectJobs](../Formal/ProjectJobs.tla) | 保存・動画を公開する前の既存ファイルを保持。保存・読込の成功時に未保存印の比較基準を更新し、中断・失敗時は以前の基準を保持する。適用途中の読込失敗からシーンを復元。焼き込み、動画、出力プレビューは終了時に編集画面の描画設定を復元。出力プレビューから作品やファイルは変更できない。処理が進めば作業状態を解放する。 | `ProjectFiles.cs`、`MovieOutput.cs`、`PhysicsBaking.cs`。Playerで壊れた作品の読込、MP4の上書きキャンセル、PhysBone 焼き込み中の編集競合・中断を検査。WPF版で設定画面の出力プレビューと書き出した動画の背景を検査する。 |
-| [MotionTransfer](../Formal/MotionTransfer.tla) | 保存先の有無、一時ファイルを書いた後の失敗、読込先との不一致、片方のトラックだけが不正な場合を扱う。全トラックの検査が終わるまで現在のキーを保つ。 | Player でモデルとシーンのモーションを保存して開き直す。末尾のトラックが不正でも先頭のトラックや Undo が変わらないこと、ロック中の保存先と一時ファイルの後始末を確認する。 |
+| [MotionTransfer](../Formal/MotionTransfer.tla) | 保存先の有無、一時ファイルを書いた後の失敗、読込先との不一致、片方のトラックだけが不正な場合を扱う。全トラックの検査が終わるまで現在のキーを保つ。ポーズに IK 設定がありリグが一致する場合は各チェーンの状態を復元する。リグが異なる場合や従来形式ではモデル化した駆動対象を FK に切り替える。 | Player でモデルとシーンのモーションを保存して開き直す。末尾のトラックが不正でも先頭のトラックや Undo が変わらないこと、ロック中の保存先と一時ファイルの後始末を確認する。デスクトップではポーズ挿入後と Undo 後のチェーン設定を比較する。 |
 | [ProjectArchive](../Formal/ProjectArchive.tla) | モーション、モデル、シェーダーのサイズを変え、空の素材と欠落した参照を区別する。GLB の切断、形式・版の不一致、不正な位置やサイズを検査する。 | 本番の `ProjectResourceWriter` で書き、`ProjectResourceReader` で逆順に読み出して、メタデータと各素材の全バイトを照合する。 |
 | [ProjectShaderOpen](../Formal/ProjectShaderOpen.tla) | 作品のパックとモデルを順次読み込み、途中で失敗したときは旧作品のシェーダーを戻してから材質を結び直す。開いているファイルのパスは成功時に切り替える。 | Player で異なる2パックを埋め込んだ作品を、新しいシェーダーライブラリで開く。2番目のパックを壊したコピーでは旧作品のパス、モデル、材質、未保存キーと Undo の動作を確認する。 |
-| [ModelImport](../Formal/ModelImport.tla) | モデル候補の生成、容量の確認、シーンへの追加、ボーンや材質の設定途中での失敗を探索する。失敗時は候補を解放し、追加前のモデル順と選択を保つ。 | `ImportModelAsync`、`AttachModel`。Player で壊れた FBX と外部画像を参照する VRM を拒否し、元のモデルの選択と材質を確認する。正常な VRM の追加と再読込は `vrm-constraints` でも検査する。 |
+| [ModelImport](../Formal/ModelImport.tla) | モデル候補の生成、新規アバターの必須ボーン、容量、シーンへの追加、ボーンや材質の設定途中での失敗を探索する。旧作品の復元とエフェクト制御モデルは必須ボーン検査の対象外。失敗時は候補を解放し、追加前のモデル順と選択を保つ。 | `ImportModelAsync`、`AttachModel`。Player で壊れた FBX、外部画像を参照する VRM、必須ボーンが欠けた VRM の読込を拒否し、元のモデルの選択と履歴を確認する。正常な VRM の追加と再読込は `vrm-constraints` でも検査する。 |
 | [MotionSizing](../Formal/MotionSizing.tla) | ファイル選択と元モデルの編集、計算中の作品・トラック変更、中止、一括適用、Undo／Redo。ファイルを選んだ場合はそのキーを入力とし、別モデルへの適用で元のキーを保つ。 | `ReadSizingMotion`、`ValidateSizingInputs`、`ApplyMotionChanges`。Player の `sizing` シナリオでファイルを選択し、別モデルへの適用と保存結果を再読込する。 |
-| [EditorHistory](../Formal/EditorHistory.tla) | 複数キーをまとめた編集、Undo、Redo、Undo後の分岐、新規作品。ベースの0フレームを保護し、同一ソースのクリップは変更を共有、ソース複製後は独立する。 | `MotionTimeline.cs`、`MotionComposition.cs`、`LayerEditing.cs`。PlayerでグループUndo、新規作品、拡張編集を検査。 |
+| [EditorHistory](../Formal/EditorHistory.tla) | 素材挿入による複数トラックの移動、複数キーをまとめた編集、Undo、Redo、Undo後の分岐、新規作品。ベースの0フレームを保護し、同一ソースのクリップは変更を共有、ソース複製後は独立する。挿入時の境界キーは通常のキー編集で解除し、Undo・Redoで識別を復元する。保存後の編集を挟んでも、再読込は保存時の境界と空の履歴を復元する。 | `MotionTimeline.cs`、`MotionComposition.cs`、`LayerEditing.cs`。PlayerでグループUndo、新規作品、拡張編集を検査。 |
 | [SceneObjectNames](../Formal/SceneObjectNames.tla) | モデル・アクセサリ・追加照明の名前変更を元に戻す前に、別のオブジェクトが元の名前を取得する順序を検査する。識別子とリンクを保ち、同名になるときは連番を付ける。 | `RenameSceneObject`、`SetSceneObjectName`。Player でモデル名の作品データへの反映と Undo、追加照明の名前変更、Undo／Redo、キーの再読込を確認する。 |
 | [WorkspaceEditing](../Formal/WorkspaceEditing.tla) | Auto Key を開始したフレームと登録先に束縛し、OFF、無効な登録先、解がない登録、操作中の作品切替を検査。チャネルを部分登録した際に他軸の未登録姿勢を保ち、Undo/Redo で姿勢とキーを復元する。 | `FinishDraftGesture`、`RegisterChannels`、`CommitKeys`。WPF アプリは階層選択、フレーム移動、部分登録、Auto Key、ビュー操作、モデルスケールの保存と再読込を検査する。ワークスペース画像は表示中の WPF 画面から取得する。 |
 | [ExtensionQueue](../Formal/ExtensionQueue.tla) | 非同期のキー編集を、拡張の無効化・再有効化、作品切替、トラック改訂、処理中のMCP操作と組み合わせる。一部が不正なバッチは全件棄却する。 | `ExtensionHost.cs`、`ExtensionMotion.cs`、`McpActions.cs`。拡張のPostは焼き込み中に保留。MCP側は専有中の編集要求を拒否。 |
 | [MotionDraft](../Formal/MotionDraft.tla) | モーションの取得、非同期コンパイル、作品や依存関係の変更、プレビュー、適用とその再送を組み合わせる。適用は全件を一度だけ書き込み、Undo・Redoで戻せる。 | `McpMotion.cs`、`McpMotionCompile.cs`、`McpMotionPreview.cs`。Windows版の `motion-mcp` で期限切れ、適用の再送、数値と画像、保存後の再評価を調べる。 |
 | [EvaluationOrder](../Formal/EvaluationOrder.tla) | 同一評価段階の依存順、優先度、同順位のID順、実行直前・実行中の解除を検査。 | TLCの期待する呼出列を、本番の `ObserveStage`・`EmitEvaluation` に照合。先頭のコールバックが例外を投げる場合も後続を確認。 |
 | [Playback](../Formal/Playback.tla) | 指定区間・現在位置・先頭・ブックマークからの再生。終端を含む区間、初回と反復の開始位置、1フレームのループ、音声再開に使う周回番号を検査。 | 空欄・有効値・不正値を本番の `PlaybackRange.TryTransport` に渡して再生方式と受付結果を比較。時計はTLCで1フレームずつ進め、同じ経過時間を `PlaybackRange.At` に渡す。 |
-| [TimelineData](../Formal/TimelineData.tla) | キーの圧縮・衝突・選択外への上書き・Undo、物理焼き込みの境界と予算、音声開始前後のサンプル、画像・動画サイズとfpsの境界。編集画面・出力プレビュー・動画の背景選択とグリッド、プレビュー寸法、貼り付け後の件数とベース・ソース内の範囲を検査する。貼り付けでは同じ書き込み先の重複、変更なし、貼付先不明の行も扱う。 | `KeyRetiming`、`PhysicsBakeRange`、`AudioPlacement`、`OutputPreset`、`MovieOutputView`、`PasteFeedback` を直接呼び出し、値・表示・拒否結果を比較。 |
+| [TimelineData](../Formal/TimelineData.tla) | リップル挿入の行き先と上限超過時の無変更、キーの圧縮・衝突・選択外への上書き・Undo、物理焼き込みの境界と予算、音声開始前後のサンプル、画像・動画サイズとfpsの境界。編集画面・出力プレビュー・動画の背景選択とグリッド、プレビュー寸法、貼り付け後の件数とベース・ソース内の範囲を検査する。貼り付けでは同じ書き込み先の重複、変更なし、貼付先不明の行も扱う。 | `KeyRetiming`、`PhysicsBakeRange`、`AudioPlacement`、`OutputPreset`、`MovieOutputView`、`PasteFeedback` を直接呼び出し、値・表示・拒否結果を比較。 |
 | [PackageAssembly](../Formal/PackageAssembly.tla) | 2つのGUIDのパス・素材・メタデータが届く全順序と各途中位置。メタデータだけのフォルダーも保持し、重複パスや不完全な組を棄却する。 | 各ケースからメモリ上にunitypackageを作成し、本番の `UnityPackageReader.Read` の結果、順序、素材とGUIDの対応を比較。 |
 | [ShaderMaterials](../Formal/ShaderMaterials.tla) | lilToon と VRM の導入について、同意、同梱パックと配布元ファイルの検査、材質への適用、選択の復元、同意記録の保存という順序を検査する。途中で失敗しても新しい同意記録を残さない。 | `PrepareVerifiedPack` で検査したバイト列を使い、`ReapplyPackageShaders` が完了してから `WriteConsent` に同じバイト列の SHA-256 を渡す。Player で重複パック、無関係なパック、壊れたパックを追加して既存の材質を確認する。 |
 | [ShaderManifest](../Formal/ShaderManifest.tla) | 対応する描画環境、登録数の境界（0・1・2・64・65）、GUID・名前・パスの組み合わせを検査する。GUID とパスは大文字小文字を区別せず、シェーダー名は区別する。 | 570通りの期待値を、ビルダーと Player が使う `ShaderLibrary.ValidateManifest` に照合する。 |
@@ -72,7 +73,7 @@ python Tools/verify_formal.py --install-hook
 
 [FootPlant](../Formal/FootPlant.tla) は、左右の足の接地、選択区間外の保存、計算中の作品変更と取消、補正の一括確定および Undo・Redo を扱います。接地の開始・継続を分ける高さと速度の境界は本体の判定と照合します。`python Tools/verify_local.py --build foot-ik` は、手打ちとVMC録画について、Windows版で接地位置、遊脚、区間外の姿勢、保存・再読込を検査します。
 
-[MotionSuggestion](../Formal/MotionSuggestion.tla) は、テキスト条件付けとデノイザーの初期化、推論失敗、取消、編集対象の変更、ウィンドウ終了を扱います。推論と姿勢の変換が終わってから編集レイヤーを追加し、取消や失敗ではベースキーを保ちます。Windows 版では `python Tools/verify_local.py --build motion-suggestion` で、実モデルを使った一連の操作を検査します。
+[MotionSuggestion](../Formal/MotionSuggestion.tla) は、推論の初期化・失敗、試写からの再生成、取消、編集対象の変更、ウィンドウ終了を扱います。確定した案をベースキーに登録し、試写中は作品と履歴を保ちます。Windows 版では `python Tools/verify_local.py --build motion-suggestion` で、実モデルを使った一連の操作を検査します。
 
 [MotionSuggestionInput](../Formal/MotionSuggestionInput.tla) は、入力の超過、計測失敗、計測中の入力確定や画面の開き直しを扱います。最新の入力が制限内だと確認できた場合に、モーション案の作成を受け付けます。
 

@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using AvaAvaDance.Bindings;
+using Newtonsoft.Json.Linq;
 using UniGLTF;
 using UniGLTF.SpringBoneJobs;
 using UniVRM10;
@@ -77,6 +79,7 @@ namespace AvaAvaDance
             Time.captureFramerate = 60;
             Require(!Available(Command.VrmConstraints), "No constraint command without a model");
             var first = await Import();
+            await CheckIncompleteAvatarImport(path, directory, first);
             WriteTestPose(first);
             await WaitForSimulation();
             Require(!first.ignoreVrmConstraints, "New VRM applies its authored constraints");
@@ -100,6 +103,7 @@ namespace AvaAvaDance
             SpringPose(unconstrained, false, "Spring without a limit moves freely", authored: false);
             NodePose(first, false, "Other VRM keeps its mode after import");
             SpringPose(first, false, "Ignored cone after buffer rebuild on import");
+            await CheckMotionMaterialWorkflow(first, unconstrained, directory);
             RemoveCurrentAvatar();
             await WaitForSimulation();
             SpringPose(first, false, "Ignored cone after buffer rebuild on removal");
@@ -139,6 +143,69 @@ namespace AvaAvaDance
             await WaitForSimulation();
             NodePose(drawOrder[0], true, "Restored node constraints");
             SpringPose(drawOrder[0], true, "Restored authored cone");
+        }
+
+        async Task CheckIncompleteAvatarImport(string source, string directory, Actor current)
+        {
+            string invalid = Path.Combine(directory, "missing-hand.vrm");
+            using (var original = File.OpenRead(source))
+            {
+                var root = AvaGlb.Read(original, MaxAvaMotionBytes, out long binStart, out long binLength);
+                var roles = (JObject)root["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"];
+                if (!roles.Remove("leftHand")) throw new InvalidOperationException("Missing humanoid test input");
+                original.Position = binStart;
+                var buffer = new byte[(int)binLength];
+                ReadFully(original, buffer, buffer.Length);
+                File.WriteAllBytes(invalid, Glb.Create(root.ToString(), new ArraySegment<byte>(buffer)).ToBytes());
+            }
+            var order = drawOrder.ToArray();
+            var past = undo.ToArray();
+            var future = redo.ToArray();
+            ImportPickedPackage(invalid);
+            while (importing) await Task.Yield();
+            if (actor != current || !drawOrder.SequenceEqual(order) || !undo.SequenceEqual(past) || !redo.SequenceEqual(future) ||
+                !status.text.Contains("LeftHand"))
+                throw new InvalidOperationException("Rejected VRM import changed the editor or omitted the missing role: " + status.text);
+        }
+
+        async Task CheckMotionMaterialWorkflow(Actor source, Actor target, string directory)
+        {
+            var sourceHead = source.bones.Single(b => b.Joint == source.humanBones[HumanBodyBones.Head]).Track;
+            var targetHead = target.bones.Single(b => b.Joint == target.humanBones[HumanBodyBones.Head]).Track;
+            var pose = BonePose.Rest;
+            pose.Rotation = Quaternion.Euler(0, 33, 0);
+            ChooseMode(source.label);
+            sourceHead.Write(3, pose);
+            SetFrame(3);
+            string still = Path.Combine(directory, "素材.avapose"), motion = Path.Combine(directory, "素材.avamotion");
+            SavePoseFile(still);
+            SaveMotion(motion);
+            foreach (var file in new[] { still, motion })
+            {
+                bool single = file == still;
+                ChangeMode(false);
+                SetFrame(2);
+                int history = undo.Count;
+                OpenMotionMaterial(file);
+                var dialog = modal ?? throw new InvalidOperationException("Material dialog unavailable: " + status.text);
+                dialog.Q<Toggle>("material-target-" + source.id).value = false;
+                dialog.Q<Toggle>("material-target-" + target.id).value = true;
+                dialog.Q<Toggle>("material-sizing").value = false;
+                ClickSmokeButton(dialog.Q<Button>("material-insert"));
+                while (importing) await Task.Yield();
+                int duration = single ? 1 : 4;
+                int end = 2 + duration - 1;
+                if (modal != null || actor != target || frame != 2 || undo.Count != history + 1 ||
+                    targetHead.KeyAt(end) is not BonePose key || Quaternion.Angle(key.Rotation, pose.Rotation) > .2f ||
+                    sourceHead.KeyAt(3 + duration) == null || targetHead.KeyAt(end + 1) == null)
+                    throw new InvalidOperationException("Cross-avatar material insertion failed: " + status.text);
+                ApplyHistory(false);
+                if (targetHead.LastFrame != 0 || sourceHead.KeyAt(3) == null || sourceHead.KeyAt(3 + duration) != null)
+                    throw new InvalidOperationException("Cross-avatar material undo failed");
+            }
+            sourceHead.Write(3, null);
+            ChooseMode(target.label);
+            SetFrame(0);
         }
     }
 }

@@ -148,6 +148,20 @@ static class Program
                 Require(WindowPlacement.Fit(v[0], v[1], v[2], v[3], v[4], v[5] == 1) == (v[6], v[7]), "window placement");
                 break;
             case "retime": Retime(v); break;
+            case "ripple":
+                int[] shifted;
+                try
+                {
+                    var range = new RippleRange(v[1], v[2], v[3]);
+                    shifted = Frames(v[0]).Select(range.Shift).ToArray();
+                }
+                catch (ArgumentOutOfRangeException) when (v[4] == 0)
+                {
+                    Require(v[5] == v[0], "rejected ripple preserves input");
+                    break;
+                }
+                Require(v[4] == 1 && shifted.SequenceEqual(Frames(v[5])), "shift all marks at and after insertion");
+                break;
             case "bake": Bake(v); break;
             case "package": Require(PackageProbe.Check(v), "published package assets"); break;
             case "archive": FileFormatProbe.Archive(v); break;
@@ -199,7 +213,7 @@ static class Program
             }
             catch (Exception ex) { throw new InvalidOperationException("TLC observation " + line, ex); }
         }
-        foreach (var kind in new[] {"play", "retime", "bake", "audio", "output", "movieBackdrop", "movieThumbnail", "pasteFeedback", "hooks", "package", "archive", "shaderManifest", "window", "desktop", "desktopCapture", "desktopWindow", "desktopMenu"})
+        foreach (var kind in new[] {"play", "retime", "ripple", "bake", "audio", "output", "movieBackdrop", "movieThumbnail", "pasteFeedback", "hooks", "package", "archive", "shaderManifest", "window", "desktop", "desktopCapture", "desktopWindow", "desktopMenu"})
             Require(counts.ContainsKey(kind), "No TLC observations for " + kind);
         Console.WriteLine($"C# replay passed {counts.Values.Sum()} observations ({string.Join(", ", counts.Select(k => $"{k.Key}={k.Value}"))})");
     }

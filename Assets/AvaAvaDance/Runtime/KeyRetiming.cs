@@ -4,6 +4,29 @@ using System.Linq;
 
 namespace AvaAvaDance
 {
+    internal readonly struct RippleRange
+    {
+        internal readonly int Start, Duration, Limit;
+        internal int Resume => Start + Duration;
+
+        internal RippleRange(int start, int duration, int limit)
+        {
+            if (start < 0 || duration < 1 || (long)start + duration - 1 > limit)
+                throw new ArgumentOutOfRangeException(nameof(duration), "挿入区間がフレームの上限を超えます。");
+            Start = start;
+            Duration = duration;
+            Limit = limit;
+        }
+
+        internal int Shift(int frame)
+        {
+            if (frame < Start) return frame;
+            if ((long)frame + Duration > Limit)
+                throw new ArgumentOutOfRangeException(nameof(frame), "挿入すると後続のデータがフレームの上限を超えます。");
+            return frame + Duration;
+        }
+    }
+
     internal static class KeyRetiming
     {
         internal readonly struct Change<T>

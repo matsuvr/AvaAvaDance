@@ -29,7 +29,8 @@ internal sealed class KimodoMotionSuggestion : IDisposable
         if (frames is < MotionSuggestionProtocol.MinFrames or > MotionSuggestionProtocol.MaxFrames)
             throw new ArgumentOutOfRangeException(nameof(frames));
 
-        var motion = new float[frames * MotionFeatures];
+        int inferenceFrames = Math.Max(MotionSuggestionProtocol.Fps, frames);
+        var motion = new float[inferenceFrames * MotionFeatures];
         var random = new Random(seed);
         for (int i = 0; i < motion.Length; i += 2)
         {
@@ -40,7 +41,7 @@ internal sealed class KimodoMotionSuggestion : IDisposable
         }
 
         var timestep = new long[1];
-        using var inputMotion = OrtValue.CreateTensorValueFromMemory(motion, [1, frames, MotionFeatures]);
+        using var inputMotion = OrtValue.CreateTensorValueFromMemory(motion, [1, inferenceFrames, MotionFeatures]);
         using var inputText = OrtValue.CreateTensorValueFromMemory(condition, [1, 1, KimodoConditionEncoder.ConditionDim]);
         using var inputTime = OrtValue.CreateTensorValueFromMemory(timestep, [1]);
         using var run = new RunOptions();
@@ -70,12 +71,12 @@ internal sealed class KimodoMotionSuggestion : IDisposable
         using var final = session.Run(run, inputs, FinalOutputs);
         var pose = final[0].GetTensorDataAsSpan<float>();
         var reference = final[1].GetTensorDataAsSpan<float>();
-        if (pose.Length != frames * MotionSuggestionProtocol.FrameValues ||
+        if (pose.Length != inferenceFrames * MotionSuggestionProtocol.FrameValues ||
             reference.Length != MotionSuggestionProtocol.RestValues)
             throw new InvalidDataException("Unexpected Kimodo SOMA30 pose or reference shape.");
         var output = new float[MotionSuggestionProtocol.ResultValues(frames)];
         reference.CopyTo(output);
-        pose.CopyTo(output.AsSpan(reference.Length));
+        pose[..(frames * MotionSuggestionProtocol.FrameValues)].CopyTo(output.AsSpan(reference.Length));
         if (!Array.TrueForAll(output, float.IsFinite))
             throw new InvalidDataException("Kimodo returned non-finite poses.");
         cancellation.ThrowIfCancellationRequested();

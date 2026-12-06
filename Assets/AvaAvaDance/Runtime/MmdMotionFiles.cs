@@ -33,7 +33,14 @@ namespace AvaAvaDance
         }
         void LoadVpd(string path)
         {
-            string source = MmdText.Decode(ReadMmdFile(path)).TrimStart('\uFEFF');
+            var values = ReadVpdValues(actor, ReadMmdFile(path), frame);
+            SetDraftValues(values);
+            status.text = values.Count + " ボーンのポーズを適用";
+        }
+
+        static Dictionary<MotionTrack, object> ReadVpdValues(Actor owner, byte[] bytes, int at)
+        {
+            string source = MmdText.Decode(bytes).TrimStart('\uFEFF');
             if (!source.StartsWith("Vocaloid Pose Data file",StringComparison.Ordinal)) throw new InvalidDataException("VPDヘッダーが不正です。");
             string clean = Regex.Replace(source, @"//[^\r\n]*", "");
             var header = Regex.Match(clean, @"^Vocaloid Pose Data file\s+[^;]*;\s*(\d+)\s*;",RegexOptions.CultureInvariant);
@@ -47,16 +54,15 @@ namespace AvaAvaDance
                     if(a.Length!=length || a.Any(n=>!float.IsFinite(n)))throw new InvalidDataException("VPD数値が不正です。");
                     return a;
                 }
-                var p = Read(2,3); var q = Read(3,4); var bone = actor.bones.Find(b=>b.Track.Name==m.Groups[1].Value.Trim());
+                var p = Read(2,3); var q = Read(3,4); var bone = owner.bones.Find(b=>b.Track.Name==m.Groups[1].Value.Trim());
                 if(bone==null)continue;
-                var pose = bone.Track.Current; pose.Position = new Vector3(p[0],p[1],p[2])*SceneUnit;
+                var pose = bone.Track.Sample(at); pose.Position = new Vector3(p[0],p[1],p[2])*SceneUnit;
                 pose.Rotation = new Quaternion(q[0],q[1],q[2],q[3]);
                 if(!ValidPose(pose))throw new InvalidDataException("VPD姿勢が不正です。");
                 poses[bone]=pose;
             }
             if(poses.Count==0)throw new InvalidDataException("一致するボーンがありません。");
-            SetDraftValues(poses.ToDictionary(item => (MotionTrack)item.Key.Track, item => (object)item.Value));
-            status.text = poses.Count + " ボーンのポーズを適用";
+            return poses.ToDictionary(item => (MotionTrack)item.Key.Track, item => (object)item.Value);
         }
     }
 }

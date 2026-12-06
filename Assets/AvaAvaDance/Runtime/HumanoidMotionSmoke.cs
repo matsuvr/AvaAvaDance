@@ -175,6 +175,25 @@ namespace AvaAvaDance
                 throw new Exception("Sizing changed its source");
             try { ReadSizingMotion(Path.ChangeExtension(input, ".bin"), source); throw new Exception("Accepted unsupported file"); }
             catch (InvalidDataException) { }
+            var sourceLayer = new MotionLayer { name = "Source rotation" };
+            var targetLayer = new MotionLayer { name = "Target rotation" };
+            var sourcePose = BonePose.Rest; sourcePose.Rotation = Quaternion.Euler(0, 0, 27);
+            var targetPose = BonePose.Rest; targetPose.Rotation = Quaternion.Euler(0, 0, -13);
+            sourceLayer.Write(0, sourcePose); targetLayer.Write(0, targetPose);
+            bone.Track.Layers.Add(sourceLayer); outputBone.Track.Layers.Add(targetLayer);
+            var targetBefore = outputBone.Track.Sample(12);
+            OpenMotionSizing();
+            modal.Q<DropdownField>("sizing-target").value = target.label;
+            modal.Q<Toggle>("sizing-evaluated").value = true;
+            modal.Q<IntegerField>("sizing-first-frame").value = 12;
+            modal.Q<IntegerField>("sizing-last-frame").value = 12;
+            ClickSmokeButton(modal.Q<Button>("sizing-run"));
+            while (motionSizingCancellation != null) await Task.Yield();
+            if (actor != target || Quaternion.Angle(outputBone.Track.Sample(12).Rotation, bone.Track.Sample(12).Rotation) > .1f)
+                throw new Exception("Sizing with source and target layers: " + status.text);
+            ApplyHistory(false);
+            if (Quaternion.Angle(outputBone.Track.Sample(12).Rotation, targetBefore.Rotation) > .1f)
+                throw new Exception("Sizing with layers did not restore the destination pose on Undo");
         }
 
         void CheckImportedMotionSizing(int first,int last,string output)

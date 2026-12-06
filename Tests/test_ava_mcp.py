@@ -122,8 +122,8 @@ async def exercise(session, pid, directory, vrm_files):
 
     picker = await until(lambda: ui("モデル読込", "モデル読込", True), "Model import remained disabled")
     assert picker and picker["type"] == "Button"
-    fixture = directory / "triangle.unitypackage"
-    subprocess.run([sys.executable, str(ROOT / "Tests/make_smoke_package.py"), "--output", str(fixture)],
+    fixture = directory / "humanoid.unitypackage"
+    subprocess.run([sys.executable, str(ROOT / "Tests/make_inbetween_fixture.py"), str(fixture)],
                    cwd=ROOT, check=True)
     await call("control", id=picker["id"], action="activate", paths=[str(fixture)])
     consent = await until(lambda: ui("このアプリで利用できるアバターです", "このアプリで利用できるアバターです"), "No import dialog")
@@ -131,6 +131,20 @@ async def exercise(session, pid, directory, vrm_files):
     await click("読み込む", "読み込む")
     scene = await call("state", section="scene")
     owner = scene["Objects"][0]["Id"]
+    generic = directory / "generic.unitypackage"
+    subprocess.run([sys.executable, str(ROOT / "Tests/make_smoke_package.py"), "--output", str(generic)], check=True)
+    prior = await call("state")
+    await call("command", id="core.ImportModel", paths=[str(generic)])
+    consent = await until(lambda: ui("このアプリで利用できるアバターです"), "No generic avatar selection")
+    await call("control", id=consent["id"], action="set", value=True)
+    load = await ui("読み込む", "読み込む")
+    rejected = await session.call_tool("ava_control", {"id": load["id"], "action": "activate"})
+    assert rejected.isError
+    state = await call("state")
+    assert "必須ボーン" in state["status"] and "Hips" in state["status"], state
+    assert state["selectedOwner"] == owner and state["undo"] == prior["undo"] and state["redo"] == prior["redo"]
+    assert (await call("state", section="scene"))["Objects"] == scene["Objects"]
+    await click("キャンセル", "キャンセル")
     assert (await call("state", section="materials"))["items"]
     assert (await call("tracks", owner=owner))["items"]
     await call("select", owner="scene", track=camera["id"])
@@ -242,7 +256,7 @@ async def exercise(session, pid, directory, vrm_files):
         return not any(w["window"] == hwnd for w in (await call("native_ui"))["windows"])
 
     await until(closed, "Native extension window did not close")
-    await check_avatar_dependencies(call, until, ui, click, directory)
+    await check_avatar_dependencies(call, until, ui, click, directory, fixture)
     for i, source in enumerate(vrm_files):
         await call("command", id="core.New")
         await call("command", id="core.ToggleBookmark")
@@ -265,7 +279,7 @@ async def exercise(session, pid, directory, vrm_files):
     print("Passed native extension control, screenshot and quit", flush=True)
 
 
-async def check_avatar_dependencies(call, until, ui, click, directory):
+async def check_avatar_dependencies(call, until, ui, click, directory, humanoid_package):
     model, prefab, material, texture, unused = [str(i) * 32 for i in range(1, 6)]
 
     def package(name, assets):
@@ -283,7 +297,9 @@ async def check_avatar_dependencies(call, until, ui, click, directory):
     renderer = ("--- !u!1 &1\nGameObject:\n  m_Name: Triangle\n--- !u!137 &2\nSkinnedMeshRenderer:\n"
                 "  m_GameObject: {fileID: 1}\n  m_Mesh: {fileID: 4300000, guid: "+model+", type: 3}\n"
                 "  m_Materials:\n  - {fileID: 2100000, guid: "+material+", type: 2}\n")
-    avatar = package("external", [(model, "Triangle.fbx", (ROOT / "Native/skinned-triangle.fbx").read_bytes()),
+    with tarfile.open(humanoid_package, "r:gz") as archive:
+        skeleton = archive.extractfile("1" * 32 + "/asset").read()
+    avatar = package("external", [(model, "Triangle.fbx", skeleton),
                                   (prefab, "Triangle.prefab", renderer.encode())])
     picker = await until(lambda: ui("モデル読込", "モデル読込", True), "Model import remained disabled")
     await call("control", id=picker["id"], action="activate", paths=[avatar])

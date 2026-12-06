@@ -101,6 +101,7 @@ internal sealed partial class WorkspaceView
         stage.PreviewDrop += (_, e) =>
         {
             e.Handled = true;
+            e.Effects = DragDropEffects.None;
             if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
             var item = DropTarget(e);
             long? revision = dropRevision;
@@ -110,10 +111,13 @@ internal sealed partial class WorkspaceView
             {
                 if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
                 var paths = files.Where(path => Path.IsPathFullyQualified(path) && File.Exists(path)).ToArray();
-                if (paths.Length != 0 && revision.HasValue && revision == dropRevision && generation == document)
+                if (paths.Length == 0) return;
+                if (revision.HasValue && revision == dropRevision && generation == document)
                     bridge.Send(new { document = generation, window, windowId, id = windowId, action = "window.drop", revision, path = paths[0] });
-                else if (paths.Length != 0 && item != null && item.Document == document)
+                else if (item != null && item.Document == document)
                     bridge.Send(new { document = item.Document, window, windowId, id = item.Id, action = "drop", paths });
+                else return;
+                e.Effects = DragDropEffects.Copy;
             }
             catch (COMException error) { System.Diagnostics.Debug.WriteLine(error); }
         };
@@ -125,8 +129,10 @@ internal sealed partial class WorkspaceView
         foreach (var item in items.Values)
         {
             var el = item.Element;
-            if (item.Kind == "viewport" && el.IsHitTestVisible &&
-                new Rect(el.RenderSize).Contains(stage.TranslatePoint(p, el))) return item;
+            if (!item.FileDrop || !el.IsVisible || !el.IsHitTestVisible) continue;
+            var local = stage.TranslatePoint(p, el);
+            if (new Rect(el.RenderSize).Contains(local) &&
+                (item.Layout.Clip == null || item.Layout.Clip.FillContains(stage.TranslatePoint(p, item.Layout)))) return item;
         }
         return null;
     }

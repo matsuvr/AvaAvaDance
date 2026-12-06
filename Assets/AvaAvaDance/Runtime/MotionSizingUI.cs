@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using AvaAvaDance.Import;
@@ -73,8 +74,9 @@ namespace AvaAvaDance
             var fileButtons = Box(fields, "sizing-input-actions", "row");
             var layer = new Label("編集対象：ベース") { name = "sizing-layer" };
             fields.Add(layer);
+            var evaluated = Check("sizing-evaluated", "レイヤーを含む姿勢で計算", false);
             int LastFrame(Actor model) => fileTracks != null ? fileTracks.Max(t => t.Frames.Last()) :
-                model.modelTracks.Max(track => track.Frames.Last());
+                model.modelTracks.Max(track => evaluated.value ? track.LastFrame : track.Frames.Last());
             var first = Field(new IntegerField("開始フレーム") { name = "sizing-first-frame", value = 0, isDelayed = true });
             var last = Field(new IntegerField("終了フレーム") { name = "sizing-last-frame", value = LastFrame(models[selected]), isDelayed = true });
             var rangeButtons = Box(fields, "sizing-range", "row");
@@ -93,11 +95,17 @@ namespace AvaAvaDance
                 fileTracks = null;
                 fileRig = null;
                 report.text = "";
-                inputName.text = "入力：編集中のベースキー";
+                inputName.text = evaluated.value ? "入力：レイヤーを含む姿勢" : "入力：編集中のベースキー";
                 first.value = 0; last.value = LastFrame(models[source.index]);
                 selection.SetEnabled(rangeSelected && SelectedFrames().Length > 0);
             }
             source.RegisterValueChangedCallback(_ => UseCurrentKeys());
+            evaluated.RegisterValueChangedCallback(_ => {
+                if (fileTracks == null) {
+                    inputName.text = evaluated.value ? "入力：レイヤーを含む姿勢" : "入力：編集中のベースキー";
+                    if (!rangeSelected) last.value = LastFrame(models[source.index]);
+                }
+            });
             Action(fileButtons, ".avamotion を選ぶ", true, () => {
                 try {
                     string path = PackageFileDialog.Open("元モデルのモーションを選択", "avamotion");
@@ -175,6 +183,8 @@ namespace AvaAvaDance
                         TargetToScene = SizingSceneMatrix(targetModel.rigToScene)
                     };
                     var snapshot = SnapshotMotion();
+                    bool useLayers = evaluated.value;
+                    if (useLayers) SampleSizingLayers(snapshot, request, sourceModel, targetModel);
                     var sourceRig = JsonUtility.FromJson<RigProfile>(JsonUtility.ToJson(sourceModel.rigProfile));
                     var targetRig = JsonUtility.FromJson<RigProfile>(JsonUtility.ToJson(targetModel.rigProfile));
                     var sourceRigIdentity = sourceModel.rigProfile; var targetRigIdentity = targetModel.rigProfile;
@@ -191,6 +201,13 @@ namespace AvaAvaDance
                         sourceModel.rigProfile != sourceRigIdentity || targetModel.rigProfile != targetRigIdentity)
                         throw new InvalidOperationException("対象モデルが変更されています。もう一度実行してください。");
                     ValidateSizingInputs(snapshot, request);
+                    if (useLayers)
+                    {
+                        var layers = targetModel.bones.Where(b => b.Track.Layers.Count > 0).ToDictionary(b => b.Track.Id, b => b.Track);
+                        foreach (var edit in result.Edits.Where(e => e.Owner == targetModel.id && e.Frame >= request.FirstFrame && e.Frame <= request.LastFrame))
+                            if (layers.TryGetValue(edit.Track, out var track))
+                                edit.Value = ToKey(track.BaseRegistrationValue(edit.Frame, (BonePose)FromKey(edit, track)));
+                    }
                     ApplyMotionChanges(result.Document, result.Edits);
                     ChooseMode(targetModel.label);
                     if (result.Edits.Length > 0) {
@@ -226,6 +243,65 @@ namespace AvaAvaDance
                     }
                 }
             }
+        }
+
+        static void SampleSizingLayers(MotionSnapshot snapshot, NativeSizingRequest request, Actor source, Actor target)
+        {
+            var owners = new[] { source, target }.Distinct();
+            var tracks = owners.SelectMany(o => o.bones.Where(b => b.Track.Layers.Count > 0)
+                .Select(b => (owner: o.id, track: b.Track))).ToDictionary(pair => (pair.owner, pair.track.Id), pair => pair.track);
+            if ((long)(request.LastFrame - request.FirstFrame + 1) * tracks.Count > MaxBakeKeys)
+                throw new InvalidOperationException("レイヤーの評価範囲が長すぎます。区間を短くしてください。");
+            foreach (var input in snapshot.Tracks)
+            {
+                if (!tracks.TryGetValue((input.Owner, input.Id), out var track)) continue;
+                input.Frames = track.Frames.Where(at => at < request.FirstFrame || at > request.LastFrame)
+                    .Concat(Enumerable.Range(request.FirstFrame, request.LastFrame - request.FirstFrame + 1)).OrderBy(at => at).ToArray();
+                input.Values = input.Frames.Select(at => {
+                    if (at < request.FirstFrame || at > request.LastFrame) return ToKey(track.KeyAt(at));
+                    var pose = track.Sample(at);
+                    pose.Curves = null;
+                    return ToKey(pose);
+                }).ToArray();
+            }
+        }
+
+        async Task SizeMotionMaterial(Actor owner, int at, int duration, List<KeyChange> preparedKeys)
+        {
+            if (!SizingModel(owner) || !preparedKeys.Any(k => k.Track is MotionTrack<BonePose>)) return;
+            var bones = owner.bones.ToDictionary(b => (MotionTrack)b.Track);
+            if ((long)duration * bones.Count > MaxBakeKeys)
+                throw new InvalidOperationException("自動サイジングの範囲が長すぎます。サイジングを外して挿入し、区間を選んで実行してください。");
+            var byTrack = preparedKeys.ToLookup(k => k.Track);
+            var tracks = owner.modelTracks.ToDictionary(t => t.Id);
+            var input = owner.modelTracks.Select(track => {
+                var keys = byTrack[track].OrderBy(k => k.Frame).ToArray();
+                var baseline = ToKey(track.BaseValue(at));
+                bones.TryGetValue(track, out var bone);
+                return new TrackSnapshot { Owner = owner.id, Id = track.Id, Name = track.Name, Revision = track.Revision,
+                    RigJointIndex = bone?.RigJointIndex ?? -1, Role = bone == null ? null : SnapshotBoneRole(owner, bone),
+                    Channel = baseline.Channel, Current = baseline, Frames = keys.Select(k => k.Frame).ToArray(),
+                    Values = keys.Select(k => k.After is MorphKey morph ? ToKey(morph.Weight, morph.Curve) : ToKey(k.After)).ToArray() };
+            }).ToArray();
+            var snapshot = new MotionSnapshot { Document = documentGeneration, Tracks = input };
+            var rig = JsonUtility.FromJson<RigProfile>(JsonUtility.ToJson(owner.rigProfile));
+            var matrix = SizingSceneMatrix(owner.rigToScene);
+            var request = new NativeSizingRequest { SourceOwner = owner.id, TargetOwner = owner.id,
+                FirstFrame = at, LastFrame = at + duration - 1, SourceToScene = matrix, TargetToScene = matrix,
+                Options = new NativeSizingOptions { AvoidBody = true, FloorHeight = propFloor.y } };
+            var token = destroyCancellationToken;
+            var result = await Task.Run(() => NativeMotionSizing.Calculate(snapshot, rig, rig, request, token), token);
+            token.ThrowIfCancellationRequested();
+            ValidateSizingInputs(snapshot, request);
+            var keysByFrame = preparedKeys.ToDictionary(k => (k.Track, k.Frame));
+            foreach (var edit in result.Edits)
+            {
+                if (edit.Frame < at || edit.Frame > request.LastFrame) continue;
+                var track = tracks[edit.Track];
+                keysByFrame[(track, edit.Frame)] = new KeyChange { Track = track, Frame = edit.Frame, After = FromKey(edit, track) };
+            }
+            preparedKeys.Clear();
+            preparedKeys.AddRange(keysByFrame.Values);
         }
 
         TrackSnapshot[] ReadSizingMotion(string path, Actor model)

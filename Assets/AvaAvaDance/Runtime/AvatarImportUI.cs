@@ -118,26 +118,26 @@ namespace AvaAvaDance
         }
 
         private async Task ImportModelAsync(UnityPackageReader.PackageAsset model, List<UnityPackageReader.PackageAsset> assets,
-            UnityPackageReader.PackageAsset prefab, IAwaitCaller caller = null)
+            UnityPackageReader.PackageAsset prefab, IAwaitCaller caller = null, bool requireHumanoid = true)
         {
             if (!IsVrm(model.Path))
             {
-                AttachModel(model, assets, prefab);
+                AttachModel(model, assets, prefab, requireHumanoid: requireHumanoid);
                 return;
             }
             var cancellation = destroyCancellationToken;
             var missing = new List<MissingMaterialShader>();
-            var vrm = await LoadVrmAsync(model.Data, missing, caller ?? new RuntimeOnlyAwaitCaller(), cancellation);
+            var vrm = await LoadVrmAsync(model.Data, missing, caller ?? new RuntimeOnlyAwaitCaller(), cancellation, requireHumanoid);
             if (cancellation.IsCancellationRequested)
             {
                 Destroy(vrm.gameObject);
                 cancellation.ThrowIfCancellationRequested();
             }
-            AttachModel(model, assets, prefab, vrm, missing);
+            AttachModel(model, assets, prefab, vrm, missing, requireHumanoid);
         }
 
         private void AttachModel(UnityPackageReader.PackageAsset model, List<UnityPackageReader.PackageAsset> assets,
-            UnityPackageReader.PackageAsset prefab, Vrm10Instance vrm = null, List<MissingMaterialShader> missing = null)
+            UnityPackageReader.PackageAsset prefab, Vrm10Instance vrm = null, List<MissingMaterialShader> missing = null, bool requireHumanoid = true)
         {
             if (drawOrder.Count >= 255)
             {
@@ -157,6 +157,7 @@ namespace AvaAvaDance
             {
                 var physBones = PrefabPhysBones.Read(prefab, candidate, model);
                 var human = MapHumanBones(candidate, vrm, model.Meta);
+                if (requireHumanoid && descriptor == null) RequireAvatarBones(human.ContainsKey);
                 var jointsInFileOrder = candidate.GetComponentsInChildren<Transform>(true);
                 var rigJointIndices = new Dictionary<Transform, int>(jointsInFileOrder.Length);
                 for (int i = 0; i < jointsInFileOrder.Length; i++) rigJointIndices.Add(jointsInFileOrder[i], i);

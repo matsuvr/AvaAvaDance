@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using AvaAvaDance.Import;
 using UniGLTF;
 using UniVRM10;
+using UniJSON;
 using UnityEngine;
 using Asset = AvaAvaDance.Import.UnityPackageReader.PackageAsset;
 
@@ -26,12 +27,37 @@ namespace AvaAvaDance
             return new Asset(Guid.NewGuid().ToString("N"), Path.GetFileName(path), bytes, null){ContainerPath=Path.GetFullPath(path)};
         }
 
-        async Task<Vrm10Instance> LoadVrmAsync(byte[] bytes, List<MissingMaterialShader> missing, IAwaitCaller caller, CancellationToken cancellation)
+        static IEnumerable<HumanBodyBones> MissingAvatarBones(Func<HumanBodyBones, bool> present)
+        {
+            for (int i = 0; i < (int)HumanBodyBones.LastBone; ++i)
+                if (HumanTrait.RequiredBone(i) && !present((HumanBodyBones)i)) yield return (HumanBodyBones)i;
+        }
+
+        static void RequireAvatarBones(Func<HumanBodyBones, bool> present)
+        {
+            var missing = MissingAvatarBones(present).ToArray();
+            if (missing.Length > 0)
+                throw new InvalidDataException("Humanoid アバターの必須ボーンがありません。 " + string.Join(", ", missing));
+        }
+
+        async Task<Vrm10Instance> LoadVrmAsync(byte[] bytes, List<MissingMaterialShader> missing, IAwaitCaller caller, CancellationToken cancellation, bool requireHumanoid)
         {
             using var data = await caller.Run(() => new GlbBinaryParser((byte[])bytes.Clone(), "avatar").Parse());
             cancellation.ThrowIfCancellationRequested();
             if (data.GLTF.buffers.Any(b => !Embedded(b.uri)) || data.GLTF.images.Any(i => !Embedded(i.uri)))
                 throw new InvalidDataException("画像とバッファを内蔵した VRM を選択してください。");
+            if (requireHumanoid && data.GLTF.extensions is glTFExtensionImport extensions)
+            {
+                foreach (var extension in extensions.ObjectItems())
+                {
+                    string name = extension.Key.GetString();
+                    if (name != "VRM" && name != "VRMC_vrm") continue;
+                    var roles = RigFiles.VrmHumanNodes(name, extension.Value)
+                        .Where(b => (uint)b.node < data.GLTF.nodes.Count)
+                        .Select(b => b.role).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    RequireAvatarBones(role => roles.Contains(role.ToString()));
+                }
+            }
             var vrm = await Vrm10.LoadGltfDataAsync(data, canLoadVrm0X: true,
                 controlRigGenerationOption: ControlRigGenerationOption.None, awaitCaller: caller,
                 materialGenerator: new VrmMaterialGenerator(data,shaderLibrary,missing), ct: cancellation);

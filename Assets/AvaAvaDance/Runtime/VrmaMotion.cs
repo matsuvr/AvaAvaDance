@@ -14,13 +14,17 @@ namespace AvaAvaDance
         {
             if (!modelMode || actor.avatar == null) throw new InvalidDataException("モデル操作でモーションを読み込むモデルを選択してください。");
             using var data = new GlbBinaryParser(ReadMmdFile(path), Path.GetFileName(path)).Parse();
-            int start = frame;
-            var clip = new VrmaClip(data, MaxFrame - start);
+            var clip = new VrmaClip(data, MaxFrame - frame);
+            ApplyPreparedMotion(PrepareVrma(actor, frame, clip, true), frame);
+        }
+
+        static PreparedMotion PrepareVrma(Actor owner, int start, VrmaClip clip, bool includeExisting = false)
+        {
             int end = start + clip.LastFrame;
             var changes = new List<KeyChange>();
             var driven = new HashSet<Transform>();
-            var sourceMapped = clip.Bones.Where(k => actor.humanBones.ContainsKey(k.Key)).Select(k => k.Value).ToHashSet();
-            var bindings = actor.bones.ToDictionary(b => b.Joint);
+            var sourceMapped = clip.Bones.Where(k => owner.humanBones.ContainsKey(k.Key)).Select(k => k.Value).ToHashSet();
+            var bindings = owner.bones.ToDictionary(b => b.Joint);
 
             void Add(MotionTrack track, int f, object value)
             {
@@ -31,7 +35,7 @@ namespace AvaAvaDance
 
             foreach (var (id, source) in clip.Bones)
             {
-                if (!actor.humanBones.TryGetValue(id, out var target) || !bindings.TryGetValue(target, out var bone)) continue;
+                if (!owner.humanBones.TryGetValue(id, out var target) || !bindings.TryGetValue(target, out var bone)) continue;
                 var chain = new Stack<VrmaClip.Node>();
                 for (var n = source; n != null; n = n.Parent)
                 {
@@ -42,16 +46,16 @@ namespace AvaAvaDance
                 if (chain.Count == 0 && translation == null) continue;
                 var curves = chain.Select(n => n.Rotation).ToList();
                 if (translation != null) curves.Add(translation);
-                var bind = actor.bindPose[target];
-                var basis = Quaternion.Inverse(actor.humanForward) * bind.WorldBasis;
+                var bind = owner.bindPose[target];
+                var basis = Quaternion.Inverse(owner.humanForward) * bind.WorldBasis;
                 var restOffset = Quaternion.Inverse(bone.RestRotation) * bind.Local;
                 float height = source.World.m13;
-                if (translation != null && (height < 1e-5f || actor.hipsHeight < 1e-5f))
+                if (translation != null && (height < 1e-5f || owner.hipsHeight < 1e-5f))
                     throw new InvalidDataException("腰の基準高を取得できません。");
-                foreach (int f in VrmaFrames(bone.Track, curves, start, end, chain.Count > 1))
+                foreach (int f in VrmaFrames(includeExisting ? bone.Track : null, curves, start, end, chain.Count > 1))
                 {
                     float seconds = f / 30f;
-                    var pose = bone.Track.Sample(start + f);
+                    var pose = bone.Track.Sample(includeExisting ? start + f : start);
                     if (chain.Count > 0)
                     {
                         var q = Quaternion.identity;
@@ -63,7 +67,7 @@ namespace AvaAvaDance
                         var v = translation.Sample(seconds);
                         var local = new Vector3(-v.x, v.y, v.z) - (Vector3)source.Local.GetColumn(3);
                         var delta = (source.Parent?.World ?? Matrix4x4.identity).MultiplyVector(local);
-                        pose.Position = actor.hipsParentInverse.MultiplyVector(actor.humanForward * delta * (actor.hipsHeight / height));
+                        pose.Position = owner.hipsParentInverse.MultiplyVector(owner.humanForward * delta * (owner.hipsHeight / height));
                     }
                     pose.Curves = null;
                     Add(bone.Track, f, pose);
@@ -71,43 +75,37 @@ namespace AvaAvaDance
                 driven.Add(target);
             }
 
-            var face = actor.modelTracks.OfType<MotionTrack<float>>().ToList();
-            int expressions = 0;
+            var face = owner.modelTracks.OfType<MotionTrack<float>>().ToList();
             foreach (var (name, source) in clip.Expressions)
             {
                 if (source.Translation == null) continue;
                 var target = FindVrmaExpression(face, name);
                 if (target == null) continue;
-                foreach (int f in VrmaFrames(target, new[] { source.Translation }, start, end))
+                foreach (int f in VrmaFrames(includeExisting ? target : null, new[] { source.Translation }, start, end))
                     Add(target, f, Mathf.Clamp01(source.Translation.Sample(f/30f).x));
-                expressions++;
             }
-            bool gaze = false;
             if (clip.Gaze?.Rotation != null)
             {
-                var eyes = actor.gaze != null ? new[] { actor.gaze } :
-                    actor.humanBones.Where(h => h.Key == HumanBodyBones.LeftEye || h.Key == HumanBodyBones.RightEye).Select(h => h.Value);
+                var eyes = owner.gaze != null ? new[] { owner.gaze } :
+                    owner.humanBones.Where(h => h.Key == HumanBodyBones.LeftEye || h.Key == HumanBodyBones.RightEye).Select(h => h.Value);
                 foreach (var eye in eyes)
                 {
                     if (!bindings.TryGetValue(eye, out var b)) continue;
-                    var basis = eye == actor.gaze ? Quaternion.identity : Quaternion.Inverse(actor.humanForward) * actor.bindPose[eye].WorldBasis;
-                    foreach (int f in VrmaFrames(b.Track, new[] { clip.Gaze.Rotation }, start, end))
+                    var basis = eye == owner.gaze ? Quaternion.identity : Quaternion.Inverse(owner.humanForward) * owner.bindPose[eye].WorldBasis;
+                    foreach (int f in VrmaFrames(includeExisting ? b.Track : null, new[] { clip.Gaze.Rotation }, start, end))
                     {
-                        var p = b.Track.Sample(start + f);
+                        var p = b.Track.Sample(includeExisting ? start + f : start);
                         p.Rotation = Quaternion.Inverse(basis) * clip.Gaze.Rotation.SampleRotation(f/30f) * basis;
                         p.Curves = null;
                         Add(b.Track, f, p);
                     }
-                    gaze = true;
                 }
             }
             if (changes.Count == 0) throw new InvalidDataException("モデルに対応するボーン・表情・視線がありません。");
-            CommitHumanoidMotion(changes,driven,start,end);
-            status.text = $"VRMA 読込　{driven.Count} ボーン・{expressions} 表情" +
-                (gaze ? "・視線" : "") + $"　{start}～{end} フレーム";
+            return new PreparedMotion("VRMA", clip.LastFrame + 1, changes, driven);
         }
 
-        void CommitHumanoidMotion(List<KeyChange> changes, HashSet<Transform> driven, int start, int end, bool restoreIk = false)
+        void CommitHumanoidMotion(List<KeyChange> changes, HashSet<Transform> driven, int start, int end)
         {
             var ik = actor.ikChains.Where(c => driven.Any(t => c.Tip.IsChildOf(t))).Select(c => c.Handle.Track.Name).ToArray();
             if (ik.Length > 0)
@@ -118,7 +116,7 @@ namespace AvaAvaDance
                     state.DisabledIK = (state.DisabledIK ?? Array.Empty<string>()).Union(ik).ToArray();
                     changes.Add(new KeyChange {Track=actor.modelSwitch,Frame=f,After=state});
                 }
-                if (end < MaxFrame && (restoreIk || actor.modelTracks.Any(t => t.LastFrame > end)))
+                if (end < MaxFrame && actor.modelTracks.Any(t => t.LastFrame > end))
                     changes.Add(new KeyChange {Track=actor.modelSwitch,Frame=end+1,After=actor.modelSwitch.Sample(end+1)});
             }
             CommitKeys(changes);
@@ -127,7 +125,7 @@ namespace AvaAvaDance
 
         static SortedSet<int> VrmaFrames(MotionTrack track, IEnumerable<VrmaClip.Curve> curves, int start, int end, bool coupled = false)
         {
-            var frames = new SortedSet<int>(track.Frames.Where(f => f > start && f < end).Select(f => f-start)) { 0, end-start };
+            var frames = new SortedSet<int>((track?.Frames ?? Array.Empty<int>()).Where(f => f > start && f < end).Select(f => f-start)) { 0, end-start };
             foreach (var curve in curves) curve.AddFrames(frames, coupled);
             return frames;
         }

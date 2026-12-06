@@ -29,7 +29,6 @@ namespace AvaAvaDance
         {
             if (!CanInbetween()) return;
             var owner = actor;
-            var document = documentGeneration;
             var selection = selectedKeys.Where(key => owner.modelTracks.Contains(key.track))
                 .ToLookup(key => key.track, key => key.frame);
             var selected = selection.SelectMany(group => group.Key.Target?.clips.Count > 0
@@ -46,6 +45,14 @@ namespace AvaAvaDance
                 if (start == end) start = frames.Where(f => f < end).DefaultIfEmpty(0).Max();
             }
 
+            ShowInbetween(start, end, false);
+        }
+
+        void ShowInbetween(int start, int end, bool useBoundaries = true)
+        {
+            if (!CanInbetween()) return;
+            var owner = actor;
+            var document = documentGeneration;
             ShowDialog(AnimationLabel("AI中割り", "AI inbetweening"), out var body);
             var first = new IntegerField(AnimationLabel("開始フレーム", "First frame")) { name = "inbetween-first", value = start, isDelayed = true };
             var last = new IntegerField(AnimationLabel("終了フレーム", "Last frame")) { name = "inbetween-last", value = end, isDelayed = true };
@@ -69,14 +76,14 @@ namespace AvaAvaDance
                     error.text = AnimationLabel("有効な開始・終了フレームを入力してください。", "Enter a valid first and last frame.");
                     return;
                 }
-                var anchors = InbetweenAnchors(owner, first.value, last.value);
+                var anchors = InbetweenAnchors(owner, first.value, last.value, useBoundaries);
                 if (!anchors.Zip(anchors.Skip(1), (a, b) => b - a).Any(gap => gap >= MotionBricksRange.ShortInterval))
                 {
                     error.text = AnimationLabel("範囲内に、4フレーム以上離れたポーズキーが必要です。",
                         "The range needs pose keys at least four frames apart.");
                     return;
                 }
-                StartCoroutine(RunInbetween(owner, anchors, stop.value, feet.value, wrist.value, thin.value, precision.value));
+                StartCoroutine(RunInbetween(owner, anchors, stop.value, feet.value, wrist.value, thin.value, precision.value, gap: useBoundaries));
             });
             Action(buttons, AnimationLabel("キャンセル", "Cancel"), true, CloseDialog);
 
@@ -88,16 +95,18 @@ namespace AvaAvaDance
             }
         }
 
-        static int[] InbetweenAnchors(Actor owner, int first, int last)
+        int[] InbetweenAnchors(Actor owner, int first, int last, bool gap = false)
         {
             var body = MotionBricksRetarget.Roles.Where(role => role.HasValue)
                 .Where(role => owner.humanBones.ContainsKey(role.Value)).Select(role => owner.humanBones[role.Value]).ToHashSet();
             var tracks = owner.bones.Where(b => body.Contains(b.Joint) || owner.logicalControls.Contains(b.Track) ||
                 owner.ikChains.Any(chain => chain.Handle == b && body.Contains(chain.Tip))).Select(b => (MotionTrack)b.Track);
-            return tracks.Append(owner.modelSwitch).Where(t => t != null).SelectMany(t =>
-                DocumentKeys(t, null, first, last).Concat(t.Layers.Where(l => !l.muted).SelectMany(l =>
+            var keys = tracks.Append(owner.modelSwitch).Where(t => t != null).SelectMany(t =>
+                DocumentKeys(t, null, first, last).Where(at => !gap || !t.MaterialGuards.Contains(at))
+                .Concat(t.Layers.Where(l => !l.muted).SelectMany(l =>
                     l.clips.Count == 0 ? DocumentKeys(t, l, first, last) :
-                    l.clips.SelectMany(clip => ClipKeys(l, clip, first, last))))).Distinct().OrderBy(f => f).ToArray();
+                    l.clips.SelectMany(clip => ClipKeys(l, clip, first, last)))));
+            return (gap ? keys.Append(first).Append(last) : keys).Distinct().OrderBy(at => at).ToArray();
         }
 
         sealed class InbetweenProgress
@@ -108,7 +117,7 @@ namespace AvaAvaDance
         }
 
         IEnumerator RunInbetween(Actor owner, int[] anchors, bool stop, bool feet, bool wrist, bool thin, bool half,
-            bool cpuOnly = false, Action<string, double> measure = null)
+            bool cpuOnly = false, Action<string, double> measure = null, bool gap = false)
         {
             string title = AnimationLabel("AI中割り", "AI inbetweening");
             var dialog = ShowDialog(title, out var body);
@@ -128,6 +137,7 @@ namespace AvaAvaDance
             var clock = Stopwatch.StartNew();
             var intervals = new List<MotionBricksRange.Interval>();
             var checkpoints = new Dictionary<int, SomaPose>();
+            var spans = gap ? OccupiedFrames(owner) : Array.Empty<MaterialSpan>();
             InbetweenRig rig = null;
             string failure = null;
             try
@@ -139,6 +149,16 @@ namespace AvaAvaDance
                 {
                     int first = anchors[i - 1], last = anchors[i], distance = last - first;
                     if (distance < MotionBricksRange.ShortInterval) continue;
+                    int lead = gap ? spans.Where(s => s.first <= first && first <= s.last).Select(s => s.first).DefaultIfEmpty(first).First() : 0;
+                    int tail = gap ? spans.Where(s => s.first <= last && last <= s.last).Select(s => s.last).DefaultIfEmpty(last).First() :
+                        i + 1 < anchors.Length ? anchors[i + 1] : MaxFrame;
+                    SomaPose ContextPose(int at)
+                    {
+                        if (!gap || at <= first || at >= last) return Capture(at);
+                        var pose = new SomaPose();
+                        pose.Lerp(Capture(first), Capture(last), (float)(at - first) / distance);
+                        return pose;
+                    }
                     int pieces = MotionBricksRange.Pieces(distance);
                     for (int part = 0; part < pieces && Current(); part++)
                     {
@@ -148,12 +168,12 @@ namespace AvaAvaDance
                             int b = first + (int)((long)distance * (part + 1) / pieces);
                             bool easeIn = stop && a == first;
                             bool easeOut = stop && b == last;
-                            int directionLimit = b < last || i + 1 == anchors.Length ? last : anchors[i + 1];
+                            int directionLimit = b < last ? last : tail;
                             intervals.Add(new MotionBricksRange.Interval
                             {
                                 First = a, Last = b, EaseIn = easeIn, EaseOut = easeOut,
-                                Context = Enumerable.Range(-3, 4).Select(d => Capture(easeIn ? a : Math.Max(0, a + d))).ToArray(),
-                                Targets = Enumerable.Range(0, 4).Select(d => Capture(easeOut ? b : Math.Min(directionLimit, b + d))).ToArray()
+                                Context = Enumerable.Range(-3, 4).Select(d => ContextPose(easeIn ? a : Math.Max(lead, a + d))).ToArray(),
+                                Targets = Enumerable.Range(0, 4).Select(d => ContextPose(easeOut ? b : Math.Min(directionLimit, b + d))).ToArray()
                             });
                         }
                         catch (Exception ex) { failure = ex.Message; break; }
@@ -187,6 +207,8 @@ namespace AvaAvaDance
                     var protectedFrames = anchors.ToHashSet();
                     var curves = rig.CreateCurves();
                     var samples = new List<LayerKey[]>();
+                    var guards = gap && thin ? rig.Tracks.SelectMany(t => t.MaterialGuards
+                        .Where(at => at > anchors[0] && at < anchors[^1])).ToHashSet() : null;
                     int previousEnd = -1;
                     long retargetTicks = 0;
                     foreach (var interval in intervals)
@@ -200,7 +222,7 @@ namespace AvaAvaDance
                             try
                             {
                                 long started = Stopwatch.GetTimestamp();
-                                samples.Add(protectedFrames.Contains(at) ? rig.Identity(at) :
+                                samples.Add(protectedFrames.Contains(at) ? rig.SampleKeys(at) :
                                     rig.ToKeys(at, interval.Poses[f], interval.Contacts[f], feet, Mathf.Clamp01(Mathf.Min(
                                         protectedFrames.Contains(interval.First) ? f : 3,
                                         protectedFrames.Contains(interval.Last) ? interval.Poses.Length - 1 - f : 3) / 3f)));
@@ -215,7 +237,10 @@ namespace AvaAvaDance
                             }
                         }
                         if (failure != null || !Current()) break;
-                        foreach (int index in thin ? rig.Thin(samples) : Enumerable.Range(0, samples.Count))
+                        var keep = thin ? rig.Thin(samples) : Enumerable.Range(0, samples.Count);
+                        if (guards != null)
+                            keep = keep.Union(Enumerable.Range(0, samples.Count).Where(f => guards.Contains(interval.First + f)));
+                        foreach (int index in keep)
                             for (int bone = 0; bone < curves.Length; bone++)
                                 curves[bone][samples[index][bone].frame] = samples[index][bone];
                     }
@@ -224,15 +249,8 @@ namespace AvaAvaDance
                         try
                         {
                             measure?.Invoke("retarget", retargetTicks * 1000.0 / Stopwatch.Frequency);
-                            foreach (int at in anchors)
-                                for (int i = 0; i < curves.Length; i++)
-                                {
-                                    var zero = LayerKey.Identity;
-                                    zero.frame = at;
-                                    curves[i][at] = zero;
-                                }
                             long started = Stopwatch.GetTimestamp();
-                            int count = CommitMotionLayers(owner, rig.Tracks, curves, anchors[0], anchors[anchors.Length - 1], title);
+                            int count = CommitGeneratedGap(rig.Tracks, curves, protectedFrames);
                             measure?.Invoke("commit", (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency);
                             CloseDialog();
                             status.text = AnimationLabel($"AI中割り　{count} キー", $"AI inbetweening: {count} keys");
@@ -255,6 +273,41 @@ namespace AvaAvaDance
                 if (!checkpoints.TryGetValue(at, out var pose)) checkpoints.Add(at, pose = rig.Capture(at));
                 return pose;
             }
+        }
+
+        int CommitGeneratedGap(MotionTrack[] tracks, SortedDictionary<int, LayerKey>[] curves, HashSet<int> anchors)
+        {
+            var changes = new List<KeyChange>();
+            for (int i = 0; i < tracks.Length; i++)
+            {
+                var track = (MotionTrack<BonePose>)tracks[i];
+                var samples = curves[i];
+                if (samples.Count == 0) continue;
+                foreach (var pair in samples)
+                {
+                    int at = pair.Key;
+                    BonePose pose;
+                    if (anchors.Contains(at))
+                    {
+                        if (track.KeyAt(at) != null) continue;
+                        pose = MotionBoundary(track, at, false, out _);
+                    }
+                    else
+                    {
+                        var composed = (BonePose)pair.Value.Into(track.Sample(at), true);
+                        pose = track.BaseRegistrationValue(at, composed);
+                    }
+                    changes.Add(new KeyChange { Track = track, Frame = at, After = pose });
+                }
+                var continuation = MotionBoundary(track, samples.Last().Key, true, out int next);
+                if (next >= 0)
+                {
+                    var after = (BonePose)track.KeyAt(next);
+                    after.Curves = continuation.Curves;
+                    changes.Add(new KeyChange { Track = track, Frame = next, After = after });
+                }
+            }
+            return CommitKeys(changes).Count;
         }
 
         int CommitMotionLayers(Actor owner, MotionTrack[] tracks, SortedDictionary<int, LayerKey>[] keys,

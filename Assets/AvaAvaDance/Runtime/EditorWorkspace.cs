@@ -106,7 +106,7 @@ namespace AvaAvaDance
                 ribbonTabs[i].EnableInClassList("active-tool", i == tab);
             ribbonActions.RemoveAll(item => ribbonTools.Contains(item.button));
             ribbonTools.Clear();
-            ribbonTools.EnableInClassList("general-shelf", tab == 0);
+            ribbonTools.EnableInClassList("general-shelf", tab == 0 || tab == 2);
             void Add(string label, Command command)
             {
                 var button = ProfileAction(ribbonTools, label, () => Execute(command), () => Available(command));
@@ -118,8 +118,8 @@ namespace AvaAvaDance
                 case 0:
                     Add("新規", Command.New); Add("開く", Command.Open); Add("保存", Command.Save);
                     Add("モデル読込", Command.ImportModel); Add("アクセサリ読込", Command.ImportProp);
-                    Add("モーション読込", Command.LoadMotion); Add("モーション保存", Command.SaveMotion);
-                    Add("ポーズ読込", Command.LoadPose); Add("ポーズ保存", Command.SavePose);
+                    Add("モーション・ポーズを挿入", Command.InsertMotionMaterial); Add("モーション保存", Command.SaveMotion);
+                    Add("ポーズ保存", Command.SavePose);
                     Add("VRMA 書き出し", Command.SaveVrma); Add("リグ保存", Command.SaveRig);
                     break;
                 case 1:
@@ -131,6 +131,11 @@ namespace AvaAvaDance
                     Add("手指の握り", Command.HandPose); Add("外部親", Command.ExternalParent);
                     break;
                 case 2:
+                    Add("モーション・ポーズを挿入", Command.InsertMotionMaterial);
+                    Add("モーション提案", Command.MotionSuggestion);
+                    Add("人物動画から生成", Command.VideoPose); Add("VMC録画", Command.VmcCapture);
+                    Add("モーションサイジング", Command.MotionSizing); Add("足IK接地", Command.AutoFootIK);
+                    Add("全身の補間カーブ", Command.ConnectCurve); Add("AI中割り", Command.Inbetween);
                     Add("登録", Command.RegisterKeys); Add("切り取り", Command.CutKeys);
                     Add("コピー", Command.CopyKeys); Add("貼り付け", Command.PasteKeys);
                     Add("列挿入", Command.InsertTimelineColumn); Add("列削除", Command.DeleteTimelineColumn);

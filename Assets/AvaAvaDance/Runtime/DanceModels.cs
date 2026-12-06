@@ -30,6 +30,7 @@ namespace AvaAvaDance
 
         sealed class Actor
         {
+            internal MaterialSpan[] materialSpans = Array.Empty<MaterialSpan>();
             internal Ava.Extensions.RigProfile rigProfile;
             internal Dictionary<Transform,int> rigJointIndices=new Dictionary<Transform,int>();
             internal Matrix4x4 rigToScene=Matrix4x4.identity;

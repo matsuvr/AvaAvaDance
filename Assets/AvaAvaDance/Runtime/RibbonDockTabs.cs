@@ -45,6 +45,7 @@ namespace AvaAvaDance
         void PresentTimelineTab(bool moving)
         {
             audioSettings.EnableInClassList("hidden", !audioDockTab);
+            RefreshMotionSummary();
             waveform.EnableInClassList("dock-audio", audioDockTab);
             timeline.EnableInClassList("hidden", audioDockTab);
             dopeSheetPane.Q("time-scroll").EnableInClassList("hidden", audioDockTab);

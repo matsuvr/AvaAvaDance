@@ -134,6 +134,7 @@ namespace AvaAvaDance
                 ["tip"] = element.tooltip ?? ""
             };
             if (element.authoredText) node["authoredText"] = true;
+            if (acceptsInput && element.enabledInHierarchy && AcceptsMotionDrop(element)) node["fileDrop"] = true;
             if (!element.enabledInHierarchy && acceptsInput && !string.IsNullOrEmpty(element.tooltip)) node["disabledTip"] = true;
             AppendControlState(element, node);
             desktopTargets[id] = element;
@@ -395,12 +396,27 @@ namespace AvaAvaDance
             }
             if (action == "drop")
             {
-                if (e != viewport || importing || exporting || physicsBaking || active != root) return;
+                if (!AcceptsMotionDrop(e) || importing || exporting || physicsBaking || importDialog != null || active != root) return;
                 foreach (string path in args["paths"]?.Values<string>() ?? Enumerable.Empty<string>())
                 {
                     if (string.IsNullOrEmpty(path) || !System.IO.Path.IsPathRooted(path)) continue;
+                    bool package = path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase);
+                    if (e == viewport && package && drawOrder.Count > 0)
+                    {
+                        ShowDialog(System.IO.Path.GetFileName(path), out var body);
+                        Action(body, AnimationLabel("モーション素材として挿入", "Insert motion material"), true, () => { CloseDialog(); OpenMotionMaterial(path); });
+                        Action(body, AnimationLabel("アバターとして読み込む", "Import avatar"), true, () => { CloseDialog(); ImportPickedPackage(path); });
+                        Action(body, AnimationLabel("キャンセル", "Cancel"), true, CloseDialog);
+                        break;
+                    }
+                    if (IsMotionMaterialPath(path) && !(package && e == viewport && drawOrder.Count == 0))
+                    {
+                        OpenMotionMaterial(path);
+                        break;
+                    }
+                    if (e != viewport) continue;
                     if (FindModelEffect(path) != null) { ImportModelEffect(path); continue; }
-                    if (IsVrm(path) || IsController(path) || path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase))
+                    if (IsVrm(path) || IsController(path) || package)
                     {
                         ImportPickedPackage(path);
                         break;

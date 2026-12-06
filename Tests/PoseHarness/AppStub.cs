@@ -5,16 +5,42 @@ using System.Text.Json;
 
 namespace UnityEngine
 {
-    [Serializable] struct Vector3 { public float x, y, z; public float sqrMagnitude => x*x+y*y+z*z; }
+    [Serializable] struct Vector3
+    {
+        public float x, y, z;
+        public float sqrMagnitude => x*x+y*y+z*z;
+        public static Vector3 operator -(Vector3 a, Vector3 b) => new() { x=a.x-b.x, y=a.y-b.y, z=a.z-b.z };
+        public static Vector3 operator *(Vector3 p, float k) => new() { x=p.x*k, y=p.y*k, z=p.z*k };
+        public static Vector3 operator /(Vector3 p, float k) => p*(1/k);
+    }
     [Serializable] struct Quaternion
     {
         public float x, y, z, w;
+        System.Numerics.Quaternion Value => new(x,y,z,w);
+        static Quaternion From(System.Numerics.Quaternion q) => new() { x=q.X, y=q.Y, z=q.Z, w=q.W };
         public static Quaternion identity => new Quaternion { w = 1 };
-        public static float Dot(Quaternion a, Quaternion b) => a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w;
+        public static float Dot(Quaternion a, Quaternion b) => System.Numerics.Quaternion.Dot(a.Value,b.Value);
+        public Quaternion normalized => From(System.Numerics.Quaternion.Normalize(Value));
+        public static Quaternion Inverse(Quaternion q) => From(System.Numerics.Quaternion.Inverse(q.Value));
+        public static Quaternion operator *(Quaternion a, Quaternion b) => From(a.Value*b.Value);
+        public static Vector3 operator *(Quaternion q, Vector3 p)
+        {
+            var v=System.Numerics.Vector3.Transform(new System.Numerics.Vector3(p.x,p.y,p.z),q.Value);
+            return new Vector3 { x=v.X, y=v.Y, z=v.Z };
+        }
     }
-    sealed class Transform { public string name; public Transform parent; }
+    sealed class Transform
+    {
+        public string name;
+        public Transform parent;
+        public Vector3 position;
+        public Quaternion rotation = Quaternion.identity;
+        public static implicit operator bool(Transform t) => t != null;
+        public Vector3 TransformPoint(Vector3 p) => p;
+        public Vector3 InverseTransformPoint(Vector3 p) => p;
+    }
     sealed class GameObject { public Transform transform; }
-    enum HumanBodyBones { LeftHand, RightHand }
+    enum HumanBodyBones { Hips, LeftHand, RightHand, LastBone }
     static class JsonUtility
     {
         static JsonSerializerOptions Options(bool pretty = false) => new JsonSerializerOptions
@@ -47,8 +73,10 @@ namespace AvaAvaDance
         public Quaternion Rotation;
         public bool PhysicsOff;
         public object Curves;
+        public static BonePose Rest => new() { Rotation = Quaternion.identity };
     }
     class AccessoryPose { }
+    struct SwitchPose { public bool Hidden; public string[] DisabledIK; }
     class MotionTrack
     {
         public long Revision => 0;
@@ -62,17 +90,34 @@ namespace AvaAvaDance
     sealed class MotionTrack<T> : MotionTrack
     {
         public T Current => (T)CurrentValue;
+        public T Sample(int at) => Current;
     }
     public sealed partial class DanceApp
     {
-        sealed class BoneBinding { public Transform Joint; public MotionTrack<BonePose> Track; }
+        sealed class BoneBinding { public Transform Joint; public MotionTrack<BonePose> Track; public Quaternion RestRotation = Quaternion.identity; }
+        sealed class RigProfile { public string sourceHash; }
+        sealed class HumanoidBindRotation
+        {
+            public Quaternion WorldBasis=Quaternion.identity, Local=Quaternion.identity;
+            public static Quaternion RotationBasis(Transform t) => t.rotation;
+        }
+        struct Matrix { public Vector3 MultiplyVector(Vector3 p) => p; }
+        static byte[] ReadMmdFile(string path) => System.IO.File.ReadAllBytes(path);
         sealed class Actor
         {
             public GameObject avatar = new GameObject { transform = new Transform { name = "Avatar" } };
             public List<BoneBinding> bones = new List<BoneBinding>();
             public List<MotionTrack> modelTracks = new List<MotionTrack>();
+            public MotionTrack<SwitchPose> modelSwitch;
             public Dictionary<HumanBodyBones, Transform> humanBones;
             public BoneBinding selectedBone;
+            public RigProfile rigProfile;
+            public Transform placementRoot;
+            public Quaternion humanForward=Quaternion.identity;
+            public float hipsHeight=1;
+            public Dictionary<Transform,HumanoidBindRotation> bindPose=new();
+            public Dictionary<Transform,Vector3> bindPositions=new();
+            public Matrix hipsParentInverse;
         }
         sealed class KeyChange { public MotionTrack Track; public int Frame, DocumentFrame; public object Before, After, PreviousDraft; public bool IsDraft; public Action<MotionTrack, bool> Replay; }
         sealed class Label { public string text; }

@@ -64,6 +64,10 @@ def run(command, log, *, cwd=ROOT, timeout=240, env=None):
 
 
 def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
+    if name == "motion-materials":
+        run([sys.executable, TESTS / "check_motion_materials.py", exe, out], log,
+            env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8"))
+        return
     if name == "desktop-motion-suggestion":
         run([sys.executable, TESTS / "check_motion_suggestion.py", exe, out], log,
             env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8"), timeout=420)

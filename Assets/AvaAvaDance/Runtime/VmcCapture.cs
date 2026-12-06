@@ -149,7 +149,7 @@ namespace AvaAvaDance
                 if (start < 0 || start > MaxFrame - take.LastFrame)
                 { info.text = AnimationLabel("録画全体が収まる挿入先フレームを指定してください。", "Choose a frame where the entire take fits."); return; }
                 try { InsertVmcTake(bindings, take, start); }
-                catch (InvalidDataException ex) { info.text = ex.Message; return; }
+                catch (Exception ex) { info.text = ex.Message; return; }
                 CloseDialog();
                 SetFrame(start);
                 status.text = AnimationLabel("VMCモーションを挿入", "Inserted VMC motion") + $"　{start}–{start + take.LastFrame}";
@@ -177,11 +177,7 @@ namespace AvaAvaDance
                 var (track, bone) = bindings.Targets[i];
                 int first = start + keys[0].Frame;
                 var frames = new SortedSet<int>(keys.Select(key => start + key.Frame)) { end };
-                foreach (int f in track.Frames.Where(f => f >= first && f <= end)) frames.Add(f);
-                if (first > 0 && track.KeyAt(first - 1) == null)
-                    changes.Add(new KeyChange { Track = track, Frame = first - 1, After = track.BaseValue(first - 1) });
-                if (end < track.Frames[^1] && track.KeyAt(end + 1) == null)
-                    changes.Add(new KeyChange { Track = track, Frame = end + 1, After = track.BaseValue(end + 1) });
+                if (first > start) changes.Add(new KeyChange { Track = track, Frame = first - 1, After = track.SampleValue(start) });
                 bool root = bone?.MotionRole == "root";
                 if (bone != null && !root) driven.Add(bone.Joint);
                 int index = 0;
@@ -198,7 +194,7 @@ namespace AvaAvaDance
                     {
                         var position = Vector3.Lerp(left.Value.Position, right.Value.Position, t);
                         var rotation = Quaternion.Slerp(left.Value.Rotation, right.Value.Rotation, t);
-                        var pose = (BonePose)track.BaseValue(f);
+                        var pose = (BonePose)track.SampleValue(start);
                         if (root)
                         {
                             var p = Quaternion.Inverse(rootRotation) * (position - rootPosition);
@@ -217,7 +213,9 @@ namespace AvaAvaDance
                     changes.Add(new KeyChange { Track = track, Frame = f, After = value });
                 }
             }
-            CommitHumanoidMotion(changes, driven, start, end, restoreIk: true);
+            var material = new PreparedMotion("VMC", end - start + 1, changes, driven);
+            PrepareInsertedIk(actor, start, material);
+            CommitMaterialInsertion(start, material.Duration, material.Keys);
         }
     }
 }

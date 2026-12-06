@@ -35,6 +35,9 @@ namespace AvaAvaDance
             Bind(Command.VideoPose, ChooseVideoPose, ModelBones);
             Bind(Command.VmcCapture, ShowVmcCapture, () => ModelBones() && actor.humanBones?.Count > 0);
             Bind(Command.MotionSuggestion, ShowMotionSuggestion, CanSuggestMotion);
+            Bind(Command.InsertMotionMaterial, OpenMotionMaterial, () => drawOrder.Any(owner => owner.avatar != null));
+            Bind(Command.ConnectCurve, () => OpenConnectionCurve(ConnectionRange(frame)), ModelBones);
+            Bind(Command.Inbetween, () => OpenConnectionInbetween(frame), CanInbetween);
             Bind(Command.AutoFootIK, () => ShowFootPlant(FootPlantRange(frame)), CanPlantFeet);
             Bind(Command.AudioMixer, ShowAudioMixer, () => !loadingWave);
             Bind(Command.WaveLip, ChooseWaveLip, () => HasMorphs() && !loadingWave);

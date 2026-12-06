@@ -58,7 +58,7 @@ namespace AvaAvaDance
                 outer = layer.clips.Find(candidate => candidate.id == outer.parent);
                 if (outer == null) yield break;
             }
-            start = Math.Max(start, outer.start);
+            start = Math.Max(start, outer.FirstFrame);
             end = outer.infinite ? end : Math.Min(end, outer.EndFrame);
             for (int at = start; at <= end; at++)
             {

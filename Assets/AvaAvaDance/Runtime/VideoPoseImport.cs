@@ -19,7 +19,7 @@ namespace AvaAvaDance
                 return;
             }
             ShowDialog("人物動画からモーションを生成", out var body);
-            body.Add(new Label("全身が映る1人の動画を選んでください。端末内で姿勢を推定し、現在のフレームから30 fpsでボーンキーを登録します。"));
+            body.Add(new Label("全身が映る1人の動画を選んでください。端末内で姿勢を推定し、30 fps のキーを現在のフレームに挿入し、後続の動きを後ろへ移動します。"));
             Action(body, "動画を選んで解析", true, () => FileAction("人物動画", BackdropVideoFilter, false,
                 path => RunProjectAction(EstimateVideoPose(path)))).name = "video-pose-open";
             Action(body, "キャンセル", true, CloseDialog);
@@ -91,7 +91,10 @@ namespace AvaAvaDance
             if (documentGeneration != document || actor != owner || frame != start || !modelMode || owner.avatar == null ||
                 owner.modelTracks.Count != revisions.Length || revisions.Any(p => p.track.Revision != p.Revision))
                 throw new InvalidOperationException("解析中に作品、モデル、フレームまたはキーが変わりました。");
-            BakeSkeleton(motion.Build(), "人物動画");
+            var material = PrepareSkeleton(owner, start, motion.Build(), "人物動画");
+            PrepareInsertedIk(owner, start, material);
+            CommitMaterialInsertion(start, material.Duration, material.Keys);
+            status.text = $"人物動画を挿入　{start}～{start + material.Duration - 1} フレーム";
         }
     }
 }

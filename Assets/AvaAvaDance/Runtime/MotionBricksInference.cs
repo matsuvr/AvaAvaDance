@@ -215,12 +215,9 @@ namespace AvaAvaDance.Inbetween
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-            _ = Task.Run(async () =>
-            {
-                await gate.WaitAsync().ConfigureAwait(false);
-                try { Release(); }
-                finally { gate.Release(); }
-            });
+            gate.Wait();
+            try { Release(); }
+            finally { gate.Release(); }
         }
     }
 

@@ -39,6 +39,7 @@ namespace AvaAvaDance
             public object Before, After;
             public Action<MotionTrack,bool> Replay;
             public bool IsDraft;
+            public bool WasMaterialGuard;
             public string Layer,Clip,SourceId;
             public int? DocumentFrame;
             public object PreviousDraft;
@@ -67,6 +68,7 @@ namespace AvaAvaDance
             Action(row, ">|", true, () => SetFrame(LastFrame())).tooltip = "最終登録フレーム";
 
             BuildWaveform(sidebar);
+            BuildMotionSummary(sidebar);
             timeline = Box(sidebar, "timeline", "timeline");
             timeline.focusable = true;
             timelinePlots.Add(timeline, () => DopeSheetState(firstFrame, firstRow, VisibleColumns, VisibleRows, FrameWidth, null));
@@ -314,6 +316,7 @@ namespace AvaAvaDance
                 }
                 change.Before=layer==null?change.Track.SnapshotKey(change.Frame):
                     layer.Source(change.SourceId).At(change.Frame)?.Into(change.Track.CurrentValue,true);
+                change.WasMaterialGuard = layer == null && change.Track.MaterialGuards.Contains(change.Frame);
                 if (!Equals(change.Before, change.After)) changes.Add(change);
             }
             if (draftEdits != null) changes.AddRange(draftEdits);
@@ -361,10 +364,20 @@ namespace AvaAvaDance
         {
             var source = forward ? redo : undo;
             if (source.Count == 0) return;
-            var changes = source.Pop();
-            (forward ? undo : redo).Push(changes);
-            if (changes[0].Replay != null) { changes[0].Replay(changes[0].Track,forward); RefreshKeyButtons(); return; }
-            foreach (var change in changes.Where(c=>!c.IsDraft)) ApplyKeyChange(change, forward ? change.After : change.Before);
+            var changes = source.Peek();
+            if (changes[0].Replay != null)
+            {
+                changes[0].Replay(changes[0].Track,forward);
+                (forward ? undo : redo).Push(source.Pop());
+                RefreshKeyButtons();
+                return;
+            }
+            (forward ? undo : redo).Push(source.Pop());
+            foreach (var change in changes.Where(c=>!c.IsDraft))
+            {
+                ApplyKeyChange(change, forward ? change.After : change.Before);
+                if (!forward && change.WasMaterialGuard) change.Track.MaterialGuards.Add(change.Frame);
+            }
             InvalidateChangedActors(changes);
             var first = changes[0];
             int destination=first.DocumentFrame??first.Frame;
@@ -388,6 +401,7 @@ namespace AvaAvaDance
 
         void RefreshKeyButtons()
         {
+            RefreshMotionStarter();
             copyButton.SetEnabled(EditKeys().Any());
             pasteButton.SetEnabled(CanPasteOriginal());
             deleteButton.SetEnabled(EditKeys().Any(k => k.frame > 0 || k.track.Target!=null));
@@ -397,6 +411,7 @@ namespace AvaAvaDance
 
         void RefreshTimelineLabels()
         {
+            RefreshMotionSummary();
             timelineRevision++;if(ribbonProfile)BuildRibbonRows();RefreshCurveViews();
             playheadRuler?.MarkDirtyRepaint(); RefreshOutliner();
             waveform?.MarkDirtyRepaint();

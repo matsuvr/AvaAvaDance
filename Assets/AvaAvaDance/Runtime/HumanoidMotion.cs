@@ -16,42 +16,44 @@ namespace AvaAvaDance
         {
             if (!modelMode || actor.avatar==null || actor.humanBones.Count==0)
                 throw new InvalidDataException("モデル操作で Humanoid モデルを選択してください。");
-            using var input=File.OpenRead(path);
-            if (input.Length==0 || input.Length>UnityPackageReader.MaxFileBytes)
-                throw new InvalidDataException("モーションファイルのサイズが範囲外です。");
-            string ext=Path.GetExtension(path).ToLowerInvariant();
-            if (ext==".fbx")
-            {
-                var bytes=new byte[(int)input.Length]; ReadFully(input,bytes,bytes.Length);
-                string metaPath=path+".meta";
-                string meta=File.Exists(metaPath) && new FileInfo(metaPath).Length<=4*1024*1024 ? File.ReadAllText(metaPath) : null;
-                FbxNative.ReadMotion(bytes,meta,clip=>BakeSkeleton(clip,"FBX"));
-            }
-            else if (ext==".bvh")
-            {
-                using var reader=new StreamReader(input);
-                BakeSkeleton(BvhMotionReader.Read(reader),"BVH");
-            }
-            else BakeMuscles(HumanoidAnimCurves.Read(input));
+            var material = ReadHumanoidMotion(actor, frame, ReadMaterialFile(path), true);
+            ApplyPreparedMotion(material, frame);
         }
 
-        int ImportedLastFrame(double duration, int tracks)
+        PreparedMotion ReadHumanoidMotion(Actor owner, int start, UnityPackageReader.PackageAsset asset, bool includeExisting = false)
+        {
+            using var input = new MemoryStream(asset.Data, false);
+            switch (Path.GetExtension(asset.Path).ToLowerInvariant())
+            {
+                case ".fbx":
+                    PreparedMotion material = null;
+                    FbxNative.ReadMotion(asset.Data, asset.Meta, clip => material = PrepareSkeleton(owner, start, clip, "FBX", includeExisting));
+                    return material;
+                case ".bvh":
+                    using (var reader = new StreamReader(input))
+                        return PrepareSkeleton(owner, start, BvhMotionReader.Read(reader), "BVH", includeExisting);
+                default:
+                    return PrepareMuscles(owner, start, HumanoidAnimCurves.Read(input), includeExisting);
+            }
+        }
+
+        static int ImportedLastFrame(double duration, int tracks, int start)
         {
             double frames=duration*30;
             if (Math.Abs(frames-Math.Round(frames))<0.0001) frames=Math.Round(frames);
-            if (!double.IsFinite(frames) || frames<0 || frames>MaxFrame-frame || (Math.Ceiling(frames)+1)*tracks>MaxHumanoidKeys)
+            if (!double.IsFinite(frames) || frames<0 || frames>MaxFrame-start || (Math.Ceiling(frames)+1)*tracks>MaxHumanoidKeys)
                 throw new InvalidDataException("モーションが編集可能なフレーム数またはキー数を超えています。");
             return (int)Math.Ceiling(frames);
         }
 
-        void BakeSkeleton(HumanoidSkeletonMotion clip,string format)
+        PreparedMotion PrepareSkeleton(Actor owner, int start, HumanoidSkeletonMotion clip, string format, bool includeExisting = false)
         {
-            var bindings=actor.bones.ToDictionary(b=>b.Joint);
-            var mapped=clip.Bones.Where(k=>actor.humanBones.TryGetValue(k.Key,out var t) && bindings.ContainsKey(t)).ToArray();
+            var bindings=owner.bones.ToDictionary(b=>b.Joint);
+            var mapped=clip.Bones.Where(k=>owner.humanBones.TryGetValue(k.Key,out var t) && bindings.ContainsKey(t)).ToArray();
             if (mapped.Length==0) throw new InvalidDataException("モデルと対応する Humanoid ボーンがありません。");
-            int last=ImportedLastFrame(clip.Duration,mapped.Length);
+            int last=ImportedLastFrame(clip.Duration,mapped.Length,start);
             if ((long)(last+1)*clip.Parents.Length>16000000) throw new InvalidDataException("モーションの関節数が大きすぎます。");
-            var driven=mapped.Select(k=>actor.humanBones[k.Key]).ToHashSet();
+            var driven=mapped.Select(k=>owner.humanBones[k.Key]).ToHashSet();
             var indices=mapped.Select((k,i)=>(k.Value,i)).ToDictionary(x=>x.Value,x=>x.i);
             var parents=new int[mapped.Length];
             var inverseRest=new Quaternion[mapped.Length];
@@ -66,10 +68,10 @@ namespace AvaAvaDance
                 while (p>=0 && !indices.ContainsKey(p)) p=clip.Parents[p];
                 parents[i]=p<0 ? -1 : indices[p];
                 inverseRest[i]=Quaternion.Inverse(clip.Rest[n].rotation)*clip.Facing;
-                var joint=actor.humanBones[mapped[i].Key];
+                var joint=owner.humanBones[mapped[i].Key];
                 bones[i]=bindings[joint];
-                var bind=actor.bindPose[joint];
-                basis[i]=Quaternion.Inverse(actor.humanForward)*bind.WorldBasis;
+                var bind=owner.bindPose[joint];
+                basis[i]=Quaternion.Inverse(owner.humanForward)*bind.WorldBasis;
                 offset[i]=Quaternion.Inverse(bones[i].RestRotation)*bind.Local;
             }
             var changes=new List<KeyChange>((last+1)*mapped.Length);
@@ -82,28 +84,27 @@ namespace AvaAvaDance
                     int p=parents[i], n=mapped[i].Value;
                     var rotation=p<0 ? delta[i] : Quaternion.Inverse(delta[p])*delta[i];
                     var track=bones[i].Track;
-                    var pose=track.Sample(frame+f);
+                    var pose=track.Sample(includeExisting ? start+f : start);
                     pose.Rotation=(offset[i]*Quaternion.Inverse(basis[i])*rotation*basis[i]).normalized;
                     if (mapped[i].Key==HumanBodyBones.Hips)
                     {
                         Vector3 move=clip.World[n].GetColumn(3)-clip.Rest[n].GetColumn(3);
-                        pose.Position=actor.hipsParentInverse.MultiplyVector(actor.humanForward*(fromSource*move)*(actor.hipsHeight/clip.Height));
+                        pose.Position=owner.hipsParentInverse.MultiplyVector(owner.humanForward*(fromSource*move)*(owner.hipsHeight/clip.Height));
                     }
                     pose.Curves=null;
                     if (!ValidPose(pose)) throw new InvalidDataException("Humanoid の姿勢が編集可能範囲外です。");
-                    changes.Add(new KeyChange {Track=track,Frame=frame+f,After=pose});
+                    changes.Add(new KeyChange {Track=track,Frame=start+f,After=pose});
                 }
             }
-            CommitHumanoidMotion(changes,driven,frame,frame+last);
-            status.text=$"{format} 読込　{driven.Count} ボーン　{frame}～{frame+last} フレーム";
+            return new PreparedMotion(format, last + 1, changes, driven);
         }
 
-        void BakeMuscles(HumanoidAnimCurves curves)
+        PreparedMotion PrepareMuscles(Actor owner, int start, HumanoidAnimCurves curves, bool includeExisting)
         {
-            var roles=actor.humanBones.OrderBy(k=>Depth(k.Value)).ToArray();
-            if (Enumerable.Range(0,(int)HumanBodyBones.LastBone).Any(i=>HumanTrait.RequiredBone(i) && !actor.humanBones.ContainsKey((HumanBodyBones)i)))
+            var roles=owner.humanBones.OrderBy(k=>Depth(k.Value)).ToArray();
+            if (Enumerable.Range(0,(int)HumanBodyBones.LastBone).Any(i=>HumanTrait.RequiredBone(i) && !owner.humanBones.ContainsKey((HumanBodyBones)i)))
                 throw new InvalidDataException("anim には Unity Humanoid の必須ボーンが揃ったモデルが必要です。");
-            ImportedLastFrame(curves.Duration,roles.Length);
+            ImportedLastFrame(curves.Duration,roles.Length,start);
             var root=new GameObject("Humanoid motion");
             Avatar avatar=null;
             try
@@ -112,7 +113,7 @@ namespace AvaAvaDance
                 var parents=new int[roles.Length];
                 var rest=new Matrix4x4[roles.Length];
                 var indices=roles.Select((k,i)=>(k.Value,i)).ToDictionary(x=>x.Value,x=>x.i);
-                var facing=Quaternion.Inverse(actor.humanForward);
+                var facing=Quaternion.Inverse(owner.humanForward);
                 for (int i=0; i<roles.Length; i++)
                 {
                     var joint=roles[i].Value;
@@ -121,7 +122,7 @@ namespace AvaAvaDance
                     int p=parents[i]=parent==null ? -1 : indices[parent];
                     var t=transforms[i]=new GameObject(roles[i].Key.ToString()).transform;
                     t.SetParent(p<0 ? root.transform : transforms[p],false);
-                    t.SetPositionAndRotation(facing*actor.bindPositions[joint],facing*actor.bindPose[joint].WorldBasis);
+                    t.SetPositionAndRotation(facing*owner.bindPositions[joint],facing*owner.bindPose[joint].WorldBasis);
                     rest[i]=Matrix4x4.TRS(t.localPosition,t.localRotation,Vector3.one);
                 }
                 avatar=HumanoidLoader.BuildHumanAvatarFromMap(root.transform,roles.Select((k,i)=>(transforms[i],k.Key)));
@@ -138,7 +139,7 @@ namespace AvaAvaDance
                     for (int i=0; i<local.Length; i++)
                         local[i]=Matrix4x4.TRS(transforms[i].localPosition,transforms[i].localRotation,Vector3.one);
                 }
-                BakeSkeleton(new HumanoidSkeletonMotion(roles.Select(k=>k.Key.ToString()).ToArray(),parents,rest,curves.Duration,Sample),"anim");
+                return PrepareSkeleton(owner, start, new HumanoidSkeletonMotion(roles.Select(k=>k.Key.ToString()).ToArray(),parents,rest,curves.Duration,Sample),"anim",includeExisting);
             }
             finally { if (avatar) Destroy(avatar); Destroy(root); }
 

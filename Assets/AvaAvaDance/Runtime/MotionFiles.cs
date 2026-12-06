@@ -18,7 +18,7 @@ namespace AvaAvaDance
         [Serializable]
         sealed class SavedMotion
         {
-            public string specVersion, scope, model;
+            public string specVersion, scope, model, rigHash;
             public List<SavedTrack> tracks;
         }
 
@@ -28,6 +28,7 @@ namespace AvaAvaDance
             public string name,id,activeLayer,activeClip;
             public MotionLayer[] layers;
             public int[] frames;
+            public int[] materialGuards;
             public BonePose[] poses;
             public AccessoryPose[] props;
             public CameraPose[] cameras;
@@ -132,7 +133,7 @@ namespace AvaAvaDance
             var tracks = owner != null ? owner.modelTracks : sceneTracks;
             var motion = new SavedMotion {
                 specVersion = AvaGlb.Version, scope = owner != null ? "model" : "scene",
-                model = owner?.avatar.name, tracks = new List<SavedTrack>(draft && contentOnly ? 0 : tracks.Count)
+                model = owner?.avatar.name, rigHash = owner?.rigProfile?.sourceHash, tracks = new List<SavedTrack>(draft && contentOnly ? 0 : tracks.Count)
             };
             foreach (var track in tracks)
             {
@@ -149,6 +150,7 @@ namespace AvaAvaDance
             if (!draft)
             {
                 saved.id = track.Id;
+                if (track.MaterialGuards.Count > 0) saved.materialGuards = track.MaterialGuards.OrderBy(f => f).ToArray();
                 saved.activeLayer = contentOnly ? null : track.ActiveLayer;
                 saved.activeClip = contentOnly ? null : track.ActiveClip;
                 saved.layers = track.Layers.ToArray();
@@ -250,6 +252,9 @@ namespace AvaAvaDance
                 }
                 if(!draft)
                 {
+                    if (saved.materialGuards?.Length > 0 && (!model || saved.materialGuards.Length > saved.frames.Length ||
+                        saved.materialGuards.Any(f => f <= 0 || Array.BinarySearch(saved.frames, f) < 0)))
+                        throw new InvalidDataException("素材の境界キーがトラックと一致しません。");
                     if(saved.layers?.Length>0)
                     {
                         if(!track.SupportsLayers || saved.layers.Length>256 || saved.layers.Any(l=>l==null) || saved.layers.Select(l=>l.id).Distinct().Count()!=saved.layers.Length ||
@@ -299,8 +304,9 @@ namespace AvaAvaDance
                     var key = entry.Value.keys[i];
                     track.Write(key.Key, key.Value);
                 }
+                if (saved.materialGuards != null) track.MaterialGuards.UnionWith(saved.materialGuards);
             }
-            if(!draft) InvalidateDynamics();
+            if (!draft) { if (model) actor.materialSpans = Array.Empty<MaterialSpan>(); InvalidateDynamics(); }
             DiscardHistory(undo, loaded.ContainsKey); DiscardHistory(redo, loaded.ContainsKey);
         }
 
@@ -314,7 +320,8 @@ namespace AvaAvaDance
             if (value is float weight) return float.IsFinite(weight);
             if (value is CameraPose camera)
                 return CurveSet.Valid(camera.Curves) && VectorOK(camera.Center) && VectorOK(camera.Angles) && Mathf.Abs(camera.Distance) <= 100000
-                    && camera.ViewAngle >= 1 && camera.ViewAngle <= 135;
+                    && camera.ViewAngle >= 1 && camera.ViewAngle <= 135 && (camera.boundary == null || camera.boundary.Length == 0 ||
+                        camera.HasBoundary && ValidPose(camera.boundary[0].Pose));
             if (value is BonePose bone)
                 return CurveSet.Valid(bone.Curves) && VectorOK(bone.Position) && Mathf.Abs(Quaternion.Dot(bone.Rotation, bone.Rotation) - 1) < .001f;
             var lamp = (LightPose)value;

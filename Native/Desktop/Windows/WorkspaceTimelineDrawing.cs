@@ -118,6 +118,7 @@ internal sealed partial class WorkspaceView
             switch (state.GetProperty("kind").GetString())
             {
                 case "transport": DrawTransport(d, size.Width, state); break;
+                case "materials": DrawMaterials(d, size, state); break;
                 case "sheet": DrawSheet(d, size, state, pixelsPerDip); break;
                 case "tracks": d.DrawRectangle(header, null, new Rect(0,0,size.Width,19)); break;
             }
@@ -125,6 +126,23 @@ internal sealed partial class WorkspaceView
         }
         private static void Vertical(DrawingContext d, Pen pen, double x, double from, double to) =>
             d.DrawLine(pen, new Point(x,from), new Point(x,to));
+
+        private static void DrawMaterials(DrawingContext d, Size size, JsonElement state)
+        {
+            bool selectedActor = state.GetProperty("selected").GetBoolean();
+            d.DrawRectangle(selectedActor ? active : odd, null, new Rect(size));
+            int first = state.GetProperty("first").GetInt32();
+            double names = state.GetProperty("nameWidth").GetDouble(), spacing = state.GetProperty("spacing").GetDouble();
+            double X(int frame) => names + (frame - first) * spacing;
+            var spans = state.GetProperty("spans");
+            for (int i = 0; i < spans.GetArrayLength(); i += 2)
+            {
+                double left = X(spans[i].GetInt32()), right = X(spans[i + 1].GetInt32() + 1);
+                d.DrawRectangle(selectedActor ? selected : key, null, new Rect(left, size.Height * .35, Math.Max(2, right - left), size.Height * .3));
+            }
+            double cursor = X(state.GetProperty("frame").GetInt32()) + spacing / 2;
+            if (cursor >= names) Vertical(d, playhead, cursor, 0, size.Height);
+        }
 
         private static void DrawTransport(DrawingContext d, double width, JsonElement s)
         {

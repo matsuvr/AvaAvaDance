@@ -81,6 +81,7 @@ namespace AvaAvaDance
             ChangeMode(true);
             var owner = actor;
             var hip = owner.bones.Single(b => b.Joint == owner.humanBones[HumanBodyBones.Hips]).Track;
+            if (!prefab) await CheckInsertedPoseGap(owner, hip);
             var arm = owner.bones.Single(b => b.Joint == owner.humanBones[HumanBodyBones.LeftUpperArm]).Track;
             var knee = owner.bones.Single(b => b.Joint == owner.humanBones[HumanBodyBones.LeftLowerLeg]).Track;
             int[] authored = { 12, 35, 39, 42, 112, 138, 158 };
@@ -114,21 +115,22 @@ namespace AvaAvaDance
             StartCoroutine(RunInbetween(owner, anchors, prefab, true, true, prefab, false, prefab,
                 (stage, ms) => Debug.Log($"AVA_INBETWEEN_STAGE {(prefab ? "prefab" : "VRM")} {stage}_ms={ms:F2}")));
             while (inbetweenCancel != null) await Task.Yield();
-            InbetweenCheck(undo.Count == previous + 1 && hip.Layers.Count == 1 && arm.Layers.Count == 1,
+            InbetweenCheck(undo.Count == previous + 1 && hip.Layers.Count == 0 && arm.Layers.Count == 0,
                 "Generated keys did not arrive in a single edit: " + status.text);
             for (int i = 0; i < protectedTimes.Length; i++)
                 InbetweenCheck(SameInbetweenPose(hip.Sample(protectedTimes[i]), before[i]), "Protected pose changed at " + protectedTimes[i]);
-            InbetweenCheck(hip.Frames.SequenceEqual(authored.Prepend(0)), "A base key was inserted or replaced.");
+            InbetweenCheck(hip.Frames.Any(at => at > 12 && at < 35) && authored.All(hip.Frames.Contains),
+                "The inbetween was not inserted into editable base keys.");
             var generated = arm.Sample(25);
             InbetweenCheck(!SameInbetweenPose(generated, previousArm), "Generated motion matches the original curve.");
-            int keyCount = owner.modelTracks.Sum(t => t.Layers.SelectMany(l => l.keys).Count());
+            int keyCount = owner.modelTracks.Sum(t => t.Frames.Count(f => f > 12 && f < 138 && !authored.Contains(f)));
             if (prefab) InbetweenCheck(keyCount < 127 * (owner.humanBones.Count + owner.ikChains.Count),
                 "Key reduction did not remove any samples.");
             Debug.Log($"AVA_INBETWEEN_TIMELINE {(prefab ? "prefab" : "VRM")} elapsed_ms={clock.ElapsedMilliseconds} keys={keyCount}");
             ApplyHistory(false);
-            InbetweenCheck(hip.Layers.Count == 0 && SameInbetweenPose(arm.Sample(25), previousArm), "Undo left generated motion.");
+            InbetweenCheck(hip.Frames.SequenceEqual(authored.Prepend(0)) && SameInbetweenPose(arm.Sample(25), previousArm), "Undo left generated motion.");
             ApplyHistory(true);
-            InbetweenCheck(hip.Layers.Count == 1 && SameInbetweenPose(arm.Sample(25), generated), "Redo changed generated motion.");
+            InbetweenCheck(hip.Layers.Count == 0 && SameInbetweenPose(arm.Sample(25), generated), "Redo changed generated motion.");
             string path = Path.Combine(directory, "inbetween-" + (prefab ? "prefab" : "vrm") + ".avaproject");
             string track = arm.Id;
             await SaveProjectAsync(path, new UniGLTF.RuntimeOnlyAwaitCaller());
@@ -139,6 +141,34 @@ namespace AvaAvaDance
 
         static bool SameInbetweenPose(BonePose a, BonePose b) =>
             (a.Position - b.Position).sqrMagnitude < 1e-10f && Mathf.Abs(Quaternion.Dot(a.Rotation, b.Rotation)) > .999999f;
+
+        async Task CheckInsertedPoseGap(Actor owner, MotionTrack<BonePose> hip)
+        {
+            var left = BonePose.Rest;
+            left.Rotation = Quaternion.Euler(0, -35, 0);
+            var right = BonePose.Rest;
+            right.Position = owner.hipsParentInverse.MultiplyVector(owner.humanForward * Vector3.forward * owner.hipsHeight * .35f);
+            right.Rotation = Quaternion.Euler(0, 45, 0);
+            CommitMaterialInsertion(8, 1, new[] { new KeyChange { Track = hip, Frame = 8, After = left } });
+            CommitMaterialInsertion(18, 1, new[] { new KeyChange { Track = hip, Frame = 18, After = right } });
+            int[] bounds = { 8, 18 };
+            InbetweenCheck(hip.MaterialGuards.Contains(9) && hip.MaterialGuards.Contains(17) &&
+                InbetweenAnchors(owner, 8, 18, true).SequenceEqual(bounds), "Ripple guards became gap anchors.");
+            CommitKeys(new[] { new KeyChange { Track = hip, Frame = 17, After = left } });
+            InbetweenCheck(InbetweenAnchors(owner, 8, 18, true).SequenceEqual(new[] { 8, 17, 18 }),
+                "A modified guard was not treated as an authored pose.");
+            ApplyHistory(false);
+            int history = undo.Count;
+            StartCoroutine(RunInbetween(owner, bounds, false, true, true, true, false, true, gap: true));
+            while (inbetweenCancel != null) await Task.Yield();
+            InbetweenCheck(undo.Count == history + 1 && !hip.MaterialGuards.Contains(9) && !hip.MaterialGuards.Contains(17) &&
+                SameInbetweenPose(hip.Sample(8), left) && SameInbetweenPose(hip.Sample(18), right),
+                "Gap generation did not connect both material endpoints: " + status.text);
+            ApplyHistory(false);
+            InbetweenCheck(hip.MaterialGuards.Contains(9) && hip.MaterialGuards.Contains(17), "Undo did not restore the guard poses.");
+            ApplyHistory(false);
+            ApplyHistory(false);
+        }
 
         static void CheckInbetweenMath()
         {

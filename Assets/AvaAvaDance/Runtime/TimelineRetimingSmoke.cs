@@ -93,6 +93,7 @@ namespace AvaAvaDance
                 Check(Equals(morph.KeyAt(1), .8f) && morph.CurveAt(1).Equals(curve), "avamotion restores retimed morph curve");
                 Check(bone.ActiveLayer == layer.id && bone.ActiveClip == first.id && bone.EditFrames.SequenceEqual(new[] { 0, 1, 2 }) &&
                     bone.Target.clips.Count == 2 && bone.Target.clips.All(c => c.source == shared.id), "avamotion restores shared clip sources and active target");
+                CheckMaterialRipple(bone, morph);
                 Debug.Log("AVA_TIMELINE_RETIMING PASS compression, overwrites, metadata, one-step undo/redo, shared layer source and avamotion round trip");
             }
             finally
@@ -114,6 +115,92 @@ namespace AvaAvaDance
                 startedAt = playback.playing ? Time.unscaledTimeAsDouble - elapsed : playback.startedAt;
                 if (playback.playing) { playing = true; playButton.text = "停止"; PlayAudioAt(frame); }
                 status.text = oldStatus;
+            }
+        }
+
+        void CheckMaterialRipple(MotionTrack<BonePose> observer, MotionTrack<float> morph)
+        {
+            void Check(bool success, string name)
+            { if (!success) throw new InvalidOperationException("Material ripple: " + name); }
+            const int cut = 11, length = 5;
+            var target = actor.bones[0].Track;
+            var before = target.Frames.ToDictionary(f => f, target.SnapshotKey);
+            var edits = Enumerable.Range(cut, length).Select(f => new KeyChange {
+                Track = target, Frame = f, After = new BonePose { Position = new Vector3(f, 0, 0), Rotation = Quaternion.identity }
+            }).ToArray();
+            var oldMarks = bookmarks.ToArray();
+            var oldMemos = bookmarkMemos.ToArray();
+            var passive = Enumerable.Range(0, 96).Select(i => observer.Sample(i)).ToArray();
+            var face = Enumerable.Range(0, 96).Select(i => morph.Sample(i)).ToArray();
+            int history = undo.Count;
+            var targetLayer = new MotionLayer { name = "Ripple destination layer" };
+            targetLayer.Write(cut, new BonePose { Position = Vector3.right, Rotation = Quaternion.Euler(0, 48, 0) });
+            target.Layers.Add(targetLayer);
+            var oldAudio = soundtrack.clip;
+            int oldStart = audioStartFrame;
+            var sample = AudioClip.Create("Ripple test", 48000, 1, 48000, false);
+            var source = gameObject.AddComponent<AudioSource>();
+            var mix = new MixClip { id = Guid.NewGuid().ToString("N"), name = "Cue", start = cut };
+            var camera = new MotionTrack<CameraPose>("Ripple camera", CameraPose.Initial, CameraPose.Blend, _ => { });
+            var dormant = CameraPose.Initial; dormant.Inactive = true; dormant.Distance = 50;
+            var arrival = CameraPose.Initial; arrival.Distance = 72;
+            camera.Write(cut, dormant); camera.Write(35, arrival);
+            var distances = Enumerable.Range(0, 48).Select(i => camera.Sample(i).Distance).ToArray();
+            try
+            {
+                sceneTracks.Add(camera);
+                soundtrack.clip = sample; audioStartFrame = 0;
+                source.playOnAwake = false; source.clip = sample; mixTracks.Add((mix, source));
+                bookmarks.Clear(); bookmarkMemos.Clear();
+                bookmarks.Add(MaxFrame);
+                try { CommitMaterialInsertion(cut, length, edits); throw new InvalidOperationException("overflow accepted"); }
+                catch (ArgumentOutOfRangeException) { }
+                Check(undo.Count == history && target.Frames.Count == before.Count && before.All(k => Equals(k.Value, target.SnapshotKey(k.Key))) &&
+                    observer.Target.clips[1].start == 20, "overflow is atomic across owners");
+                bookmarks.Clear(); bookmarks.Add(cut); bookmarks.Add(cut + length); bookmarkMemos.Add(cut, "目印");
+                CommitMaterialInsertion(cut, length, edits);
+                void CheckInserted()
+                {
+                    Check(undo.Count == history + 1 && edits.All(e => target.KeyAt(e.Frame) != null &&
+                        Vector3.Distance(target.Sample(e.Frame).Position, ((BonePose)e.After).Position) < .0001f &&
+                        Quaternion.Angle(target.Sample(e.Frame).Rotation, ((BonePose)e.After).Rotation) < .05f),
+                        "composed material poses with an existing layer in one undo group");
+                    Check(bookmarks.SetEquals(new[] { cut + length, cut + length * 2 }) && bookmarkMemos[cut + length] == "目印",
+                        "bookmarks and memos shift together");
+                    Check(audioStartFrame == 0 && mix.start == cut + length, "crossing soundtrack stays in place and a later cue moves");
+                    Check(camera.KeyAt(cut + length) is CameraPose inactive && inactive.Inactive && inactive.Distance == dormant.Distance,
+                        "disabled camera key retains its value at its new frame");
+                    Check(observer.Target.clips[1].start == 20 + length && observer.EditFrames.SequenceEqual(new[] { 0, 1, 2 }),
+                        "shared clip sources retain local time");
+                    for (int i = 0; i < passive.Length; i++)
+                    {
+                        int original = i < cut ? i : Math.Max(cut, i - length);
+                        Check(Vector3.Distance(observer.Sample(i).Position, passive[original].Position) < .0005f &&
+                            Quaternion.Angle(observer.Sample(i).Rotation, passive[original].Rotation) < .06f &&
+                            Mathf.Abs(morph.Sample(i) - face[original]) < .0001f, "passive curve and clip at " + i);
+                        if (i < distances.Length) Check(Math.Abs(camera.Sample(i).Distance - distances[original]) < .0001f,
+                            "disabled camera key and visible hold at " + i);
+                    }
+                }
+                CheckInserted();
+                var copy = JsonUtility.FromJson<MotionLayer>(JsonUtility.ToJson(observer.Target));
+                copy.Validate();
+                Check(copy.clips[0].Map(cut + 2, out float held, out _) && held == 1, "clip holds survive serialization");
+                ApplyHistory(false);
+                Check(before.Count == target.Frames.Count && before.All(k => Equals(k.Value, target.SnapshotKey(k.Key))) &&
+                    observer.Target.clips[1].start == 20 && bookmarks.Contains(cut) && bookmarkMemos[cut] == "目印" &&
+                    mix.start == cut && audioStartFrame == 0, "undo restores owners and metadata");
+                ApplyHistory(true); CheckInserted();
+            }
+            finally
+            {
+                if (undo.Count > history) ApplyHistory(false);
+                target.Layers.Remove(targetLayer);
+                sceneTracks.Remove(camera);
+                mixTracks.Remove((mix, source)); soundtrack.clip = oldAudio; audioStartFrame = oldStart;
+                Destroy(source); Destroy(sample);
+                bookmarks.Clear(); bookmarks.UnionWith(oldMarks);
+                bookmarkMemos.Clear(); foreach (var pair in oldMemos) bookmarkMemos.Add(pair.Key, pair.Value);
             }
         }
     }

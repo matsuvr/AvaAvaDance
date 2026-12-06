@@ -61,6 +61,9 @@ Require(completed == 100 && motion.Length == MotionSuggestionProtocol.ResultValu
     "100 denoising steps and finite SOMA30 motion");
 int rest = MotionSuggestionProtocol.RestValues, stride = MotionSuggestionProtocol.FrameValues;
 Require(!motion.AsSpan(rest, stride).SequenceEqual(motion.AsSpan(rest + (frames - 1) * stride, stride)), "Pose changes across frames");
+var single = denoiser.Propose(first, 1, 17, _ => { }, CancellationToken.None);
+Require(single.Length == MotionSuggestionProtocol.ResultValues(1) && single.All(float.IsFinite),
+    "A one-frame gap receives exactly one finite pose");
 Console.WriteLine("PASS Kimodo SOMA30 inference");
 
 using var host = new MotionSuggestionHost();

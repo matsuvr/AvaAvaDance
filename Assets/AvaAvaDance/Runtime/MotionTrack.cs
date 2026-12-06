@@ -8,9 +8,11 @@ namespace AvaAvaDance
     {
         public string Name { get; internal set; }
         internal long Revision;
+        internal readonly HashSet<int> MaterialGuards = new();
         protected MotionTrack(string name) { Name = name; }
         public abstract IList<int> Frames { get; }
         internal virtual bool EnabledKey(int frame)=>true;
+        internal bool SamplesKey(int frame) => EnabledKey(frame) || KeyAt(frame) is CameraPose pose && pose.HasBoundary;
         public abstract void Seek(float frame);
         public abstract object SampleValue(float frame);
         public abstract object KeyAt(int frame);
@@ -43,7 +45,7 @@ namespace AvaAvaDance
                 int end = Frames[i];
                 if (i>0 && CurveAt(end).custom)
                     for (int f=Frames[i-1]+1; f<end; f++) yield return f;
-                if(EnabledKey(end))yield return end;
+                if(SamplesKey(end))yield return end;
             }
         }
         protected object StoreCurve(int frame, object value)
@@ -110,17 +112,24 @@ namespace AvaAvaDance
             int next=low+1;
             if(inactiveKeys>0)
             {
-                while(low>=0 && !EnabledKey(keys.Keys[low]))low--;
-                while(next<keys.Count && !EnabledKey(keys.Keys[next]))next++;
-                if(low<0)return next==keys.Count?initial:keys.Values[next];
+                while(low>=0 && !SamplesKey(keys.Keys[low]))low--;
+                while(next<keys.Count && !SamplesKey(keys.Keys[next]))next++;
+                if(low<0)return next==keys.Count?initial:SampledKey(next);
             }
-            T value = keys.Values[low];
+            T value = SampledKey(low);
             if (next < keys.Count && frame > keys.Keys[low])
             {
                 float t = (float)(frame - keys.Keys[low]) / (keys.Keys[next] - keys.Keys[low]);
-                value = blend(value, keys.Values[next], CurveAt(keys.Keys[next]).Evaluate(t));
+                value = blend(value, SampledKey(next), CurveAt(keys.Keys[next]).Evaluate(t));
             }
             return value;
+        }
+
+        T SampledKey(int index)
+        {
+            var value = keys.Values[index];
+            return inactiveKeys > 0 && value is CameraPose pose && pose.Inactive && pose.HasBoundary
+                ? (T)(object)pose.boundary[0].Pose : value;
         }
 
         public override object KeyAt(int frame) => keys.TryGetValue(frame, out var value) ? (object)value : null;
@@ -131,6 +140,7 @@ namespace AvaAvaDance
         {
             if (frame == 0 && value == null) return;
             Revision++;
+            MaterialGuards.Remove(frame);
             if(typeof(T)==typeof(CameraPose))
             {
                 if(KeyAt(frame) is CameraPose old && old.Inactive)inactiveKeys--;
@@ -162,12 +172,31 @@ namespace AvaAvaDance
     }
 
     [Serializable]
+    internal struct CameraBoundary
+    {
+        public Vector3 center, angles;
+        public float distance, viewAngle;
+        public bool perspective;
+        public CurveSet curves;
+        internal CameraBoundary(CameraPose pose)
+        {
+            center = pose.Center; angles = pose.Angles; distance = pose.Distance; viewAngle = pose.ViewAngle;
+            perspective = pose.Perspective; curves = pose.Curves;
+        }
+        internal CameraPose Pose => new CameraPose {
+            Center = center, Angles = angles, Distance = distance, ViewAngle = viewAngle, Perspective = perspective, Curves = curves
+        };
+    }
+
+    [Serializable]
     internal struct CameraPose
     {
         public Vector3 Center, Angles;
         public float Distance, ViewAngle;
         public bool Perspective,Inactive;
         public CurveSet Curves;
+        public CameraBoundary[] boundary;
+        internal bool HasBoundary => boundary?.Length == 1;
         public static CameraPose Initial => new CameraPose
         {
             Center = new Vector3(0, 10, 0), Distance = 45, ViewAngle = 30, Perspective = true

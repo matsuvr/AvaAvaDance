@@ -127,9 +127,10 @@ def check(application, directory):
             assert abs(hip[start]["Position"]["X"] - .12) < .0001
             assert abs(hip[start]["Position"]["Y"] - .08) < .0001
             assert abs(base[start]["Position"]["X"] - .1) < .0001
-            end = max(face)
+            end = max(face) - 1
+            duration = end - start + 1
             assert end >= start + 4 and abs(hip[end]["Rotation"]["Z"] - .6) < .0001
-            assert hip[start + 300] == original and face[start]["Weight"] == face[end]["Weight"] == .75
+            assert hip[start + 300 + duration] == original and hip[start + duration] == original and face[start]["Weight"] == face[end]["Weight"] == .75
             api.call("transport", action="seek", frame=end)
             assert abs(api.call("keys", owner=owner, track=hips)["current"]["Position"]["X"] - .4) < .0001
             api.call("transport", action="undo")

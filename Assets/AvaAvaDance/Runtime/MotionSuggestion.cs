@@ -19,6 +19,7 @@ namespace AvaAvaDance
             int japaneseContext, out int progress);
 
         long motionSuggestionRequest;
+        Action renderMotionSuggestion;
 
         bool CanSuggestMotion() => NativeDesktopActive && DesktopCallbacks.Address(MotionSuggestionProtocol.Callback) != IntPtr.Zero &&
             modelMode && actor?.avatar != null && actor.hipsHeight > 1e-5f && actor.humanBones.ContainsKey(HumanBodyBones.Hips);
@@ -27,6 +28,17 @@ namespace AvaAvaDance
 
         void ShowMotionSuggestion()
         {
+            if (!CanSuggestMotion()) return;
+            var gap = MotionGap(actor, frame);
+            ShowMotionSuggestion(gap?.first ?? -1, gap?.last ?? -1, false);
+        }
+
+        void ShowMotionSuggestion(int leftAnchor, int rightAnchor, bool fill = true)
+        {
+            if (!CanSuggestMotion()) return;
+            bool hasGap = leftAnchor >= 0 && rightAnchor <= MaxFrame && rightAnchor - leftAnchor > 1 &&
+                rightAnchor - leftAnchor - 1 <= MotionSuggestionProtocol.MaxFrames;
+            bool fitGap = hasGap && fill;
             var owner = actor;
             var document = documentGeneration;
             var placement = owner.rigToScene;
@@ -34,27 +46,44 @@ namespace AvaAvaDance
             var callback = DesktopCallbacks.Bind<MotionSuggestionCallback>(MotionSuggestionProtocol.Callback);
             int japaneseContext = workspaceLanguage == "ja" ? 1 : 0;
             var dialog = ShowDialog(MotionSuggestionTitle, out var body);
+            dialog.AddToClassList("motion-suggestion-dialog");
             var prompt = new TextField(AnimationLabel("どんな動きにしますか？", "Describe the motion")) {
                 name = "motion-suggestion-prompt", maxLength = MotionSuggestionProtocol.MaxPromptBytes
             };
             string inputLimits = AnimationLabel("日本語は100文字まで、その他は100トークンまで。",
                 "Up to 100 Japanese characters or 100 tokens in other languages.");
             var usageLabel = new Label(inputLimits) { name = "motion-suggestion-usage" };
-            var seconds = new IntegerField(AnimationLabel("長さ（秒）", "Duration (seconds)")) {
-                name = "motion-suggestion-duration", value = 4
+            var seconds = new FloatField(AnimationLabel("長さ（秒）", "Duration (seconds)")) {
+                name = "motion-suggestion-duration", formatString = "0.###", isDelayed = true
             };
+            var length = new IntegerField(AnimationLabel("長さ（フレーム）", "Duration (frames)")) {
+                name = "motion-suggestion-frames", value = fitGap ? rightAnchor - leftAnchor - 1 : 4 * MotionSuggestionProtocol.Fps,
+                isDelayed = true
+            };
+            seconds.SetValueWithoutNotify(length.value / (float)MotionSuggestionProtocol.Fps);
             var first = new IntegerField(AnimationLabel("開始フレーム", "First frame")) {
-                name = "motion-suggestion-first", value = frame
+                name = "motion-suggestion-first", value = fitGap ? leftAnchor + 1 : frame
             };
             var info = new Label { name = "motion-suggestion-status" };
+            var blend = new Toggle(AnimationLabel("前後の姿勢となじませる", "Blend with boundary poses")) { value = true };
             body.Add(prompt);
+            var examples = Box(body, "motion-suggestion-examples", "row");
+            foreach (var example in new[] { AnimationLabel("手を振る", "Wave a hand"), AnimationLabel("ゆっくり歩く", "Walk slowly") })
+                Action(examples, example, true, () => prompt.value = example);
             body.Add(usageLabel);
+            var mode = new DropdownField(AnimationLabel("配置", "Placement"), new List<string> {
+                AnimationLabel("前後のキーの間を埋める", "Fill between the two keys"),
+                AnimationLabel("挿入して後続をずらす", "Insert and shift later motion") }, fitGap ? 0 : 1) {
+                name = "motion-suggestion-placement"
+            };
+            if (hasGap) { body.Add(mode); body.Add(blend); }
             body.Add(seconds);
+            body.Add(length);
             body.Add(first);
             body.Add(info);
             var actions = Box(body, "motion-suggestion-actions", "row");
             var suggest = Action(actions, AnimationLabel("案を作成", "Suggest"), true);
-            var apply = Action(actions, AnimationLabel("追加して再生", "Add and play"), true);
+            var apply = Action(actions, "", true);
             suggest.SetEnabled(false);
             apply.SetEnabled(false);
             Action(actions, AnimationLabel("キャンセル", "Cancel"), true, CloseDialog).name = "motion-suggestion-cancel";
@@ -67,12 +96,36 @@ namespace AvaAvaDance
             long promptRevision = 0;
             bool promptFits = false;
             InbetweenRig rig = null;
-            SortedDictionary<int, LayerKey>[] curves = null;
+            LayerKey[][] poses = null;
+            int[] fitAnchors = Array.Empty<int>();
             suggest.clicked += StartSuggestion;
             apply.clicked += ApplySuggestion;
+            dialog.RegisterCallback<DetachFromPanelEvent>(_ => renderMotionSuggestion = null);
             prompt.RegisterValueChangedCallback(change => PromptChanged(change.newValue));
             first.RegisterValueChangedCallback(_ => InvalidateSuggestion());
-            seconds.RegisterValueChangedCallback(_ => InvalidateSuggestion());
+            seconds.RegisterValueChangedCallback(change =>
+            {
+                length.SetValueWithoutNotify(Mathf.RoundToInt(change.newValue * MotionSuggestionProtocol.Fps));
+                InvalidateSuggestion();
+            });
+            length.RegisterValueChangedCallback(change =>
+            {
+                seconds.SetValueWithoutNotify(change.newValue / (float)MotionSuggestionProtocol.Fps);
+                InvalidateSuggestion();
+            });
+            blend.RegisterValueChangedCallback(_ => InvalidateSuggestion());
+            mode.RegisterValueChangedCallback(_ =>
+            {
+                fitGap = mode.index == 0;
+                InvalidateSuggestion();
+                if (fitGap)
+                {
+                    first.SetValueWithoutNotify(leftAnchor + 1);
+                    length.value = rightAnchor - leftAnchor - 1;
+                }
+                SetEditing(true);
+            });
+            SetEditing(true);
             bool Current() => modal == dialog && CanSuggestMotion() && actor == owner && documentGeneration == document &&
                 owner.rigToScene == placement && owner.modelTracks.Count == revisions.Length &&
                 revisions.All(item => item.track.Revision == item.Revision);
@@ -175,12 +228,12 @@ namespace AvaAvaDance
             {
                 if (!Current()) { TargetChanged(); return; }
                 if (!promptFits) return;
-                if (seconds.value < 1 || seconds.value > MotionSuggestionProtocol.MaxFrames / MotionSuggestionProtocol.Fps)
+                int frames = length.value;
+                if (frames < 1 || frames > MotionSuggestionProtocol.MaxFrames)
                 {
-                    info.text = AnimationLabel("長さは1〜8秒で指定してください。", "Enter a duration of 1–8 seconds.");
+                    info.text = AnimationLabel("長さは1〜240フレームで指定してください。", "Enter a duration of 1 to 240 frames.");
                     return;
                 }
-                int frames = seconds.value * MotionSuggestionProtocol.Fps;
                 if (first.value < 0 || first.value > MaxFrame - frames + 1)
                 {
                     info.text = AnimationLabel("モーション全体が収まる開始フレームを指定してください。", "Choose a frame where the whole motion fits.");
@@ -195,8 +248,7 @@ namespace AvaAvaDance
                 }
                 start = first.value;
                 end = start + frames - 1;
-                rig = null;
-                curves = null;
+                InvalidateSuggestion();
                 SetEditing(false);
                 StartCoroutine(Receive(frames, request));
             }
@@ -239,37 +291,88 @@ namespace AvaAvaDance
                     var reference = new Vector3[SomaSkeleton.JointCount];
                     for (int i = 0; i < reference.Length; i++)
                         reference[i] = new Vector3(values[i * 3], values[i * 3 + 1], values[i * 3 + 2]);
+                    var hips = ReadSuggestedRotation(values, MotionSuggestionProtocol.RestValues + 3);
+                    var forward = math.mul(hips, new float3(0, 0, 1));
+                    var right = math.mul(hips, new float3(1, 0, 0));
+                    float yaw = math.lengthsq(forward.xz) > 1e-6f ? math.atan2(forward.x, forward.z) : math.atan2(-right.z, right.x);
+                    var inverseHeading = quaternion.RotateY(-yaw);
                     info.text = AnimationLabel("編集中のモデルに合わせています…", "Retargeting to the current model…");
                     yield return null;
                     var timer = System.Diagnostics.Stopwatch.StartNew();
+                    LayerKey[][] boundaryPoses = null;
+                    int segment = 0;
                     for (int f = 0; f < frames && Current(); f++)
                     {
                         try
                         {
                             if (rig == null)
                             {
-                                rig = new InbetweenRig(this, owner, start, end, false, reference);
-                                curves = rig.CreateCurves();
+                                int boundary = Math.Max(0, start - 1);
+                                rig = new InbetweenRig(this, owner, boundary, fitGap ? rightAnchor : boundary, false, reference);
+                                poses = new LayerKey[frames][];
+                                if (fitGap)
+                                {
+                                    fitAnchors = InbetweenAnchors(owner, leftAnchor, rightAnchor, true);
+                                    boundaryPoses = fitAnchors.Select(rig.SampleKeys).ToArray();
+                                }
                             }
                             int at = start + f;
-                            var pose = DecodeSuggestedPose(values, f);
-                            var keys = rig.ToKeys(at, pose, default, false, 1);
+                            var pose = DecodeSuggestedPose(values, f, inverseHeading);
+                            int contactsAt = MotionSuggestionProtocol.RestValues + (f + 1) * MotionSuggestionProtocol.FrameValues - 4;
+                            var contacts = new float4(values[contactsAt], values[contactsAt + 1], values[contactsAt + 2], values[contactsAt + 3]);
+                            int source = fitGap ? at : start;
+                            float mix = 0, weight = 1;
+                            if (fitGap)
+                            {
+                                while (at > fitAnchors[segment + 1]) segment++;
+                                int left = fitAnchors[segment], rightBoundary = fitAnchors[segment + 1];
+                                if (at == rightBoundary)
+                                {
+                                    poses[f] = boundaryPoses[segment + 1];
+                                    rig.ResetContacts();
+                                    continue;
+                                }
+                                mix = (float)(at - left) / (rightBoundary - left);
+                                if (blend.value) weight = Mathf.SmoothStep(0, 1, Mathf.Min(at - left, rightBoundary - at) / 6f);
+                            }
+                            var keys = rig.ToKeys(source, pose, contacts, true, weight);
                             for (int i = 0; i < keys.Length; i++)
-                                curves[i][at] = keys[i];
+                            {
+                                keys[i].frame = at;
+                                if (weight >= 1) continue;
+                                var from = boundaryPoses[segment][i];
+                                var to = boundaryPoses[segment + 1][i];
+                                keys[i].position = Vector3.Lerp(Vector3.Lerp(from.position, to.position, mix), keys[i].position, weight);
+                                keys[i].rotation = Quaternion.Slerp(Quaternion.Slerp(from.rotation, to.rotation, mix), keys[i].rotation, weight);
+                            }
+                            poses[f] = keys;
                         }
                         catch (Exception error)
                         {
                             info.text = AnimationLabel("モデルにモーション案を適用できません。", "The motion suggestion could not be retargeted.") + "\n" + error.Message;
                             rig = null;
-                            curves = null;
+                            poses = null;
                             break;
                         }
                         if (timer.ElapsedMilliseconds >= 8) { yield return null; timer.Restart(); }
                     }
                     if (!Current()) { TargetChanged(); yield break; }
                     SetEditing(true);
-                    if (curves == null) yield break;
-                    info.text = AnimationLabel($"{start}〜{end} フレームに追加できます。", $"Ready to add at frames {start}–{end}.");
+                    if (poses == null) yield break;
+                    var began = Time.realtimeSinceStartupAsDouble;
+                    renderMotionSuggestion = () =>
+                    {
+                        if (!Current())
+                        {
+                            TargetChanged();
+                            previewCamera.Render();
+                            return;
+                        }
+                        int f = (int)((Time.realtimeSinceStartupAsDouble - began) * MotionSuggestionProtocol.Fps % frames);
+                        rig.RenderPreview(fitGap ? start + f : start, poses[f], previewCamera);
+                    };
+                    info.text = AnimationLabel($"{start}〜{end} フレームを試写中", $"Previewing frames {start} to {end}");
+                    suggest.text = AnimationLabel("別案を生成", "Generate another");
                     apply.SetEnabled(true);
                 }
                 finally
@@ -282,18 +385,26 @@ namespace AvaAvaDance
             void SetEditing(bool enabled)
             {
                 prompt.SetEnabled(enabled);
-                seconds.SetEnabled(enabled);
-                first.SetEnabled(enabled);
+                examples.SetEnabled(enabled);
+                mode.SetEnabled(enabled);
+                blend.SetEnabled(enabled && fitGap);
+                seconds.SetEnabled(enabled && !fitGap);
+                length.SetEnabled(enabled && !fitGap);
+                first.SetEnabled(enabled && !fitGap);
                 suggest.SetEnabled(enabled && promptFits);
+                apply.text = fitGap ? AnimationLabel("区間に適用", "Apply to gap") : AnimationLabel("挿入して後続をずらす", "Insert and shift later motion");
+                apply.tooltip = apply.text;
                 apply.SetEnabled(false);
             }
 
             void InvalidateSuggestion()
             {
-                if (curves == null) return;
-                curves = null;
+                if (poses == null) return;
+                renderMotionSuggestion = null;
+                poses = null;
                 rig = null;
                 apply.SetEnabled(false);
+                suggest.text = AnimationLabel("案を作成", "Suggest");
                 info.text = AnimationLabel("変更した内容でもう一度、案を作成してください。", "Request a new suggestion with the edited settings.");
             }
 
@@ -308,15 +419,46 @@ namespace AvaAvaDance
             void ApplySuggestion()
             {
                 if (!Current()) { TargetChanged(); return; }
-                if (curves == null) return;
+                if (poses == null) return;
                 try
                 {
-                    int count = CommitMotionLayers(owner, rig.Tracks, curves, start, end, MotionSuggestionTitle);
+                    int count;
+                    if (fitGap)
+                    {
+                        var curves = rig.CreateCurves();
+                        var left = rig.SampleKeys(leftAnchor);
+                        var right = rig.SampleKeys(rightAnchor);
+                        for (int i = 0; i < curves.Length; i++)
+                        {
+                            curves[i][leftAnchor] = left[i];
+                            foreach (var pose in poses) curves[i][pose[i].frame] = pose[i];
+                            curves[i][rightAnchor] = right[i];
+                        }
+                        count = CommitGeneratedGap(rig.Tracks, curves, fitAnchors.ToHashSet());
+                    }
+                    else
+                    {
+                        var edits = new List<KeyChange>();
+                        for (int i = 0; i < rig.Tracks.Length; i++)
+                        {
+                            var track = (MotionTrack<BonePose>)rig.Tracks[i];
+                            var held = track.Sample(start);
+                            foreach (var pose in poses)
+                            {
+                                var desired = (BonePose)pose[i].Into(held, true);
+                                edits.Add(new KeyChange { Track = track, Frame = pose[i].frame, After = desired });
+                            }
+                        }
+                        CommitMaterialInsertion(start, poses.Length, edits);
+                        count = edits.Count;
+                    }
                     CloseDialog();
-                    StartPlayback(PlaybackRange.Specified(start, end));
+                    if (start == end) SetFrame(start);
+                    else StartPlayback(PlaybackRange.Specified(start, end));
                     status.text = AnimationLabel($"モーション提案を追加しました（{count} キー）。", $"Motion suggestion added ({count} keys).");
                 }
-                catch (InvalidOperationException error) { info.text = error.Message; }
+                catch (Exception error) when (error is InvalidOperationException || error is ArgumentException || error is InvalidDataException)
+                { info.text = error.Message; }
             }
         }
 
@@ -327,20 +469,22 @@ namespace AvaAvaDance
                 return callback(operation, (IntPtr)pointer, data?.Length ?? 0, frames, request, japaneseContext, out progress);
         }
 
-        static SomaPose DecodeSuggestedPose(float[] data, int frameIndex)
+        static quaternion ReadSuggestedRotation(float[] data, int r) => MotionBricks.RotationFrom6D(
+            new float3(data[r], data[r + 1], data[r + 2]), new float3(data[r + 3], data[r + 4], data[r + 5]));
+
+        static SomaPose DecodeSuggestedPose(float[] data, int frameIndex, quaternion inverseHeading)
         {
             int first = MotionSuggestionProtocol.RestValues;
             int at = first + frameIndex * MotionSuggestionProtocol.FrameValues;
             var pose = new SomaPose {
-                RootPosition = new float3(data[at] - data[first], data[at + 1], data[at + 2] - data[first + 2])
+                RootPosition = math.mul(inverseHeading, new float3(data[at] - data[first], data[at + 1], data[at + 2] - data[first + 2]))
             };
             Span<quaternion> world = stackalloc quaternion[SomaSkeleton.JointCount];
             for (int j = 0; j < world.Length; j++)
             {
                 int r = at + 3 + j * 6;
-                world[j] = MotionBricks.RotationFrom6D(new float3(data[r], data[r + 1], data[r + 2]),
-                    new float3(data[r + 3], data[r + 4], data[r + 5]));
-                pose.LocalRotations[j] = j == 0 ? world[j] :
+                world[j] = ReadSuggestedRotation(data, r);
+                pose.LocalRotations[j] = j == 0 ? math.mul(inverseHeading, world[j]) :
                     math.normalize(math.mul(math.inverse(world[SomaSkeleton.Parents[j]]), world[j]));
             }
             return pose;

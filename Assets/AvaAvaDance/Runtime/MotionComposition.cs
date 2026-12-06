@@ -33,6 +33,11 @@ namespace AvaAvaDance
         }
     }
 
+    [Serializable] internal struct ClipHold
+    {
+        public int offset, frames;
+    }
+
     [Serializable] internal sealed class ClipPlacement
     {
         public string id=Guid.NewGuid().ToString("N"), parent, source;
@@ -40,15 +45,46 @@ namespace AvaAvaDance
         public float rate=1,weight=1,fadeIn,fadeOut;
         public bool repeat,muted,infinite;
         public EaseCurve warp;
+        public ClipHold[] holds;
 
         float CycleLength=>(sourceEnd-sourceStart)/rate;
         float Duration=>cycles>0?CycleLength*cycles:length;
-        internal int EndFrame=>Mathf.Min(600000,start+Mathf.CeilToInt(infinite?CycleLength:Duration));
-        internal string RangeLabel=>start+"～"+(infinite?"∞":EndFrame.ToString());
+        int LeadHold => holds?.Length > 0 && holds[0].offset == 0 ? holds[0].frames : 0;
+        internal int FirstFrame => start - LeadHold;
+        internal int EndFrame => (int)Math.Min(600000, FirstFrame + Math.Ceiling(infinite ? CycleLength : Duration) +
+            (holds?.Sum(h => (long)h.frames) ?? 0));
+        internal string RangeLabel=>FirstFrame+"～"+(infinite?"∞":EndFrame.ToString());
+
+        float Elapsed(float parentTime)
+        {
+            float offset = parentTime - FirstFrame;
+            if (holds != null)
+                foreach (var hold in holds) offset -= Mathf.Clamp(offset - hold.offset, 0, hold.frames);
+            return offset;
+        }
+
+        internal ClipPlacement InsertTime(int at, int frames)
+        {
+            if (!infinite && Elapsed(at) > Duration) return this;
+            var next = (ClipPlacement)MemberwiseClone();
+            if (at <= start) next.start = checked(start + frames);
+            if (at >= FirstFrame)
+            {
+                int offset = Mathf.RoundToInt(Elapsed(at));
+                var list = holds?.ToList() ?? new List<ClipHold>();
+                int i = list.FindIndex(h => h.offset >= offset);
+                if (i >= 0 && list[i].offset == offset)
+                    list[i] = new ClipHold { offset = offset, frames = checked(list[i].frames + frames) };
+                else list.Insert(i < 0 ? list.Count : i, new ClipHold { offset = offset, frames = frames });
+                next.holds = list.ToArray();
+            }
+            if (!next.Valid) throw new ArgumentException("クリップを移動するとフレームの上限を超えます。");
+            return next;
+        }
 
         public bool Map(float parentTime,out float local,out float influence)
         {
-            float offset=parentTime-start; local=sourceStart;influence=0;
+            float offset=Elapsed(parentTime); local=sourceStart;influence=0;
             float duration=Duration;
             if(muted || offset<0 || (!infinite && offset>duration)) return false;
             float span=sourceEnd-sourceStart;
@@ -65,7 +101,23 @@ namespace AvaAvaDance
             sourceStart>=0 && sourceEnd>sourceStart && sourceEnd<=600000 && rate>0 && rate<=1000 &&
             cycles>=0 && cycles<=600000 && (!infinite || repeat) && (cycles<=1 || repeat) && (cycles==0 && !infinite || CycleLength<=600000) &&
             (infinite || start+Duration<=600000) && weight>=0 && weight<=1 &&
-            fadeIn>=0 && (infinite || fadeIn<=Duration) && fadeOut>=0 && (infinite || fadeOut<=Duration) && warp.Valid;
+            fadeIn>=0 && (infinite || fadeIn<=Duration) && fadeOut>=0 && (infinite || fadeOut<=Duration) && warp.Valid && ValidHolds();
+
+        bool ValidHolds()
+        {
+            long paused = 0;
+            int prior = -1;
+            if (holds == null || holds.Length == 0) return true;
+            if (FirstFrame < 0) return false;
+            foreach (var hold in holds)
+            {
+                if (hold.offset <= prior || hold.frames <= 0 || (!infinite && hold.offset > Duration)) return false;
+                paused += hold.frames;
+                if (FirstFrame + (long)hold.offset + paused > 600000) return false;
+                prior = hold.offset;
+            }
+            return infinite || FirstFrame + (double)Duration + paused <= 600000;
+        }
     }
 
     internal readonly struct KeyFrames : IReadOnlyList<int>
@@ -286,10 +338,16 @@ namespace AvaAvaDance
             }
             return desired.Into(draft);
         }
-        internal BonePose BaseRegistrationValue(float frame, BonePose composed)
+        internal LayerKey LayerContribution(float frame)
         {
             var delta=LayerKey.Identity;
             foreach(var layer in Layers)delta.Append(layer.Contribution(frame),1);
+            return delta;
+        }
+        internal BonePose BaseRegistrationValue(float frame, BonePose composed) =>
+            BaseRegistrationValue(LayerContribution(frame), composed);
+        internal static BonePose BaseRegistrationValue(LayerKey delta, BonePose composed)
+        {
             composed.Position-=delta.position;
             composed.Rotation=Quaternion.Normalize(composed.Rotation*Quaternion.Inverse(delta.rotation));
             return composed;

@@ -82,6 +82,43 @@ namespace AvaAvaDance
                 Check(PosePathKey(new[] {"A/B", "tip"}) != PosePathKey(new[] {"A", "B", "tip"}), "slash in bone name cannot alias a hierarchy");
                 document.format = null; Write(document);
                 Rejected(() => target.LoadPoseFile(file), "format marker is required");
+                void Humanoid(DanceApp app, BoneBinding hip, string hash, float height, float rest)
+                {
+                    hip.Joint.position = new Vector3 { y = rest };
+                    app.actor.humanBones = new() { [HumanBodyBones.Hips] = hip.Joint };
+                    app.actor.bindPositions[hip.Joint] = hip.Joint.position;
+                    app.actor.bindPose[hip.Joint] = new HumanoidBindRotation();
+                    app.actor.rigProfile = new RigProfile { sourceHash = hash };
+                    app.actor.hipsHeight = height;
+                }
+                var sourceHip = source.AddBone("A", "source pelvis", 0);
+                Humanoid(source, sourceHip, "source", 2, 2);
+                sourceHip.Joint.position.x = 1;
+                sourceHip.Joint.rotation = new Quaternion { y=.6f, w=.8f };
+                source.actor.modelSwitch = new MotionTrack<SwitchPose> { CurrentValue = new SwitchPose { DisabledIK = new[] { "Left foot" } } };
+                source.SavePoseFile(file);
+                var precise = new DanceApp();
+                precise.AddBone("A", "source pelvis", 0);
+                precise.actor.rigProfile = new RigProfile { sourceHash = "source" };
+                precise.actor.modelSwitch = new MotionTrack<SwitchPose> {
+                    CurrentValue = new SwitchPose { Hidden = true, DisabledIK = new[] { "Right foot" } }
+                };
+                var prepared = ReadPoseValues(precise.actor, File.ReadAllBytes(file), 5, out _);
+                var mode = (SwitchPose)prepared[precise.actor.modelSwitch];
+                Check(mode.Hidden && mode.DisabledIK.SequenceEqual(new[] { "Left foot" }), "insertion restores same-rig chain modes and keeps destination visibility");
+                precise.LoadPoseFile(file);
+                Check(precise.actor.modelSwitch.Current.DisabledIK.SequenceEqual(mode.DisabledIK), "draft pose restores saved IK mode");
+                foreach (var change in precise.undo.Peek()) change.Track.Restore(change.Before);
+                Check(precise.actor.modelSwitch.Current.Hidden && precise.actor.modelSwitch.Current.DisabledIK.SequenceEqual(new[] { "Right foot" }), "undo restores prior IK mode and visibility");
+                var targetHip = target.AddBone("B", "destination pelvis", 0);
+                Humanoid(target, targetHip, "destination", 1, 1);
+                target.actor.modelSwitch = precise.actor.modelSwitch;
+                var crossRig = ReadPoseValues(target.actor, File.ReadAllBytes(file), 5, out _);
+                Check(!crossRig.ContainsKey(target.actor.modelSwitch), "retargeted evaluated FK avoids source-specific IK handles");
+                target.LoadPoseFile(file);
+                Check(Math.Abs(targetHip.Track.Current.Position.x - .5f) < 1e-5 &&
+                    Math.Abs(Quaternion.Dot(targetHip.Track.Current.Rotation, sourceHip.Joint.rotation)) > .99999,
+                    "different skeleton uses humanoid role, normalized rotation and proportionate hips");
                 Console.WriteLine($"PASS {checks} pose checks");
             }
             finally { Directory.Delete(dir, true); }
