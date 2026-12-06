@@ -98,6 +98,7 @@ namespace AvaAvaDance
                 if (hit.name == "material-summary-row" && hit.userData is Actor summaryOwner && drawOrder.Contains(summaryOwner))
                 {
                     ChooseMode(summaryOwner.label);
+                    AddVrmConstraintsContext(ctx, summaryOwner);
                     AddMotionWorkflowContext(ctx, TimeAt(Position(hit).x, null));
                     GuardAnimationContext(ctx);
                     return;
@@ -111,6 +112,7 @@ namespace AvaAvaDance
                 if (hit.name == "time-ruler")
                 {
                     if (playing) StopPlayback();
+                    AddVrmConstraintsContext(ctx, modelMode ? actor : null);
                     float width = Mathf.Max(1, playheadRuler.contentRect.width - 12);
                     int at = Mathf.RoundToInt(ribbonSeek.highValue * Mathf.Clamp01((Position(playheadRuler).x - 6) / width));
                     AddTimeCellContext(ctx, at, CurrentTimelineRows(), true);
@@ -178,6 +180,7 @@ namespace AvaAvaDance
             var row = hasRow && ribbonProfile ? ribbonRows[index] : null;
             var track = row?.track ?? (hasRow && !ribbonProfile ? VisibleTracks[index] : null);
             var rows = row?.members ?? (track != null ? new[] { track } : CurrentTimelineRows());
+            AddVrmConstraintsContext(ctx, modelMode && (!hasRow || rows.Any(actor.modelTracks.Contains)) ? actor : null);
             if (hasRow)
             {
                 var prior = selectedKeys.ToArray();

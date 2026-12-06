@@ -172,12 +172,14 @@ namespace AvaAvaDance
             overlay.pickingMode = PickingMode.Ignore;
             plotData.Add(overlay, ProjectRig);
             BuildAxisTools(target);
+            bool pickModelOnRelease = false;
             target.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (!e.altKey || e.button < 0 || e.button > 2 || dragging) return;
                 if (importing || exporting || modal != null) return;
                 FocusHeading(null);
                 target.Focus(); StopPlayback();
+                pickModelOnRelease = false;
                 dragCamera = true; dragging = true; dragButton = e.button; lastPoint = e.position;
                 target.CapturePointer(e.pointerId); e.StopImmediatePropagation(); e.PreventDefault();
             }, TrickleDown.TrickleDown);
@@ -190,7 +192,7 @@ namespace AvaAvaDance
                 if(e.button==0 && BeginRigHandle(e.localPosition)){
                     dragging=true;dragButton=0;lastPoint=e.position;target.CapturePointer(e.pointerId);e.StopPropagation();return;
                 }
-                if (modelMode && e.button == 0 && boneTool == BoneTool.Select)
+                if (modelMode && e.button == 0 && boneTool == BoneTool.Select && (!ribbonProfile || showMarkers))
                 {
                     var hit = PickBone(e.localPosition);
                     if (hit != null) {
@@ -206,6 +208,7 @@ namespace AvaAvaDance
                     }
                 }
                 if (ribbonProfile && modelMode && e.button == 0 && boneTool != BoneTool.Select) BeginDraftGesture();
+                pickModelOnRelease = ribbonProfile && e.button == 0 && !KeysCaptured();
                 dragging = true; dragButton = e.button; lastPoint = e.position;
                 target.CapturePointer(e.pointerId); e.StopPropagation();
             });
@@ -215,6 +218,7 @@ namespace AvaAvaDance
                 Vector2 now = e.position;
                 var delta = now - lastPoint; lastPoint = now;
                 if (delta.sqrMagnitude == 0) return;
+                pickModelOnRelease = false;
                 if(!dragCamera && DragRigHandle(delta,e.ctrlKey && !e.shiftKey,RotationMode(e.altKey,e.ctrlKey,e.shiftKey))){e.StopPropagation();return;}
                 if (!dragCamera && modelMode && dragButton == 0 && boneTool != BoneTool.Select && actor.selectedBone != null)
                     DragBone(delta,RotationMode(e.altKey,e.ctrlKey,e.shiftKey));
@@ -223,10 +227,17 @@ namespace AvaAvaDance
             });
             target.RegisterCallback<PointerUpEvent>(e =>
             {
+                bool pick = pickModelOnRelease && dragging && !dragCamera && e.button == 0;
+                pickModelOnRelease = false;
                 if (target.HasPointerCapture(e.pointerId)) target.ReleasePointer(e.pointerId);
                 dragging = false;
+                if (pick)
+                {
+                    var track = PickSceneTrack(e.localPosition, out var owner, out _, includeRig: false);
+                    if (owner != null) SelectSceneTracks(track);
+                }
             });
-            target.RegisterCallback<PointerCaptureOutEvent>(_ => { dragging = false; EndRigHandle(); });
+            target.RegisterCallback<PointerCaptureOutEvent>(_ => { pickModelOnRelease = false; dragging = false; EndRigHandle(); });
             target.RegisterCallback<WheelEvent>(e =>
             {
                 var pose = ViewportView;

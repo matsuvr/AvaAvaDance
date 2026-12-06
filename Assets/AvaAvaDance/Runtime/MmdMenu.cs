@@ -110,7 +110,7 @@ namespace AvaAvaDance
         EditTransform,
         PreviousFolder,
         ZeroAngles,
-        ExportMp4, LoadAvaMotion, SaveAvaMotion, DynamicBone, AddIK, MotionSizing, SaveVrma, VrmConstraints
+        ExportMp4, LoadAvaMotion, SaveAvaMotion, DynamicBone, AddIK, MotionSizing, SaveVrma, VrmConstraints, SpringBoneLimits
     }
 
     internal static class MmdMenu
@@ -185,7 +185,8 @@ namespace AvaAvaDance
                 Separator,
                 new Entry(Command.AdjustBones, "ボーンのキーを一括補正 (R)", "Adjust bone transforms (R)"),
                 new Entry(Command.ModelPlacement, "モデル全体の位置・回転…", "Model placement…"),
-                new Entry(Command.VrmConstraints, "VRMコンストレイントを適用", "Apply VRM Constraints"),
+                new Entry(Command.VrmConstraints, "VRM ボーンコンストレイントを適用", "Apply VRM bone constraints"),
+                new Entry(Command.SpringBoneLimits, "スプリングボーンのリミットを適用", "Apply spring bone limits"),
                 new Entry(Command.MotionSizing, "モーションサイジング", "Motion sizing"),
                 new Entry(Command.CenterBias, "センターボーンの位置をずらす(&B)", "Offset center bone keys(&B)"),
                 new Entry(Command.AdjustMorphs, "表情の強さを一括補正(&T)", "Scale expression weights(&T)"),
@@ -299,7 +300,7 @@ namespace AvaAvaDance
                 Bar[group].Children.Where(e => ids.Contains(e.Id)).ToArray();
             var select = new[] { Command.SelectBones, Command.SelectMorphs, Command.SelectSwitch, Command.SelectCamera,
                 Command.SelectLight, Command.SelectShadow, Command.SelectGravity, Command.SelectAccessory };
-            var modify = new[] { Command.AdjustBones, Command.ModelPlacement, Command.VrmConstraints, Command.MotionSizing, Command.CenterBias,
+            var modify = new[] { Command.AdjustBones, Command.ModelPlacement, Command.VrmConstraints, Command.SpringBoneLimits, Command.MotionSizing, Command.CenterBias,
                 Command.AdjustMorphs, Command.AdjustCamera };
             var windows = new[] { Command.SeparateWindow, Command.Topmost, Command.Fullscreen };
             var performance = new[] { Command.Limit30, Command.Limit60, Command.Unlimited, Command.SavePower };

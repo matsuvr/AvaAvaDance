@@ -207,7 +207,8 @@ namespace AvaAvaDance
             SelectTrack(lead?.Track);
             selectedRows.UnionWith(current);
             if (modelMode) boneSelection.AddRange(actor.bones.Where(b => current.Contains(b.Track)));
-            if (lead != null) SelectInspector(InspectorTab.Channels);
+            if (lead?.Owner != null && lead.Track == lead.Owner.modelSwitch) ShowModelProperties();
+            else if (lead != null) SelectInspector(InspectorTab.Channels);
             RefreshTimelineLabels(); RedrawOverlay();
         }
     }

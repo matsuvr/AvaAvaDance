@@ -5,17 +5,17 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        MotionTrack PickSceneTrack(Vector2 point, out Actor pickedOwner, out Vector3? hitPosition)
+        MotionTrack PickSceneTrack(Vector2 point, out Actor pickedOwner, out Vector3? hitPosition, bool includeRig = true)
         {
             pickedOwner = null;
             hitPosition = null;
             if (previewCamera == null || !TraceSceneArea(viewport.contentRect).Contains(point)) return null;
-            if (modelMode && (!ribbonProfile || showMarkers))
+            if (includeRig && modelMode && (!ribbonProfile || showMarkers))
             {
                 var bone = PickBone(point);
                 if (bone != null) { pickedOwner = actor; hitPosition = bone.Joint.position; return bone.Track; }
             }
-            if (modelMode && ribbonProfile && showHandles && !playing)
+            if (includeRig && modelMode && ribbonProfile && showHandles && !playing)
                 foreach (var tip in PosePoints())
                     if (ProjectJoint(tip.Joint, out var projected) && (projected - point).sqrMagnitude <= 13 * 13)
                     {

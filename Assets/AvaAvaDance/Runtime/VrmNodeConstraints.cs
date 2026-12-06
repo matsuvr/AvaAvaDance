@@ -93,7 +93,7 @@ namespace AvaAvaDance
 
         static void BindVrmNodeConstraints(Actor owner) => owner.vrmNodeConstraints = VrmNodeConstraints.Bind(owner.vrm);
 
-        static void ApplyVrmNodeConstraints(Actor owner) => owner.vrmNodeConstraints?.Process(owner.ignoreVrmConstraints);
+        static void ApplyVrmNodeConstraints(Actor owner) => owner.vrmNodeConstraints?.Process(owner.ignoreVrmNodeConstraints);
 
         void UpdateVrmNodeConstraints()
         {

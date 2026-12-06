@@ -140,6 +140,7 @@ namespace AvaAvaDance
 
             sharedBottom = inspectorPages[0];
             channelTarget = new Label(); channelTarget.AddToClassList("channel-target"); sharedBottom.Add(channelTarget);
+            BuildVrmConstraintToggles(sharedBottom);
             BuildTransformBar(sharedBottom);
             BuildModelScale(sharedBottom);
             BuildBoneControls(sharedBottom);
@@ -281,6 +282,7 @@ namespace AvaAvaDance
             }
             bool showTransform = HasNumericChannels(selectedTrack);
             MenuRoot.Q("transform-bar").EnableInClassList("hidden", !showTransform);
+            SyncVrmConstraintToggles();
             modelScaleField.EnableInClassList("hidden", !modelMode || selectedTrack != actor.modelSwitch);
             if (modelMode) modelScaleField.SetValueWithoutNotify(actor.placementScale);
             sceneKeyActions.EnableInClassList("hidden", modelMode || selectedTrack == null);
@@ -302,6 +304,13 @@ namespace AvaAvaDance
             dockContent.EnableInClassList("hidden", inspectorCollapsed);
             rightDock.EnableInClassList("dock-collapsed", inspectorCollapsed);
             ApplyWorkspaceSizing();
+        }
+
+        void ShowModelProperties()
+        {
+            if (!ribbonProfile || KeysCaptured()) return;
+            SelectInspector(InspectorTab.Channels);
+            rightDock.Q<ScrollView>("inspector-scroll").scrollOffset = Vector2.zero;
         }
 
         void MoveCurveControls()

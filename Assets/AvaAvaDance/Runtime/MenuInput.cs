@@ -37,7 +37,9 @@ namespace AvaAvaDance
                 case Command.EdgeWidth: case Command.EdgeColor:
                     return Hint("輪郭線に対応した材質が必要です。", "Requires a material with outline support.");
                 case Command.VrmConstraints:
-                    return Hint("ノードまたはスプリングの制約を持つVRMを選択してください。", "Select a VRM with node or spring constraints.");
+                    return Hint("ボーンコンストレイントを持つ VRM を選択してください。", "Select a VRM with bone constraints.");
+                case Command.SpringBoneLimits:
+                    return Hint("スプリングボーンのリミットを持つ VRM を選択してください。", "Select a VRM with spring bone limits.");
                 case Command.EditPhysics: case Command.DynamicBone:
                     return id == Command.EditPhysics
                         ? Hint("物理設定を持つモデルを選択してください。", "Select a model with physics settings.")

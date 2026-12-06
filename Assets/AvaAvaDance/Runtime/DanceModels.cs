@@ -45,7 +45,7 @@ namespace AvaAvaDance
             internal UniVRM10.Vrm10Instance vrm;
             internal VrmNodeConstraints vrmNodeConstraints;
             internal readonly List<UniVRM10.VRM10SpringBoneJoint> constrainedSpringJoints = new();
-            internal bool ignoreVrmConstraints, springBoneLimitsIgnored;
+            internal bool ignoreVrmNodeConstraints, ignoreSpringBoneLimits, springBoneLimitsIgnored;
             internal Transform gaze;
             internal Dictionary<HumanBodyBones, Transform> humanBones;
             internal Dictionary<Transform, HumanoidBindRotation> bindPose;

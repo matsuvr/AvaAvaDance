@@ -123,7 +123,7 @@ namespace AvaAvaDance
         string[] MotionConfiguration(HashSet<string> dependencies)
         {
             return calculationOrder.Where(a=>dependencies.Contains(a.id)).Select(a=>Json(new {
-                a.id, model=a.avatar.GetInstanceID(), a.ignoreVrmConstraints, a.placementScale,
+                a.id, model=a.avatar.GetInstanceID(), a.ignoreVrmNodeConstraints, a.placementScale,
                 position=MotionVector(a.placementPosition), angles=MotionVector(a.placementAngles),
                 chains=a.ikChains.Select(c=>new { handle=c.Handle.Track.Id, upper=c.Upper.GetInstanceID(),
                     lower=c.Lower==null?0:c.Lower.GetInstanceID(), tip=c.Tip.GetInstanceID() })
@@ -286,7 +286,7 @@ namespace AvaAvaDance
                 roles=bones.Where(p=>p.Key!=p.Value.Track.Id).ToDictionary(p=>MotionRole(owner,p.Value),p=>p.Value.Track.Id),
                 ik=owner.ikChains.Select(c=>new { handle=c.Handle.Track.Id,upper=JointTrack(c.Upper),
                     lower=JointTrack(c.Lower),tip=JointTrack(c.Tip),switchTrack=owner.modelSwitch.Id }),
-                constraints=new { vrm=owner.vrmNodeConstraints!=null, enabled=!owner.ignoreVrmConstraints,
+                constraints=new { vrm=owner.vrmNodeConstraints!=null, enabled=!owner.ignoreVrmNodeConstraints,
                     tracks=owner.bones.Where(b=>owner.vrmNodeConstraints?.Joints.Contains(b.Joint)==true).Select(b=>b.Track.Id),
                     externalParents=externalParents.Where(l=>l.owner==owner.id || l.parentOwner==owner.id)
                         .Select(l=>new { l.owner,l.track,l.parentOwner,l.parentTrack }) },

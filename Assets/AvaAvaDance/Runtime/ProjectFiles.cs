@@ -28,7 +28,7 @@ namespace AvaAvaDance
             public MaterialSpan[] materialSpans;
             public bool visible, selfShadow;
             public string[] customIK, dynamicOff;
-            public bool ignoreVrmConstraints;
+            public bool ignoreVrmConstraints, ignoreVrmNodeConstraints, ignoreSpringBoneLimits;
             public ModelOverrides modelSettings;
             [NonSerialized] public List<Asset> payload;
 
@@ -99,7 +99,8 @@ namespace AvaAvaDance
             state.modelSettings=owner.modelOverrides;state.visible=!contentOnly && owner.avatar!=null && owner.avatar.activeSelf;
             state.selfShadow=owner.modelSelfShadow;state.customIK=owner.customIK.ToArray();
             state.dynamicOff=owner.excludedDynamic.ToArray();
-            state.ignoreVrmConstraints=owner.ignoreVrmConstraints;
+            state.ignoreVrmNodeConstraints = owner.ignoreVrmNodeConstraints;
+            state.ignoreSpringBoneLimits = owner.ignoreSpringBoneLimits;
             state.materialSpans = owner.materialSpans.Length == 0 ? null : owner.materialSpans;
             state.assets=owner.modelAssets.Select(a=>new AssetInfo{guid=a.Guid,path=a.Path,metadataOnly=!a.HasAsset}).ToList();
             if (!contentOnly) state.payload = owner.modelAssets.ToList();
@@ -612,7 +613,8 @@ namespace AvaAvaDance
             var prefab = IsVrm(model.Path) || IsController(model.Path)
                 ? null : PackageAvatar.ProjectPrefab(assets, model, p.prefabGuid);
             await ImportModelAsync(model, assets, prefab, caller, requireHumanoid: false);
-            actor.ignoreVrmConstraints = p.ignoreVrmConstraints && HasVrmConstraints(actor);
+            actor.ignoreVrmNodeConstraints = (p.ignoreVrmNodeConstraints || p.ignoreVrmConstraints) && HasVrmNodeConstraints(actor);
+            actor.ignoreSpringBoneLimits = (p.ignoreSpringBoneLimits || p.ignoreVrmConstraints) && HasSpringBoneLimits(actor);
             if(!string.IsNullOrEmpty(p.id))actor.id=p.id;
             if(!string.IsNullOrEmpty(p.label))actor.label=p.label;
             foreach(string name in p.customIK??Array.Empty<string>())AddSelectedIK(actor.bones.Find(b=>b.Track.Name==name));

@@ -29,18 +29,74 @@ namespace AvaAvaDance
             Bind(Command.ReloadTextures,ReloadTextures,()=>actor.avatar!=null && actor.vrm==null && actor.controller==null);
             Bind(Command.ToonTexture,EditToonTexture,()=>modelMode && actor.shadowCasters.Length>0);
             Bind(Command.EditPhysics,EditModelPhysics,()=>ModelBones() && actor.authoredLinks.Count!=0);
-            Bind(Command.VrmConstraints, () => SetIgnoreVrmConstraints(actor, !actor.ignoreVrmConstraints),
-                () => modelMode && HasVrmConstraints(actor),
-                () => modelMode && HasVrmConstraints(actor) && !actor.ignoreVrmConstraints);
+            Bind(Command.VrmConstraints, () => SetIgnoreVrmNodeConstraints(actor, !actor.ignoreVrmNodeConstraints),
+                () => modelMode && HasVrmNodeConstraints(actor),
+                () => modelMode && HasVrmNodeConstraints(actor) && !actor.ignoreVrmNodeConstraints);
+            Bind(Command.SpringBoneLimits, () => SetIgnoreSpringBoneLimits(actor, !actor.ignoreSpringBoneLimits),
+                () => modelMode && HasSpringBoneLimits(actor),
+                () => modelMode && HasSpringBoneLimits(actor) && !actor.ignoreSpringBoneLimits);
         }
 
-        static bool HasVrmConstraints(Actor owner) => owner.vrmNodeConstraints != null || owner.constrainedSpringJoints.Count != 0;
+        Toggle vrmNodeConstraintsToggle, springBoneLimitsToggle;
 
-        void SetIgnoreVrmConstraints(Actor owner, bool ignore)
+        static bool HasVrmNodeConstraints(Actor owner) => owner?.vrmNodeConstraints != null;
+        static bool HasSpringBoneLimits(Actor owner) => owner != null && owner.constrainedSpringJoints.Count != 0;
+
+        void BuildVrmConstraintToggles(WorkspaceNode parent)
         {
-            if (!HasVrmConstraints(owner) || owner.ignoreVrmConstraints == ignore) return;
+            Toggle AddToggle(Command command, string name, string tooltip, Action<Actor, bool> setIgnore)
+            {
+                var toggle = new Toggle(MenuEntryName(command)) { name = name, tooltip = tooltip };
+                parent.Add(toggle);
+                toggle.RegisterValueChangedCallback(e => {
+                    if (modelMode && selectedTrack == actor.modelSwitch && ContextAvailable && !KeysCaptured())
+                        setIgnore(actor, !e.newValue);
+                    SyncVrmConstraintToggles();
+                });
+                return toggle;
+            }
+            vrmNodeConstraintsToggle = AddToggle(Command.VrmConstraints, "model-vrm-node-constraints", SceneLabel(
+                "すべてのフレームで、このモデルのボーンコンストレイントを適用します。",
+                "Apply this model’s bone constraints across all frames."), SetIgnoreVrmNodeConstraints);
+            springBoneLimitsToggle = AddToggle(Command.SpringBoneLimits, "model-spring-bone-limits", SceneLabel(
+                "すべてのフレームで、このモデルのスプリングボーンの角度リミットを適用します。",
+                "Apply this model’s spring bone angle limits across all frames."), SetIgnoreSpringBoneLimits);
+        }
+
+        void SyncVrmConstraintToggles()
+        {
+            if (vrmNodeConstraintsToggle == null) return;
+            bool hasNodes = HasVrmNodeConstraints(actor), hasSpringLimits = HasSpringBoneLimits(actor);
+            bool show = modelMode && selectedTrack == actor.modelSwitch && (hasNodes || hasSpringLimits);
+            void Sync(Toggle toggle, bool supported, bool ignore)
+            {
+                toggle.EnableInClassList("hidden", !show);
+                toggle.SetEnabled(supported);
+                toggle.SetValueWithoutNotify(supported && !ignore);
+            }
+            Sync(vrmNodeConstraintsToggle, hasNodes, actor.ignoreVrmNodeConstraints);
+            Sync(springBoneLimitsToggle, hasSpringLimits, actor.ignoreSpringBoneLimits);
+        }
+
+        void AddVrmConstraintsContext(DesktopContext ctx, Actor owner)
+        {
+            bool hasNodes = HasVrmNodeConstraints(owner), hasSpringLimits = HasSpringBoneLimits(owner);
+            if (!hasNodes && !hasSpringLimits) return;
+            bool ignoreNodes = owner.ignoreVrmNodeConstraints, ignoreSpringLimits = owner.ignoreSpringBoneLimits;
+            ctx.Guard(() => drawOrder.Contains(owner) && owner.ignoreVrmNodeConstraints == ignoreNodes &&
+                owner.ignoreSpringBoneLimits == ignoreSpringLimits);
+            ctx.Item(MenuEntryName(Command.VrmConstraints), () => SetIgnoreVrmNodeConstraints(owner, !ignoreNodes),
+                enabled: hasNodes, check: hasNodes && !ignoreNodes);
+            ctx.Item(MenuEntryName(Command.SpringBoneLimits), () => SetIgnoreSpringBoneLimits(owner, !ignoreSpringLimits),
+                enabled: hasSpringLimits, check: hasSpringLimits && !ignoreSpringLimits);
+            ctx.Separator();
+        }
+
+        void SetIgnoreVrmNodeConstraints(Actor owner, bool ignore)
+        {
+            if (!HasVrmNodeConstraints(owner) || owner.ignoreVrmNodeConstraints == ignore) return;
             StopPlayback();
-            owner.ignoreVrmConstraints = ignore;
+            owner.ignoreVrmNodeConstraints = ignore;
             ClearSimulation(owner);
             var previous = actor;
             try
@@ -49,6 +105,17 @@ namespace AvaAvaDance
                 RefreshRigPreview();
             }
             finally { actor = previous; }
+            if (owner != previous) RedrawOverlay();
+            SyncVrmConstraintToggles();
+        }
+
+        void SetIgnoreSpringBoneLimits(Actor owner, bool ignore)
+        {
+            if (!HasSpringBoneLimits(owner) || owner.ignoreSpringBoneLimits == ignore) return;
+            StopPlayback();
+            owner.ignoreSpringBoneLimits = ignore;
+            ClearSimulation(owner);
+            SyncVrmConstraintToggles();
         }
 
 

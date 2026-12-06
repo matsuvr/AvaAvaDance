@@ -66,39 +66,77 @@ namespace AvaAvaDance
                 Require(spring.m_anglelimitType == (authored ? AnglelimitTypes.Cone : AnglelimitTypes.None),
                     test + ": preserve the model's original limit");
             }
-            void Toggle(Actor owner, bool apply)
+            void Toggle(Actor owner, Command command, bool apply)
             {
                 ChooseMode(owner.label);
-                Require(actor == owner && Available(Command.VrmConstraints), "Select model with VRM constraints");
-                Require(commands[Command.VrmConstraints].Checked() != apply, "Previous menu check state");
-                Require(Execute(Command.VrmConstraints), "Execute constraint mode command");
-                Require(owner.ignoreVrmConstraints == !apply && commands[Command.VrmConstraints].Checked() == apply,
+                Require(actor == owner && Available(command), "Select model with VRM constraints");
+                Require(commands[command].Checked() != apply, "Previous menu check state");
+                Require(Execute(command), "Execute constraint mode command");
+                Require(commands[command].Checked() == apply,
                     "Apply constraint mode and update the menu check mark");
+            }
+            void ToggleContext(DesktopContext menu, Command command, bool nodesApplied, bool springLimitsApplied)
+            {
+                JToken Entry(Command id, bool applied)
+                {
+                    var entry = menu.entries.Single(node => (string)node["label"] == MenuEntryName(id));
+                    Require(menu.Valid() && (bool)entry["enabled"] && (bool)entry["checked"] == applied,
+                        "Context shows the targeted model's constraint state");
+                    return entry;
+                }
+                var nodes = Entry(Command.VrmConstraints, nodesApplied);
+                var springs = Entry(Command.SpringBoneLimits, springLimitsApplied);
+                menu.actions[(int)(command == Command.VrmConstraints ? nodes : springs)["command"]]();
+                Require(!menu.Valid(), "Context expires after its displayed constraint state changes");
             }
 
             Time.captureFramerate = 60;
-            Require(!Available(Command.VrmConstraints), "No constraint command without a model");
+            Require(!Available(Command.VrmConstraints) && !Available(Command.SpringBoneLimits), "No constraint commands without a model");
             var first = await Import();
             await CheckIncompleteAvatarImport(path, directory, first);
             WriteTestPose(first);
             await WaitForSimulation();
-            Require(!first.ignoreVrmConstraints, "New VRM applies its authored constraints");
+            Require(!first.ignoreVrmNodeConstraints && !first.ignoreSpringBoneLimits, "New VRM applies its authored constraints");
             NodePose(first, true, "Imported node constraints");
             SpringPose(first, true, "Imported cone");
             string project = Path.Combine(directory, "vrm-constraints.avaproject");
             await SaveProjectAsync(project, new RuntimeOnlyAwaitCaller());
 
-            Toggle(first, false);
+            SelectSceneTracks(first.modelSwitch);
+            Require(!vrmNodeConstraintsToggle.ClassListContains("hidden") && vrmNodeConstraintsToggle.value &&
+                !springBoneLimitsToggle.ClassListContains("hidden") && springBoneLimitsToggle.value &&
+                sharedBottom[2] == vrmNodeConstraintsToggle && sharedBottom[3] == springBoneLimitsToggle,
+                "Both model settings appear directly below the property target");
+            var at = frame;
+            var revision = Bone(first, "ConstraintRotation").Track.Revision;
+            var timelineMenu = new DesktopContext { element = timeline };
+            AddDopeSheetContext(timelineMenu, new Vector2(NameWidth + FrameWidth * 7.5f, RowHeight / 2), null);
+            ToggleContext(timelineMenu, Command.VrmConstraints, nodesApplied: true, springLimitsApplied: true);
+            Require(frame == at && Bone(first, "ConstraintRotation").Track.Revision == revision &&
+                first.ignoreVrmNodeConstraints && !vrmNodeConstraintsToggle.value && springBoneLimitsToggle.value,
+                "Timeline toggle changes only the node constraints without seeking or editing keys");
             NodePose(first, false, "Ignoring constraints restores the key pose immediately");
             await WaitForSimulation();
-            NodePose(first, false, "Node constraints stay disabled on later frames");
+            SpringPose(first, true, "Turning off node constraints keeps spring limits");
+            springBoneLimitsToggle.value = false;
+            vrmNodeConstraintsToggle.value = true;
+            Require(commands[Command.VrmConstraints].Checked() && !commands[Command.SpringBoneLimits].Checked(),
+                "Property toggles update the model menu independently");
+            await WaitForSimulation();
+            NodePose(first, true, "Turning off spring limits keeps node constraints");
             SpringPose(first, false, "Ignored cone permits a greater bend");
+            vrmNodeConstraintsToggle.value = false;
+            await WaitForSimulation();
+            NodePose(first, false, "Node constraints stay disabled on later frames");
             Require(ProjectChanged(), "Mode change marks the project dirty");
 
             var unconstrained = await Import(unconstrainedPath);
             WriteTestPose(unconstrained);
             await WaitForSimulation();
-            Require(!Available(Command.VrmConstraints), "VRM without authored limits has no constraint command");
+            Require(!Available(Command.VrmConstraints) && !Available(Command.SpringBoneLimits), "VRM without authored limits has no constraint commands");
+            SelectSceneTracks(unconstrained.modelSwitch);
+            Require(vrmNodeConstraintsToggle.ClassListContains("hidden") && springBoneLimitsToggle.ClassListContains("hidden"),
+                "Model without authored limits has neither constraint property");
             NodePose(unconstrained, false, "Nodes without constraints move freely");
             SpringPose(unconstrained, false, "Spring without a limit moves freely", authored: false);
             NodePose(first, false, "Other VRM keeps its mode after import");
@@ -115,15 +153,23 @@ namespace AvaAvaDance
             SpringPose(first, false, "First model keeps ignoring the cone");
             NodePose(second, true, "Second model applies its node constraints");
             SpringPose(second, true, "Second model applies its cone");
+            SelectSceneTracks(second.modelSwitch);
+            var objectMenu = new DesktopContext();
+            AddObjectContext(objectMenu, first.modelSwitch, first);
+            ToggleContext(objectMenu, Command.SpringBoneLimits, nodesApplied: false, springLimitsApplied: false);
+            Require(first.ignoreVrmNodeConstraints && !first.ignoreSpringBoneLimits && actor == second &&
+                selectedTrack == second.modelSwitch && vrmNodeConstraintsToggle.value && springBoneLimitsToggle.value,
+                "Object context affects only the clicked model and preserves selection");
+            springBoneLimitsToggle.value = false;
 
             await SaveProjectAsync(project, new RuntimeOnlyAwaitCaller());
             await OpenProjectAsync(project);
             await WaitForSimulation();
             Require(!ProjectChanged() && drawOrder.Count == 2, "Reopen the saved modes");
             NodePose(drawOrder[0], false, "Reopened first model ignores node constraints");
-            SpringPose(drawOrder[0], false, "Reopened first model ignores the cone");
+            SpringPose(drawOrder[0], true, "Reopened first model applies its cone");
             NodePose(drawOrder[1], true, "Reopened second model applies node constraints");
-            SpringPose(drawOrder[1], true, "Reopened second model applies the cone");
+            SpringPose(drawOrder[1], false, "Reopened second model ignores its cone");
 
             var invalid = CaptureProject();
             invalid.renderOrder[1] = invalid.renderOrder[0];
@@ -135,14 +181,29 @@ namespace AvaAvaDance
             await WaitForSimulation();
             Require(rejected && !ProjectChanged() && projectPath == project && drawOrder.Count == 2, "Invalid project rolled back");
             NodePose(drawOrder[0], false, "First model after rollback");
-            SpringPose(drawOrder[0], false, "First model cone after rollback");
+            SpringPose(drawOrder[0], true, "First model cone after rollback");
             NodePose(drawOrder[1], true, "Second model after rollback");
-            SpringPose(drawOrder[1], true, "Second model cone after rollback");
+            SpringPose(drawOrder[1], false, "Second model cone after rollback");
 
-            Toggle(drawOrder[0], true);
+            Toggle(drawOrder[0], Command.VrmConstraints, true);
+            Toggle(drawOrder[1], Command.SpringBoneLimits, true);
             await WaitForSimulation();
             NodePose(drawOrder[0], true, "Restored node constraints");
-            SpringPose(drawOrder[0], true, "Restored authored cone");
+            SpringPose(drawOrder[1], true, "Restored authored cone");
+
+            var legacy = CaptureProject();
+            legacy.ignoreVrmConstraints = true;
+            string legacyPath = Path.Combine(directory, "legacy-constraints.avaproject");
+            WriteProjectFile(legacyPath, legacy);
+            await OpenProjectAsync(legacyPath);
+            await WaitForSimulation();
+            Require(!ProjectChanged(), "Opening a project with the former setting keeps it clean");
+            var migrated = drawOrder.Single(owner => owner.id == legacy.id);
+            var unchanged = drawOrder.Single(owner => owner.id != legacy.id);
+            NodePose(migrated, false, "Old combined OFF setting disables nodes");
+            SpringPose(migrated, false, "Old combined OFF setting disables spring limits");
+            NodePose(unchanged, true, "Old combined ON setting enables nodes");
+            SpringPose(unchanged, true, "Old combined ON setting enables spring limits");
         }
 
         async Task CheckIncompleteAvatarImport(string source, string directory, Actor current)

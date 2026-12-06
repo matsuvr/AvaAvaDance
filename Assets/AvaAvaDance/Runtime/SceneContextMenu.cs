@@ -121,11 +121,13 @@ namespace AvaAvaDance
             outlinerAnchor = lead;
             if (others != null) selectedRows.UnionWith(others);
             if (modelMode) boneSelection.AddRange(actor.bones.Where(b => selectedRows.Contains(b.Track)));
+            if (lead == owner?.modelSwitch) ShowModelProperties();
             RefreshTimelineLabels(); RedrawOverlay();
         }
 
         void AddObjectContext(DesktopContext ctx, MotionTrack clicked, Actor owner, bool inspector = false)
         {
+            AddVrmConstraintsContext(ctx, owner);
             var selection = selectedRows.Concat(boneSelection.Select(b => (MotionTrack)b.Track)).Distinct().ToArray();
             var targets = !inspector && selection.Contains(clicked) ? selection : new[] { clicked };
             GuardSceneTracks(ctx, targets);

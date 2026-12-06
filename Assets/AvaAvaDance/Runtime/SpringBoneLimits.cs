@@ -22,7 +22,7 @@ namespace AvaAvaDance
         void SyncSpringBoneLimits()
         {
             if (!drawOrder.Any(owner => owner.constrainedSpringJoints.Count > 0 &&
-                    (owner.ignoreVrmConstraints || owner.springBoneLimitsIgnored))) {
+                    (owner.ignoreSpringBoneLimits || owner.springBoneLimitsIgnored))) {
                 springBoneLimitBuffer = null;
                 return;
             }
@@ -35,7 +35,7 @@ namespace AvaAvaDance
             bool rebuilt = !ReferenceEquals(springBoneLimitBuffer, combined);
             foreach (var owner in drawOrder) {
                 if (owner.constrainedSpringJoints.Count == 0) continue;
-                bool ignore = owner.ignoreVrmConstraints;
+                bool ignore = owner.ignoreSpringBoneLimits;
                 if (rebuilt ? ignore : ignore != owner.springBoneLimitsIgnored) {
                     foreach (var joint in owner.constrainedSpringJoints) {
                         if (joint == null) continue;
