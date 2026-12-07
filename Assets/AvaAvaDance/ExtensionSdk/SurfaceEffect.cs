@@ -18,7 +18,7 @@ namespace Ava.Extensions
         public bool Visible=true;
         public SurfacePass[] Passes;
         public SurfacePlan Plan;
-        public string Instance;
+        public string Instance, ShaderName;
     }
 
     public enum SurfaceOperation { Target, Depth, ClearColor, ClearDepth, Geometry, Buffer, SceneColor, Parameter, ClearStencil }

@@ -34,6 +34,21 @@ namespace AvaAvaDance
                 var same = cameraTrack.Current; same.ViewAngle = 76; cameraB.Write(0, same);
                 EvaluateAnimation(3.99f, false); Check(OutputCamera == cameraTrack, "camera before cut");
                 EvaluateAnimation(4, false); Check(OutputCamera == cameraB && OutputCamera.Current.ViewAngle == 76, "camera on cut");
+                SelectTrack(cameraC);
+                Check(viewportTitle.text.Contains("編集中 C") && viewportTitle.text.Contains("出力カメラ B"), "camera edit and output identity");
+                ShowOutputCamera();
+                Check(EditingCamera == cameraB && !WorkCameraVisible && !viewportTitle.text.Contains("編集中"), "switch to current cut");
+                ChangeMode(true);
+                var poseTarget = selectedTrack;
+                ShowOutputCamera();
+                Check(modelMode && selectedTrack == poseTarget && EditingCamera == cameraB && !WorkCameraVisible,
+                    "viewing the output camera keeps the pose editing target");
+                ChangeMode(false);
+                NavigateViewport(cameraTrack.Current);
+                Check(viewportTitle.text.Contains("作業視点") && !ShowShotGate, "free view has no camera gate");
+                ShowOutputCamera();
+                Check(MovieOutputView.FrameFraction(2, 1) == (.5f, 1f) &&
+                    MovieOutputView.FrameFraction(1, 2) == (1f, .5f), "portrait and landscape gate fit");
                 Check(Execute(Command.TraceVideo), "trace menu");
                 modal.Q<DropdownField>().index = 2; modal.Q<IntegerField>().value = -30; Click("適用");
                 Check(Math.Abs(ReferenceSeconds(15, 9)-1.5)<.00001 && viewOptions.trace.mode == 2,"trace layout and offset");
@@ -70,6 +85,14 @@ namespace AvaAvaDance
                 sliders[3].value = -2; Click("適用");
                 var after = Corner("production-exposure.png");
                 Check(before.r>30 && after.r+12<before.r,"exposure changes rendered pixels");
+                compareLook.value = true;
+                Check(CompareLookInView && DisplayedCameraLook == null, "same-frame baseline preview");
+                var comparedOutput = Corner("production-compare.png");
+                Check(comparedOutput.Equals(after) && CompareLookInView && frame == 4, "output uses the saved look while comparing");
+                var thumbnail = RenderMoviePreview(movie);
+                Check(!string.IsNullOrEmpty(thumbnail) && CompareLookInView && previewCamera.targetTexture == previewTexture,
+                    "clean output thumbnail restores editing camera and comparison");
+                compareLook.value = false;
                 var state = CaptureProject();
                 string project = Path.Combine(directory,"production.avaproject");
                 WriteProjectFile(project,state);

@@ -39,6 +39,7 @@ namespace AvaAvaDance
             Bind(Command.ConnectCurve, () => OpenConnectionCurve(ConnectionRange(frame)), ModelBones);
             Bind(Command.Inbetween, () => OpenConnectionInbetween(frame), CanInbetween);
             Bind(Command.AutoFootIK, () => ShowFootPlant(FootPlantRange(frame)), CanPlantFeet);
+            Bind(Command.MotionCleanup, () => ShowMotionCleanup(FootPlantRange(frame)), CanCleanMotion);
             Bind(Command.AudioMixer, ShowAudioMixer, () => !loadingWave);
             Bind(Command.WaveLip, ChooseWaveLip, () => HasMorphs() && !loadingWave);
             Bind(Command.AudioPlacement, ShowAudioPlacement, ()=>soundtrack.clip!=null && !loadingWave);

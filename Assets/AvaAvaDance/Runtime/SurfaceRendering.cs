@@ -79,6 +79,7 @@ namespace AvaAvaDance
             if(screenCopy!=null){if(previewCamera!=null)previewCamera.RemoveCommandBuffer(CameraEvent.AfterEverything,screenCopy);screenCopy.Release();screenCopy=null;}
             Camera.onPreCull-=PrepareSurfaces;Camera.onPostRender-=RestoreSurfaces;
             RestoreSurfaces(previewCamera);
+            ClearRenderLooks();
             if(previewCamera!=null && surfaceCommands!=null)previewCamera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha,surfaceCommands);
             if(previewCamera!=null && preSurfaceCommands!=null){
                 previewCamera.RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque,initSurfaceCommands);
@@ -94,6 +95,7 @@ namespace AvaAvaDance
         {
             if(camera!=previewCamera)return;
             foreach(var p in temporarySlots)if(p.Key!=null)p.Key.sharedMaterials=p.Value;
+            RestoreRenderLooks();
             if(submittedPackets.Count>0){
                 if(SystemInfo.supportsGraphicsFence)surfaceFences.Enqueue((Graphics.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation,SynchronisationStageFlags.AllGPUOperations),submittedPackets.ToArray()));
                 submittedPackets.Clear();
@@ -106,7 +108,7 @@ namespace AvaAvaDance
         {
             if(camera!=previewCamera || camera.targetTexture==null)return;
             if(motionPreviewRender) { screenCopy.Clear(); RenderAvatarShadows(camera); return; }
-            try{PrepareScreenHistory(camera);ScheduleSurfaces(camera);lastSurfaceDiagnostic=null;}
+            try{PrepareScreenHistory(camera);PrepareRenderLooks();ScheduleSurfaces(camera);lastSurfaceDiagnostic=null;}
             catch(Exception ex){
                 foreach(var token in submittedPackets)ava_fx_cancel(token);submittedPackets.Clear();
                 RestoreSurfaces(camera);
@@ -296,7 +298,7 @@ namespace AvaAvaDance
             ColorValue(404,RenderSettings.ambientLight);ColorValue(408,material.HasProperty("_EmissionColor")?material.GetColor("_EmissionColor"):Color.black);
             ColorValue(412,material.HasProperty("_SpecColor")?material.GetColor("_SpecColor"):Color.black);
             ColorValue(416,material.HasProperty("_OutlineColor")?material.GetColor("_OutlineColor"):Color.black);
-            ColorValue(420,viewOptions.shadowTint);ColorValue(424,lightTrack.Current.Color);
+            ColorValue(420,viewOptions.shadowTint);ColorValue(424,previewLamp.enabled ? lightTrack.Current.Color * (previewLamp.intensity / 1.6f) : Color.black);
             ColorValue(428,Color.white);values[432]=material.HasProperty("_Shininess")?material.GetFloat("_Shininess"):0;
             if(accessoryMaterials.TryGetValue(material,out var source)){
                 ColorValue(404,source.ambient);ColorValue(408,source.emissive);ColorValue(412,source.specular);values[432]=source.power;

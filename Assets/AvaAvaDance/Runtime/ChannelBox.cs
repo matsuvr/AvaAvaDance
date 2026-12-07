@@ -203,8 +203,51 @@ namespace AvaAvaDance
                 transformFields[i].EnableInClassList("channel-selected", channelSelection.Contains(i));
         }
 
+        static string KeyDestination(MotionTrack track)
+        {
+            var layer = track.Target;
+            if (layer == null) return "Base Animation";
+            int index = layer.clips.FindIndex(c => c.id == track.ActiveClip);
+            return index < 0 ? layer.name : $"{layer.name} / Clip {index + 1} [{layer.clips[index].RangeLabel}]";
+        }
+
+        void SyncRegistrationSummary()
+        {
+            if (keyDestination == null) return;
+            var track = selectedTrack;
+            keyDestination.EnableInClassList("hidden", track == null);
+            keyState.parent.EnableInClassList("hidden", track == null);
+            if (track == null) return;
+            bool HasKey(MotionTrack t) => t.LocalTime(frame, out int local) && t.EditKey(local) != null &&
+                (t.Target != null || t.EnabledKey(local));
+            string destination = KeyDestination(track);
+            string state = !CanRegisterAt(track, frame) ? "編集不可（現在の登録先）" :
+                track.HasDraft(frame) ? "未登録の変更" : HasKey(track) ? "登録済み" : "未登録";
+            keyDestination.text = "登録先　" + destination;
+            if (RegistersSelectedSet)
+            {
+                var tracks = SelectedRegistrationTracks().ToArray();
+                if (tracks.Length > 1)
+                {
+                    keyDestination.text = tracks.All(t => KeyDestination(t) == destination)
+                        ? $"登録先　{destination} ({tracks.Length})" : $"複数の登録先 ({tracks.Length})";
+                    if (tracks.Any(t => !CanRegisterAt(t, frame))) state = "一部は登録不可";
+                    else if (tracks.Any(t => t.HasDraft(frame))) state = "未登録の変更";
+                    else {
+                        int registered = tracks.Count(HasKey);
+                        state = registered == 0 ? "未登録" : registered == tracks.Length ? "登録済み" : "一部は登録済み";
+                    }
+                }
+            }
+            keyDestination.tooltip = keyDestination.text;
+            keyState.text = state;
+            keyState.EnableInClassList("pending-key", state == "未登録の変更");
+            keyMode.text = autoKey ? "オートキー ON" : "オートキー OFF";
+        }
+
         void SyncChannelBox()
         {
+            SyncRegistrationSummary();
             var track = selectedTrack;
             if (track != channelOwner)
             {

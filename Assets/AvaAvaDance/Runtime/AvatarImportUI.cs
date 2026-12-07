@@ -302,6 +302,7 @@ namespace AvaAvaDance
             int w = Mathf.Max(1, Mathf.RoundToInt(size.x * scale));
             int h = Mathf.Max(1, Mathf.RoundToInt(size.y * scale));
             previewCamera.aspect = size.x / size.y;
+            ApplyView();
             var desc = new RenderTextureDescriptor(w,h,RenderTextureFormat.ARGB32,24) { msaaSamples = viewOptions.noAA ? 1 : 4 };
             desc.msaaSamples = SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc);
             if (previewTexture != null && previewTexture.width==w && previewTexture.height==h && previewTexture.antiAliasing==desc.msaaSamples) return;
@@ -330,6 +331,7 @@ namespace AvaAvaDance
             foreach (var resource in actor.importedResources) if (resource != null) Destroy(resource);
             actor.importedResources.Clear();
             externalParents.RemoveAll(l=>l.owner==actor.id || l.parentOwner==actor.id);
+            RemoveOwnerLooks(actor.id);
             sourceRevision++;drawOrder.Remove(actor);calculationOrder.Remove(actor);actor=drawOrder.LastOrDefault()??new Actor();
             if (refresh)
             {

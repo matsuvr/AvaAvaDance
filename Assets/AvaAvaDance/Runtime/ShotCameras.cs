@@ -15,6 +15,23 @@ namespace AvaAvaDance
         MotionTrack<CameraPose> EditingCamera => !modelMode && selectedTrack is MotionTrack<CameraPose> selected &&
             sceneTracks.Contains(selected) ? selected : OutputCamera;
 
+        string ShotLetter(MotionTrack<CameraPose> camera) => camera == cameraTrack ? "A" : camera == cameraB ? "B" : "C";
+
+        bool WorkCameraVisible => !exporting && (viewFollowTarget != null && string.IsNullOrEmpty(viewOptions.followActor) ||
+            !playing && (navigationDocument == documentGeneration && navigationView.HasValue || modelMode && !useCameraView && !viewOptions.follow));
+
+        void ShowOutputCamera()
+        {
+            if (cameraTrack == null || exporting || KeysCaptured()) return;
+            StopPlayback();
+            navigationView = null;
+            if (viewFollowTarget != null && string.IsNullOrEmpty(viewOptions.followActor)) StopViewTargetFollow();
+            useCameraView = true;
+            if (!modelMode && selectedTrack is MotionTrack<CameraPose> && shotTrack != null)
+                SelectTrack(shotTrack);
+            ApplyView();
+        }
+
         void SetShotRig(bool enabled)
         {
             if (enabled == (shotTrack != null)) return;
@@ -48,7 +65,7 @@ namespace AvaAvaDance
             Action(body, "カメラを編集", true, () => SelectCamera(false));
             Action(body, "現在フレームに切替キーを登録", true, () => SelectCamera(true));
             Action(body, "撮影結果を表示", true, () => {
-                ChangeMode(false); SelectTrack((MotionTrack)shotTrack ?? cameraTrack); navigationView = null; ApplyView(); CloseDialog();
+                ShowOutputCamera(); CloseDialog();
             });
             Action(body, "閉じる", true, CloseDialog);
         }

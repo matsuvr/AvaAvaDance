@@ -17,6 +17,20 @@ namespace AvaAvaDance
                 ChangeMode(false); RestoreAdditionalLights(null); ResetHistory();
                 AddSceneLight(); var added = EditingLight;
                 Require(added != lightTrack && additionalLights.Count == 1,"add and select");
+                soloToggle.value = true;
+                Require(!previewLamp.enabled && additionalLights.Single().Lamp.enabled, "solo preview");
+                exporting = true;
+                try { SyncRenderLamps(); Require(previewLamp.enabled && additionalLights.Single().Lamp.enabled, "export ignores solo"); }
+                finally { exporting = false; SyncRenderLamps(); }
+                Require(!previewLamp.enabled, "return to solo preview");
+                SelectTrack(lightTrack);
+                Require(previewLamp.enabled && !additionalLights.Single().Lamp.enabled && soloToggle.value, "solo follows selected light");
+                soloToggle.value = false;
+                lampPower.value = 2;
+                Require(Mathf.Approximately(previewLamp.intensity,3.2f) && CaptureProject().mainLight.power == 2, "primary intensity and archive");
+                ApplyHistory(false);
+                Require(Mathf.Approximately(previewLamp.intensity,1.6f), "undo primary intensity");
+                SelectTrack(added);
                 SetFrame(10); var primary = lightTrack.Current;
                 var pose = added.Current; pose.Color = Color.red; pose.Direction = Vector3.right;
                 added.Preview(pose); RegisterKey(added);
@@ -51,6 +65,7 @@ namespace AvaAvaDance
                 editingLight=lightTrack;SelectTrack(lightTrack);RemoveSceneLight();
                 Require(sceneTracks.Contains(lightTrack),"primary light cannot be removed");
             } finally {
+                soloLight = null; mainLamp = before.mainLight ?? new LampSettings();
                 RestoreAdditionalLights(before.additionalLights,before.lamps); RestoreMotion(before.sceneMotion,false);
                 ResetHistory(); foreach(var group in history.Reverse())undo.Push(group);foreach(var group in future.Reverse())redo.Push(group);
                 ChangeMode(originalMode);SelectTrack(originalTrack);SetFrame(originalFrame);RestoreMotion(before.sceneDraft,false,true);

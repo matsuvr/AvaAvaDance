@@ -71,6 +71,7 @@ namespace AvaAvaDance
                 EditDraftSlider(fov, EditingCamera, pose, EditingCamera.Target == null);
             });
             Action(cameraPanel, "登録", true, () => RegisterKey(EditingCamera));
+            BuildCameraFinishInspector(cameraPanel);
 
             lightPanel = Panel(bottom, "light", "照明操作");
             BuildLightSelector(lightPanel);
@@ -130,6 +131,7 @@ namespace AvaAvaDance
         void ApplyLight(LightPose lightPose)
         {
             ApplySceneLight(previewLamp, lightPose);
+            if (previewLamp != null) previewLamp.intensity *= mainLamp.power;
         }
 
         static void ApplySceneLight(Light lamp, LightPose lightPose)
@@ -148,6 +150,7 @@ namespace AvaAvaDance
         void ApplyView()
         {
             if (previewCamera == null || cameraTrack == null) return;
+            SyncRenderLamps();
             var pose = !playing && !exporting ? ViewportView : OutputCamera.Current;
             Vector3 center = (pose.Center - CameraPose.Initial.Center) * SceneUnit;
             center += ViewTargetFollowOffset();
@@ -157,6 +160,16 @@ namespace AvaAvaDance
             previewCamera.orthographic = !pose.Perspective;
             previewCamera.fieldOfView = pose.ViewAngle;
             previewCamera.orthographicSize = Mathf.Max(.01f, Mathf.Abs(pose.Distance * SceneUnit) * Mathf.Tan(.5f * pose.ViewAngle * Mathf.Deg2Rad));
+            if (ShowShotGate)
+            {
+                float fraction = ShotGateFraction.Height;
+                if (fraction < 1)
+                {
+                    previewCamera.fieldOfView = 2 * Mathf.Atan(Mathf.Tan(.5f * pose.ViewAngle * Mathf.Deg2Rad) / fraction) * Mathf.Rad2Deg;
+                    previewCamera.orthographicSize /= fraction;
+                }
+            }
+            if (!exporting) RefreshViewportTitle();
             RedrawOverlay();
         }
 
@@ -222,6 +235,7 @@ namespace AvaAvaDance
         {
             if (cameraTrack == null) return;
             var cam = EditingCamera.Current;
+            SyncFinishInspector();
             SyncLightSelector();
             var lamp = EditingLight.Current;
             SyncChannelBox();

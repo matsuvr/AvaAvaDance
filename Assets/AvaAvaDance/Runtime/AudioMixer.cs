@@ -16,6 +16,7 @@ namespace AvaAvaDance
             public int start;
             public float gain = 1;
             [NonSerialized] public byte[] wave;
+            [NonSerialized] public Vector2[] envelope;
             public MixClip Copy() => (MixClip)MemberwiseClone();
         }
 
@@ -96,6 +97,8 @@ namespace AvaAvaDance
         void InsertMixClip(MixClip data, int index)
         {
             var clip = DecodeMixWave(data.wave, data.name);
+            try { data.envelope ??= ReadWaveform(clip); }
+            catch { Destroy(clip); throw; }
             var source = gameObject.AddComponent<AudioSource>();
             source.playOnAwake = false; source.spatialBlend = 0; source.clip = clip;
             source.volume = data.gain;

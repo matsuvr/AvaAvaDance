@@ -45,7 +45,7 @@ namespace AvaAvaDance
             var timeWindow = floatingTime;
             var waveWindow = floatingWave;
             WorkspaceNode surface = element;
-            bool board = false, ruler = false, wave = false, curve = false, segment = false;
+            bool board = false, ruler = false, wave = false, curve = false, segment = false, shots = false, values = false;
             while (surface != null)
             {
                 board = surface == timeline || surface == timeWindow?.Board;
@@ -53,7 +53,9 @@ namespace AvaAvaDance
                 wave = surface == waveform || surface == waveWindow?.Board;
                 segment = surface.name == "segment" && surface.parent?.name == "curve-lane";
                 curve = surface == curveGraph || segment;
-                if (board || ruler || wave || curve) break;
+                shots = surface == shotLane;
+                values = surface == valueCanvas;
+                if (board || ruler || wave || curve || shots || values) break;
                 surface = surface.parent;
             }
             if (surface == null) return null;
@@ -64,17 +66,18 @@ namespace AvaAvaDance
             int first = ruler ? 0 : owner?.First ?? firstFrame;
             float spacing = ruler ? ribbonSeek.highValue : owner?.Spacing ?? FrameWidth;
             bool floating = owner != null;
-            float gutter = board || wave && !floating && !(ribbonProfile && audioDockTab) ? NameWidth : 0;
-            int top = board ? owner?.Top ?? firstRow : wave ? audioStartFrame : 0;
+            float gutter = board || shots || wave && !floating && !(ribbonProfile && audioDockTab) ? NameWidth : 0;
+            var displayedMix = wave ? WaveMix() : default;
+            int top = board ? owner?.Top ?? firstRow : wave ? displayedMix.clip?.start ?? audioStartFrame : 0;
             if (segment && selectedTrack?.Target?.clips.Count > 0 && selectedTrack.LocalTime(frame, out int source))
                 first += source - frame;
-            var track = wave ? null : selectedTrack;
+            var track = wave ? null : shots ? shotTrack : selectedTrack;
             int curveKey = surface == curveGraph && !playing ? CurveFrame : -1;
             var geometry = (element.ChangeCoordinatesTo(surface, inputOffset), surface.contentRect.size,
                 spacing, gutter, first, top, board && !floating && graphDockTab);
             var targets = (desktopDelivery?.Layout ?? 0L, board || ruler ? timelineRevision : 0,
                 track, track?.Revision ?? 0L, track?.ActiveLayer, track?.ActiveClip,
-                curve ? curveChannel.index : 0, curveKey, wave ? soundtrack.clip : null,
+                curve ? curveChannel.index : values ? valueChannel.index : 0, curveKey, wave ? displayedMix.source?.clip ?? soundtrack.clip : null,
                 !wave && undo.Count > 0 ? undo.Peek() : null);
             var map = timeHitMaps.GetOrCreateValue(element);
             long selection = wave ? 0 : timeSelectionVersion;
@@ -99,7 +102,11 @@ namespace AvaAvaDance
                 {
                     ChooseMode(summaryOwner.label);
                     AddVrmConstraintsContext(ctx, summaryOwner);
-                    AddMotionWorkflowContext(ctx, TimeAt(Position(hit).x, null));
+                    int at = TimeAt(Position(hit).x, null);
+                    var range = FootPlantRange(at);
+                    ctx.Item(AnimationLabel("選択区間の動きを整える…", "Clean up motion in range…"),
+                        () => ShowMotionCleanup(range), CanCleanMotion());
+                    AddMotionWorkflowContext(ctx, at);
                     GuardAnimationContext(ctx);
                     return;
                 }
@@ -279,7 +286,8 @@ namespace AvaAvaDance
                     keys.Add((t, local));
             bool insideSpan = keys.Count == 0 && selectedKeys.Count > 1 && InSelectedKeySpan(selectedKeys, rows, at);
             bool canPlant = CanPlantFeet();
-            var footRange = canPlant ? FootPlantRange(at) : (at, at);
+            bool canClean = CanCleanMotion();
+            var motionRange = canPlant || canClean ? FootPlantRange(at) : (at, at);
             SelectContextKeys(keys.ToArray(), insideSpan);
             bool canRemove = selectedKeys.Any(k => k.frame > 0 || k.track.Target != null);
             bool canRegister = rows.Any(t => t.Target?.muted != true && t.LocalTime(at, out _));
@@ -295,7 +303,8 @@ namespace AvaAvaDance
                 if (oneRow) PasteKeys(); else PasteOriginalKeys(false);
             }), oneRow ? CanPaste(at) : PreparePaste(false, destination: at));
             ctx.Item(AnimationLabel("キーを削除", "Delete keys"), DeleteKeys, canRemove);
-            ctx.Item(AnimationLabel("選択区間の足IKを自動設定…", "Set foot IK for a range…"), () => ShowFootPlant(footRange), canPlant);
+            ctx.Item(AnimationLabel("選択区間の動きを整える…", "Clean up motion in range…"), () => ShowMotionCleanup(motionRange), canClean);
+            ctx.Item(AnimationLabel("選択区間の足IKを自動設定…", "Set foot IK for a range…"), () => ShowFootPlant(motionRange), canPlant);
             ctx.Group(AnimationLabel("キーの編集", "Edit keys"), () => {
                 if (oneRow) ctx.Item(AnimationLabel("元の行に貼り付け", "Paste to original tracks"), () => AtClick(() => PasteOriginalKeys(false)), PreparePaste(false, destination: at));
                 ctx.Item(AnimationLabel("左右反転して貼り付け", "Paste mirrored keys"), () => AtClick(() => PasteOriginalKeys(true)),

@@ -86,6 +86,28 @@ namespace AvaAvaDance
                     var owner = actor;
                     var bones = owner.bones.Take(2).ToArray();
                     Check(bones.Length == 2, "Fixture must contain two selectable bones");
+                    var allModelTracks = owner.modelTracks.ToArray();
+                    outlinerFilter.value = PoseFilterLabels[(int)PoseTrackFilter.Expressions];
+                    Check(ribbonRows.All(r => r.track == null || r.track is MotionTrack<float>) &&
+                        owner.modelTracks.SequenceEqual(allModelTracks), "Expression filter changes visible rows only");
+                    if (ribbonRows.Count > 0)
+                    {
+                        SelectTrack(ribbonRows.Last().track);
+                        RibbonShortcut(KeyCode.DownArrow, false, false, false);
+                        Check(selectedTrack is MotionTrack<float> && selectedTrack == ribbonRows.Last().track,
+                            "Down arrow stops at the last visible expression");
+                        SelectTrack(ribbonRows.First().track);
+                        RibbonShortcut(KeyCode.UpArrow, false, false, false);
+                        Check(selectedTrack is MotionTrack<float> && selectedTrack == ribbonRows.First().track,
+                            "Up arrow stops at the first visible expression");
+                    }
+                    else
+                    {
+                        RibbonShortcut(KeyCode.DownArrow, false, false, false);
+                        Check(selectedTrack == null && selectedRows.Count == 0,
+                            "An empty expression filter must keep keyboard selection empty");
+                    }
+                    outlinerFilter.value = PoseFilterLabels[(int)PoseTrackFilter.All];
                     DesktopContext ContextFor(WorkspaceNode element)
                     {
                         var result = new DesktopContext { element = element, local = element.contentRect.center };
@@ -111,6 +133,8 @@ namespace AvaAvaDance
                     var root = outlinerRoots.First(node => node.Owner == owner);
                     SelectOutlinerItem(root, true, false);
                     Check(selectedRows.Contains(root.Track) && selectedRows.Contains(bones[1].Track), "Outliner multi-selection");
+                    Check(keyDestination.text.EndsWith("(2)", StringComparison.Ordinal),
+                        "Outliner multi-selection immediately shows both registration targets");
                     var originalLabel = owner.label;
                     string renamed = originalLabel + " test";
                     Check(RenameSceneObject(root.Track, renamed) && CaptureProject().label == renamed &&
@@ -138,6 +162,8 @@ namespace AvaAvaDance
                     transformFields[1].value += .5f;
                     Check(transformFields[0].ClassListContains("channel-draft") && track.KeyAt(17) == null,
                         "Edited channels remain draft with Auto Key disabled");
+                    Check(keyState.text == "未登録の変更" && keyDestination.text.Contains("Base Animation") &&
+                        keyMode.text == "オートキー OFF", "Inspector identifies draft destination before registration");
                     var channelMenu = ContextFor(transformFields[0]);
                     Invoke(channelMenu, SceneLabel("選択チャネルを登録", "Key selected channels"));
                     Check(track.KeyAt(17) is BonePose registered &&
@@ -155,6 +181,8 @@ namespace AvaAvaDance
                     toggle.value = true;
                     transformFields[0].value += .75f;
                     Check(track.KeyAt(24) != null && !track.HasDraft(24), "Auto Key writes and evaluates at the current frame");
+                    Check(keyState.text == "登録済み" && keyMode.text == "オートキー ON",
+                        "Inspector reports registered key and active Auto Key");
                     ApplyHistory(false);
                     Check(track.KeyAt(24) == null && track.Current.Position == before.Position, "Auto Key is a single undo");
                     ApplyHistory(true);
@@ -593,7 +621,7 @@ namespace AvaAvaDance
         {
             var baseline=Path.Combine(directory,"curve-start.avaproject");
             SaveProject(baseline);bool initial=ribbonProfile,oldInline=showInlineCurve,oldPanel=showRibbonCurve;
-            int priorEditor = graphDockTab ? 1 : audioDockTab ? 2 : 0;
+            int priorEditor = keyframeTab;
             ApplyProfile(true);ChangeMode(true);
             var track=actor.bones.First().Track;track.ActiveLayer=null;track.ActiveClip=null;SelectTrack(track);
             foreach(int at in new[]{0,5,10}){var pose=BonePose.Rest;pose.Position.x=at*.01f;pose.Curves=SetAxes(null,Controls(20,20,107,107),4);track.Write(at,pose);}
@@ -636,6 +664,24 @@ namespace AvaAvaDance
                 SetFrame(5);SelectTrack(track);curveChannel.index=0;
                 Drag(curveGraph,new Rect(6,6,curveGraph.contentRect.width-12,curveGraph.contentRect.height-12),curveSlots[6],updated);
                 Shape(5,0,updated);SaveMotion(Path.Combine(directory,"curve-inspector.avamotion"));
+                SetKeyframeTab(3); SetFirstFrame(5);
+                Check(valueChannel.index == 1, "Bone value graph opens on vertical position");
+                valueChannel.index = 0;
+                var samples = ValueGraphState()["values"];
+                Check(Mathf.Abs((float)samples[0] - .05f) < .0001f &&
+                    Mathf.Abs((float)samples[1] - track.Sample(6).Position.x) < .0001f,
+                    "Graph samples the evaluated bone motion in metres");
+                var marker = track.Current;
+                marker.Position.x = .2f; track.Write(5, marker);
+                Check(Mathf.Abs((float)ValueGraphState()["values"][0] - .2f) < .0001f,
+                    "Changing a key invalidates the visible graph");
+                SetShotRig(true); ChangeMode(false); SelectTrack(cameraB);
+                Check(valueChannel.index == 7 && Mathf.Approximately((float)ValueGraphState()["values"][0], cameraB.Sample(5).ViewAngle),
+                    "Camera graph opens on field of view in degrees");
+                shotTrack.Write(10,.5f); shotTrack.Write(20,1f);
+                var cuts = ShotLaneState(12,12,12)["segments"];
+                Check((int)cuts[0][0] == 12 && (int)cuts[0][1] == 20 && (string)cuts[0][2] == "B" &&
+                    (int)cuts[1][0] == 20 && (string)cuts[1][2] == "C", "The visible portion of each cut uses its active camera");
             }catch(Exception e){fail("FAIL "+e);}
             finally{SetKeyframeTab(priorEditor);SelectInspector(priorInspector);showInlineCurve=oldInline;showRibbonCurve=oldPanel;OpenProject(baseline);ApplyProfile(initial);}
         }

@@ -17,6 +17,7 @@ namespace AvaAvaDance
             int priorHuman = WorkspacePreferences.GetInt(RibbonGroupPreference(humanId));
             int priorSpring = WorkspacePreferences.GetInt(RibbonGroupPreference(springId));
             int priorOther = WorkspacePreferences.GetInt(RibbonGroupPreference(otherId));
+            var previousFilter = poseTrackFilter;
             void Check(bool condition, string message)
             {
                 if (!condition) throw new InvalidOperationException("Bone layers: " + message);
@@ -89,19 +90,28 @@ namespace AvaAvaDance
 
             try
             {
+                SetPoseTrackFilter(PoseTrackFilter.MainBones, false);
                 Check(Execute(command) && undo.Count == history + 1, "one Undo for the whole model");
                 Check(human.GroupedLayer.GroupId == humanId && spring.GroupedLayer.GroupId == springId && other.GroupedLayer.GroupId == otherId,
                     "humanoid mapping takes priority over authored springs");
                 Check(human.Layers[1] == accent && human.Current.Equals(draft), "other layers and draft preserved");
                 CheckSamples();
-                Check(ribbonRows.Where(r => r.layerGroup).Select(r => r.group).SequenceEqual(new[] { humanId, springId, otherId }) &&
+                Check(poseTrackFilter == PoseTrackFilter.All && timelineFilter.index == (int)PoseTrackFilter.All &&
+                    outlinerFilter.index == timelineFilter.index &&
+                    ribbonRows.Where(r => r.layerGroup).Select(r => r.group).SequenceEqual(new[] { humanId, springId, otherId }) &&
                     !ribbonRows.Any(r => r.track == human || r.track == spring || r.track == other), "all three groups initially collapsed");
                 var group = ribbonRows.Single(r => r.group == humanId);
                 ChooseGroup(group, true, 0, false);
                 Check(ribbonRows.Any(r => r.track == human && r.layer == human.GroupedLayer) && !ribbonRows.Any(r => r.track == spring || r.track == other), "expands one group");
                 ChooseGroup(ribbonRows.Single(r => r.group == humanId), false, 10, false);
                 Check(selectedKeys.Contains((human, 10)) && human.Target == human.GroupedLayer, "group key targets the grouped layer");
-                Check(Execute(command) && undo.Count == history + 1 && human.Layers.Count == 2, "repeated command is a no-op");
+                SetPoseTrackFilter(PoseTrackFilter.MainBones, false);
+                Check(Execute(command) && undo.Count == history + 1 && human.Layers.Count == 2 &&
+                    poseTrackFilter == PoseTrackFilter.MainBones, "repeated command preserves filter and history");
+                timelineFilter.value = PoseFilterLabels[(int)PoseTrackFilter.All];
+                Check(ribbonRows.Any(row => row.track == human && row.layer == human.GroupedLayer) &&
+                    ribbonRows.Any(row => row.group == springId) && ribbonRows.Any(row => row.group == otherId),
+                    "all organized groups remain reachable and retain their expansion state");
                 var oldTrack = stale.Tracks.Single(t => t.Id == human.Id);
                 try
                 {
@@ -177,6 +187,7 @@ namespace AvaAvaDance
                 WorkspacePreferences.SetInt(RibbonGroupPreference(humanId), priorHuman);
                 WorkspacePreferences.SetInt(RibbonGroupPreference(springId), priorSpring);
                 WorkspacePreferences.SetInt(RibbonGroupPreference(otherId), priorOther);
+                SetPoseTrackFilter(previousFilter, false);
             }
         }
     }

@@ -81,7 +81,7 @@ namespace AvaAvaDance
             showHandles = WorkspacePreferences.GetInt("Ribbon.Handles") != 0;
             extendedHandles=WorkspacePreferences.GetInt("Ribbon.ExtendedHandles")!=0;
             ribbonCollapsed = WorkspacePreferences.GetInt("Ribbon.Collapsed") != 0;
-            string[] categories = { "General", "Rigging", "Animation", "Expressions", "Render", "Physics", "Plugins" };
+            string[] categories = { "General", "Pose / IK", "Animation", "Expressions", "Render", "Physics", "Plugins" };
             for (int i = 0; i < categories.Length; i++)
             {
                 int tab = i;
@@ -135,6 +135,7 @@ namespace AvaAvaDance
                     Add("モーション提案", Command.MotionSuggestion);
                     Add("人物動画から生成", Command.VideoPose); Add("VMC録画", Command.VmcCapture);
                     Add("モーションサイジング", Command.MotionSizing); Add("足IK接地", Command.AutoFootIK);
+                    Add("動きを整える", Command.MotionCleanup);
                     Add("全身の補間カーブ", Command.ConnectCurve); Add("AI中割り", Command.Inbetween);
                     Add("登録", Command.RegisterKeys); Add("切り取り", Command.CutKeys);
                     Add("コピー", Command.CopyKeys); Add("貼り付け", Command.PasteKeys);
@@ -337,8 +338,7 @@ namespace AvaAvaDance
                 case KeyCode.D: Execute(Command.CenterBias); break;
                 case KeyCode.I: case KeyCode.K: ShiftRibbonColumn(key == KeyCode.I); break;
                 case KeyCode.UpArrow: case KeyCode.DownArrow:
-                    int at = VisibleTracks.IndexOf(selectedTrack) + (key == KeyCode.DownArrow ? 1 : -1);
-                    if (VisibleTracks.Count>0) SelectTrack(VisibleTracks[Mathf.Clamp(at,0,VisibleTracks.Count-1)]);
+                    StepRibbonRow(key == KeyCode.DownArrow);
                     break;
                 case KeyCode.Period: case KeyCode.Slash: case KeyCode.Backslash:
                 case KeyCode.Semicolon: case KeyCode.Colon: case KeyCode.RightBracket:

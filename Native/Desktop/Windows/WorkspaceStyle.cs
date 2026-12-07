@@ -110,6 +110,7 @@ internal sealed class WorkspaceStyle
     private readonly Dictionary<string, string> values = new();
     private readonly string type, name;
     private readonly HashSet<string> classes;
+    internal bool HasClass(string name) => classes.Contains(name);
     internal WorkspaceStyle? Parent { get; }
     internal WorkspaceStyle(JsonElement row, WorkspaceStyle? parent)
     {

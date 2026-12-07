@@ -110,7 +110,7 @@ namespace AvaAvaDance
         EditTransform,
         PreviousFolder,
         ZeroAngles,
-        ExportMp4, LoadAvaMotion, SaveAvaMotion, DynamicBone, AddIK, MotionSizing, SaveVrma, VrmConstraints, SpringBoneLimits
+        ExportMp4, LoadAvaMotion, SaveAvaMotion, DynamicBone, AddIK, MotionSizing, SaveVrma, VrmConstraints, SpringBoneLimits, MotionCleanup
     }
 
     internal static class MmdMenu
@@ -248,6 +248,7 @@ namespace AvaAvaDance
                 Separator,
                 new Entry(Command.MotionSizing, "モーションサイジング", "Motion sizing"),
                 new Entry(Command.AutoFootIK, "選択区間の足IKを自動設定…", "Set foot IK for a range…"),
+                new Entry(Command.MotionCleanup, "選択区間の動きを整える…", "Clean up motion in range…"),
                 Separator,
                 new Entry(Command.ConnectCurve, "全身の補間カーブ…", "Whole-body interpolation…"),
                 new Entry(Command.Inbetween, "AI中割り…", "AI inbetweening…"),

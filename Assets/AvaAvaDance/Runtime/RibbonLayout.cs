@@ -93,6 +93,7 @@ namespace AvaAvaDance
                 tooltip = "編集した値を現在フレームに登録（初期値 OFF）" };
             autoKeyToggle.RegisterValueChangedCallback(e => {
                 autoKey = e.newValue;
+                SyncRegistrationSummary();
                 autoKeyToggle.EnableInClassList("active-tool", autoKey);
             });
             transport.Add(autoKeyToggle);
@@ -108,6 +109,7 @@ namespace AvaAvaDance
                 transportEnd = Mathf.RoundToInt(e.newValue.y * playbackLimitMaximum).ToString();
                 playFrom.SetValueWithoutNotify(transportStart);
                 playTo.SetValueWithoutNotify(transportEnd);
+                SyncPlaybackLimits();
             });
             repeat.RegisterValueChangedCallback(e=>{transportRepeat=e.newValue;ribbonRepeat.SetValueWithoutNotify(e.newValue);});
             ribbonRepeat.RegisterValueChangedCallback(e=>{transportRepeat=e.newValue;repeat.SetValueWithoutNotify(e.newValue);});
@@ -128,6 +130,7 @@ namespace AvaAvaDance
         void SyncRibbonSeek()
         {
             if (ribbonSeek == null || cameraTrack == null) return;
+            RefreshTimeLanes();
             int high = Mathf.Max(frame, PlaybackLastFrame, 100);
             if(ribbonSeek.highValue!=high)ribbonSeek.highValue=high;
             ribbonSeek.SetValueWithoutNotify(frame);
@@ -144,7 +147,9 @@ namespace AvaAvaDance
             playbackLimits.SetValueWithoutNotify(new Vector2(
                 (validStart ? first : 0) / (float)playbackLimitMaximum,
                 (validEnd ? end : last) / (float)playbackLimitMaximum));
-            playbackLastLabel.text = last.ToString();
+            playbackLastLabel.text = playing ? $"{playStart}–{playEnd}" :
+                PlaybackRange.TryTransport(transportStart, transportEnd, frame, last, out var range)
+                ? $"{range.First}–{range.Last}" : "—";
         }
 
     }

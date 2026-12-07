@@ -336,7 +336,8 @@ namespace Ava.SurfaceEffects
                 if(choice.Passes==null)return new SurfaceBinding();
                 passes=choice.Passes;plan=choice.Plan;
             }
-            return new SurfaceBinding{Visible=passes.Length>0,Passes=passes,Plan=plan,Instance=slot.ActorId+"/"+effect.slot};
+            return new SurfaceBinding{Visible=passes.Length>0,Passes=passes,Plan=plan,Instance=slot.ActorId+"/"+effect.slot,
+                ShaderName=Path.GetFileName(effect.path)};
         }
     }
 }

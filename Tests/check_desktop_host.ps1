@@ -405,17 +405,18 @@ function Confirm-ViewportRightDrags {
 }
 
 function Click-TimelineTick {
-    $tick = $null
-    foreach ($at in @(10,5,20,1)) {
-        $tick = Find-Control $root "timeline-tick-$at"
-        if ($tick -and !$tick.Current.IsOffscreen) { break }
-    }
-    if (!$tick -or $tick.Current.IsOffscreen) { throw 'No numbered tick on the native timeline ruler.' }
+    $before = (Read-Unity 'state' @{section='summary'}).frame
+    $text = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [Windows.Automation.ControlType]::Text)
+    $tick = $root.FindAll([Windows.Automation.TreeScope]::Descendants, $text) | Where-Object {
+        $_.Current.AutomationId -match '^timeline-tick-\d+$' -and !$_.Current.IsOffscreen -and
+        $_.Current.BoundingRectangle.Width -gt 1 -and [int]$_.Current.Name -ne $before
+    } | Select-Object -First 1
+    if (!$tick) { throw 'No numbered tick on the native timeline ruler.' }
     $frame = [int]$tick.Current.Name
     $bounds = $tick.Current.BoundingRectangle
     $x = [int][Math]::Round($bounds.Left + 1)
     $y = [int][Math]::Round($bounds.Top + $bounds.Height / 2)
-    $before = (Read-Unity 'state' @{section='summary'}).frame
     [DesktopSmokePointer]::Click($mainHwnd, $x, $y)
     $null = Wait-For "native timeline seek to frame $frame" { (Read-Unity 'state' @{section='summary'}).frame -eq $frame }
     $null = Read-Unity 'transport' @{action='seek';frame=$before}

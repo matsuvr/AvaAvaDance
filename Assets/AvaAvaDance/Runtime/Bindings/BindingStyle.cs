@@ -49,6 +49,7 @@ namespace AvaAvaDance.Bindings
         public WhiteSpace whiteSpace { set => Set("white-space", value); }
         public Position position { set => Set("position", value); }
         public FlexDirection flexDirection { set => Set("flex-direction", value); }
+        public string BackgroundColor { set => declarations["background-color"] = value; }
         public string FontWeight { set => declarations["font-weight"] = value; }
         T Read<T>(string key, T fallback) where T : struct => declarations.TryGetValue(key, out string value)
             && Enum.TryParse<T>(value, true, out var result) ? result : fallback;

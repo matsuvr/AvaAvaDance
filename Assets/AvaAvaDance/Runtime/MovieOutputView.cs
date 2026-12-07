@@ -18,9 +18,20 @@ namespace AvaAvaDance
 
         internal static float Aspect(int width, int height) => (float)width / height;
 
-        internal static (int Width, int Height) ThumbnailSize(int width, int height)
+        internal static string Ratio(int width, int height)
         {
-            float scale = Math.Min(1f, Math.Min(480f / width, 270f / height));
+            if (width < 1 || height < 1) return "";
+            int a = width, b = height;
+            while (b > 0) (a, b) = (b, a % b);
+            return (width / a) + ":" + (height / a);
+        }
+
+        internal static (float Width, float Height) FrameFraction(float viewportAspect, float outputAspect)
+            => (Math.Min(1, outputAspect / viewportAspect), Math.Min(1, viewportAspect / outputAspect));
+
+        internal static (int Width, int Height) ThumbnailSize(int width, int height, int maxWidth = 480, int maxHeight = 270)
+        {
+            float scale = Math.Min(1f, Math.Min((float)maxWidth / width, (float)maxHeight / height));
             return (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));
         }
     }

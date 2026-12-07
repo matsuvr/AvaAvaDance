@@ -52,7 +52,7 @@ namespace AvaAvaDance
                     message.text="幅・高さ（16～4096の偶数）とfps（1～120）を確認してください。"; return;
                 }
                 movie.width=working.width;movie.height=working.height;movie.fps=working.fps;
-                movie.imageWidth=movie.imageHeight=0;CloseDialog();
+                movie.imageWidth=movie.imageHeight=0;ApplyView();UpdateBackdrop();CloseDialog();
             });
             Action(row,"キャンセル",true,CloseDialog);
         }
@@ -156,22 +156,31 @@ namespace AvaAvaDance
 
         string RenderMoviePreview(MovieSettings settings)
         {
-            if (exporting) throw new InvalidOperationException("出力中です。");
             var (width, height) = MovieOutputView.ThumbnailSize(settings.width, settings.height);
+            Texture2D pixels = null;
+            try { return RenderMoviePreview(settings, width, height, ref pixels); }
+            finally { if (pixels != null) Destroy(pixels); }
+        }
+
+        string RenderMoviePreview(MovieSettings settings, int width, int height, ref Texture2D image)
+        {
+            if (exporting) throw new InvalidOperationException("出力中です。");
             var oldTarget = previewCamera.targetTexture;
             float oldAspect = previewCamera.aspect;
             bool oldGrid = floor.activeSelf;
             var oldActive = RenderTexture.active;
             var oldClock = (previousClock, previousSample, renderSeconds, renderDelta, syncedSeconds, syncedDelta, outputDelta);
             RenderTexture target = null;
-            Texture2D image = null;
             exporting = true;
             outputDelta = 1f / settings.fps;
             try
             {
-                target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-                if (!target.Create()) throw new IOException("録画用RenderTextureを作成できません。");
-                image = new Texture2D(width, height, TextureFormat.RGB24, false);
+                target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
+                if (image == null || image.width != width || image.height != height)
+                {
+                    if (image != null) Destroy(image);
+                    image = new Texture2D(width, height, TextureFormat.RGB24, false);
+                }
                 ApplyMovieOutputView(target, settings);
                 ApplyView();
                 previewCamera.Render();
@@ -184,8 +193,7 @@ namespace AvaAvaDance
                 previewCamera.targetTexture = oldTarget;
                 previewCamera.aspect = oldAspect;
                 RenderTexture.active = oldActive;
-                if (target != null) { target.Release(); Destroy(target); }
-                if (image != null) Destroy(image);
+                if (target != null) RenderTexture.ReleaseTemporary(target);
                 floor.SetActive(oldGrid);
                 exporting = false;
                 movieHistory.Dispose();

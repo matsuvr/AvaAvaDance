@@ -25,13 +25,18 @@ namespace AvaAvaDance
             var selected = actor.bones.Where(b => !unregistered || Changed(b)).ToArray();
             if (selected.Length > 0) SelectTrack(selected[0].Track);
             boneSelection.Clear(); foreach (var b in selected) boneSelection.Add(b);
+            RefreshKeyButtons();
             RedrawOverlay(); status.text = selected.Length + " ボーンを選択";
         }
 
+        bool RegistersSelectedSet => selectedRows.Count > 1 || modelMode && boneSelection.Count > 0 && selectedTrack is MotionTrack<BonePose>;
+
+        IEnumerable<MotionTrack> SelectedRegistrationTracks() =>
+            selectedRows.Concat(boneSelection.Select(b => (MotionTrack)b.Track)).Distinct();
+
         void RegisterSelection()
         {
-            if (selectedRows.Count > 1 || modelMode && boneSelection.Count > 0 && selectedTrack is MotionTrack<BonePose>)
-                CommitKeys(selectedRows.Concat(boneSelection.Select(b => (MotionTrack)b.Track)).Distinct().SelectMany(RegistrationEdits));
+            if (RegistersSelectedSet) CommitKeys(SelectedRegistrationTracks().SelectMany(RegistrationEdits));
             else RegisterKey(selectedTrack);
         }
 

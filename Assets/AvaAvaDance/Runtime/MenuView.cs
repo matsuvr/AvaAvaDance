@@ -73,6 +73,7 @@ namespace AvaAvaDance
             MenuRoot.Q("workspace").EnableInClassList("fullscreen-preview",fullPreview);
             MenuRoot.Q("help-line").EnableInClassList("hidden",fullPreview);
             MenuRoot.Q("workspace").Focus();
+            ApplyView();
         }
 
         void InitView()
@@ -83,7 +84,7 @@ namespace AvaAvaDance
             ApplyFrameLimit(); ApplyFiltering(); UpdateViewInfo(); InitBackdrop();
         }
 
-        void PrepareViewRender(Camera c) { if (c == previewCamera) PrepareCameraFinish(); }
+        void PrepareViewRender(Camera c) { if (c == previewCamera) { SyncRenderLamps(); PrepareCameraFinish(); } }
         void BeginViewRender(Camera c) { if (c == previewCamera) { originalWireframe = GL.wireframe; if (viewOptions.wireframe) GL.wireframe = true; } }
         void EndViewRender(Camera c) { if (c == previewCamera) GL.wireframe = originalWireframe; }
         void ApplyFrameLimit() { QualitySettings.vSyncCount = 0; Application.targetFrameRate = savePower && !Application.isFocused && !lastToolFocus ? 5 : fpsLimit; }
@@ -110,16 +111,12 @@ namespace AvaAvaDance
         }
         void ApplyModelDisplay()
         {
+            boundLookRevision = materialInspectorRevision = -1;
             RestoreModelDisplay();
             foreach (var r in actor.shadowCasters)
             {
                 r.forceRenderingOff = viewOptions.hidden;
                 var materials = r.sharedMaterials;
-                foreach (var m in materials) {
-                    if (m == null) continue;
-                    if (viewOptions.edgeWidth >= 0 && m.HasProperty("_OutlineWidth")) m.SetFloat("_OutlineWidth", viewOptions.edgeWidth);
-                    if (viewOptions.customEdgeColor && m.HasProperty("_OutlineColor")) m.SetColor("_OutlineColor", viewOptions.edgeColor);
-                }
                 if (!viewOptions.translucent && !materials.Any(m=>m!=null && actor.modelOverrides.toons.Any(t=>t.material==m.name))) continue;
                 actor.originals[r] = materials;
                 r.sharedMaterials = materials.Select(m => {
@@ -263,10 +260,20 @@ namespace AvaAvaDance
             if (backdropCommands == null) return;
             Texture texture = backdrop.Kind == MovieBackdrop.Video ? video : backdrop.Kind == MovieBackdrop.Image ? backdropImage : null;
             if (texture != null) {
-                backdropMaterial.SetFloat(BackdropAspect, texture.width / (float)texture.height / previewCamera.aspect);
+                float imageAspect = texture.width / (float)texture.height;
+                backdropMaterial.SetFloat(BackdropAspect, imageAspect / previewCamera.aspect);
                 backdropMaterial.SetColor(BackdropBorder, previewCamera.backgroundColor);
                 var placement = CurrentBackdropPlacement(backdrop.Kind == MovieBackdrop.Video);
-                backdropMaterial.SetVector(BackdropPlacementProperty, new Vector4(placement.x, placement.y, placement.scale, 0));
+                var transform = new Vector4(placement.x, placement.y, placement.scale, 0);
+                if (ShowShotGate)
+                {
+                    var gate = ShotGateFraction;
+                    transform.x *= gate.Width;
+                    transform.y *= gate.Height;
+                    transform.z *= gate.Width * Mathf.Max(1, previewCamera.aspect / imageAspect) /
+                        Mathf.Max(1, MovieOutputView.Aspect(movie.width, movie.height) / imageAspect);
+                }
+                backdropMaterial.SetVector(BackdropPlacementProperty, transform);
             }
             bool gradient = backdrop.Kind == MovieBackdrop.Gradient;
             if (lastBackdrop == texture && gradientBackdrop == gradient) return;

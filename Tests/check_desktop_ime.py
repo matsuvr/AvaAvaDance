@@ -338,7 +338,8 @@ def exercise(application, directory, case, hid_driver=None):
           window.launch(application, directory, "player") as hwnd, profile_manager() as manager):
         _, pid = win32process.GetWindowThreadProcessId(hwnd)
         api.call("connect", pid=pid)
-        api.call("command", id="core.Outliner")
+        if not api.call("ui", query="outliner-search")["items"]:
+            api.call("command", id="core.Outliner")
         search = Field(hwnd, "outliner-search", evidence, "search", hid_driver)
         search.focus()
         original = active_profile(manager)

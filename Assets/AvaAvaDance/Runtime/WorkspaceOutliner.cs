@@ -13,12 +13,15 @@ namespace AvaAvaDance
             public string Name;
             public MotionTrack Track;
             public Actor Owner;
+            public PoseTrackFilter Part = PoseTrackFilter.All;
             public readonly List<OutlinerItem> Children = new List<OutlinerItem>();
         }
 
         WorkspaceNode outliner;
         ScrollView outlinerScroll;
         TextField outlinerSearch;
+        DropdownField outlinerFilter, timelineFilter;
+        int outlinerPreference;
         Button outlinerButton;
         bool outlinerOpen;
         MotionTrack outlinerAnchor;
@@ -42,10 +45,42 @@ namespace AvaAvaDance
             outlinerSearch.label = "検索";
             outliner.Add(outlinerSearch);
             outlinerSearch.RegisterValueChangedCallback(_ => DrawOutlinerRows());
+            outlinerFilter = AddPoseFilter(outliner, "pose-track-filter");
             outlinerScroll = new ScrollView { name = "outliner-tree" };
             outliner.Add(outlinerScroll);
-            outlinerOpen = WorkspacePreferences.GetInt("Workspace.Outliner") != 0;
+            outlinerPreference = WorkspacePreferences.GetInt("Workspace.Outliner", -1);
+            outlinerOpen = outlinerPreference != 0;
             outliner.schedule.Execute(RefreshOutliner).Every(200);
+        }
+
+        DropdownField AddPoseFilter(WorkspaceNode parent, string id)
+        {
+            var choice = new DropdownField(PoseFilterLabels.ToList(), (int)poseTrackFilter)
+                { name = id, tooltip = "トラックの表示範囲" };
+            parent.Add(choice);
+            choice.RegisterValueChangedCallback(_ => SetPoseTrackFilter((PoseTrackFilter)choice.index));
+            return choice;
+        }
+
+        void SetPoseTrackFilter(PoseTrackFilter filter, bool selectMatch = true)
+        {
+            if (filter == poseTrackFilter) return;
+            poseTrackFilter = filter;
+            outlinerFilter.SetValueWithoutNotify(PoseFilterLabels[(int)filter]);
+            timelineFilter?.SetValueWithoutNotify(PoseFilterLabels[(int)filter]);
+            var root = outlinerRoots.Find(item => item.Owner == actor && item.Track == actor.modelSwitch);
+            if (root != null) outlinerExpanded.Add(root);
+            firstRow = 0;
+            DrawOutlinerRows();
+            if (modelMode && selectMatch)
+            {
+                var parts = PoseTracks(actor);
+                bool Included(MotionTrack t) => filter == PoseTrackFilter.All ||
+                    parts.TryGetValue(t, out var info) && info.part == filter;
+                if (selectedTrack == null || !Included(selectedTrack) || selectedRows.Any(t => !Included(t)))
+                    SelectTrack(actor.modelTracks.FirstOrDefault(Included));
+            }
+            RefreshTimelineLabels();
         }
 
         void ShowOutliner()
@@ -57,7 +92,8 @@ namespace AvaAvaDance
                 outlinerRoots.Clear(); outlinerRows.Clear(); outlinerExpanded.Clear(); outlinerScroll.Clear();
                 outlinerAnchor = null;
             }
-            WorkspacePreferences.SetInt("Workspace.Outliner", outlinerOpen ? 1 : 0);
+            outlinerPreference = outlinerOpen ? 1 : 0;
+            WorkspacePreferences.SetInt("Workspace.Outliner", outlinerPreference);
             ApplyWorkspaceSizing();
         }
 
@@ -68,9 +104,10 @@ namespace AvaAvaDance
                 outlinerAnchor = null; hiddenBoneMarkers.Clear();
                 outlinerDocument = documentGeneration;
             }
+            timelineFilter?.EnableInClassList("hidden", !modelMode || outlinerOpen);
             if (!outlinerOpen || cameraTrack == null) return;
-            var tracks = drawOrder.SelectMany(owner => owner.bones.Select(b => (MotionTrack)b.Track)
-                .Prepend(owner.modelSwitch)).Concat(sceneTracks).ToArray();
+            outlinerFilter.EnableInClassList("hidden", !modelMode);
+            var tracks = drawOrder.SelectMany(owner => owner.modelTracks).Concat(sceneTracks).ToArray();
             var parents = props.Select(prop => (prop, ResolvePropParent(prop.Track.Current))).ToArray();
             if (!tracks.SequenceEqual(outlinerTracks) ||
                 !parents.SequenceEqual(outlinerParents))
@@ -82,6 +119,7 @@ namespace AvaAvaDance
                 var bones = new Dictionary<BoneBinding, OutlinerItem>();
                 foreach (var owner in drawOrder)
                 {
+                    var parts = PoseTracks(owner);
                     var root = new OutlinerItem { Name = owner.label, Track = owner.modelSwitch, Owner = owner };
                     outlinerRoots.Add(root);
                     if (expanded.Contains(root.Track)) outlinerExpanded.Add(root);
@@ -89,6 +127,7 @@ namespace AvaAvaDance
                     foreach (var bone in owner.bones)
                     {
                         var node = new OutlinerItem { Name = bone.Track.Name, Track = bone.Track, Owner = owner };
+                        if (parts.TryGetValue(bone.Track, out var part)) node.Part = part.part;
                         bones.Add(bone, node);
                         if (bone.Joint != null) nodeByJoint[bone.Joint] = node;
                         if (expanded.Contains(node.Track)) outlinerExpanded.Add(node);
@@ -99,6 +138,9 @@ namespace AvaAvaDance
                         while (parent != null && !nodeByJoint.ContainsKey(parent)) parent = parent.parent;
                         (parent == null ? root : nodeByJoint[parent]).Children.Add(bones[bone]);
                     }
+                    foreach (var expression in owner.modelTracks.OfType<MotionTrack<float>>())
+                        root.Children.Add(new OutlinerItem { Name = MorphName(expression), Track = expression,
+                            Owner = owner, Part = PoseTrackFilter.Expressions });
                 }
                 var scene = new OutlinerItem { Name = "Scene" };
                 outlinerRoots.Add(scene); outlinerExpanded.Add(scene);
@@ -127,6 +169,16 @@ namespace AvaAvaDance
             string query = outlinerSearch.value.Trim();
             bool search = query.Length > 0;
             var matches = new HashSet<OutlinerItem>();
+            IEnumerable<OutlinerItem> Children(OutlinerItem item)
+            {
+                foreach (var child in item.Children)
+                {
+                    if (search || poseTrackFilter == PoseTrackFilter.All || child.Owner == null ||
+                        child.Part == poseTrackFilter)
+                        yield return child;
+                    else foreach (var nested in Children(child)) yield return nested;
+                }
+            }
             bool Match(OutlinerItem item, bool ancestorMatches)
             {
                 bool self = ancestorMatches || item.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -140,7 +192,8 @@ namespace AvaAvaDance
                 if (search && !matches.Contains(item)) return;
                 var row = Box(outlinerScroll, "", "row", "outliner-row");
                 row.style.paddingLeft = Mathf.Min(depth, 8) * 10;
-                bool expandable = item.Children.Count > 0;
+                var children = Children(item).ToList();
+                bool expandable = children.Count > 0;
                 bool open = search || outlinerExpanded.Contains(item);
                 var disclosure = Action(row, expandable ? (open ? "−" : "+") : "", expandable && !search, () => {
                     if (!outlinerExpanded.Add(item)) outlinerExpanded.Remove(item);
@@ -167,7 +220,7 @@ namespace AvaAvaDance
                     visibility.tooltip = item.Owner != null && item.Track != item.Owner.modelSwitch ? "ボーンマーカーの表示" : "表示を切り替え";
                 }
                 outlinerRows.Add((item, name, visibility));
-                if (open) foreach (var child in item.Children) Draw(child, depth + 1);
+                if (open) foreach (var child in children) Draw(child, depth + 1);
             }
             if (search) foreach (var item in outlinerRoots) Match(item, false);
             foreach (var item in outlinerRoots) Draw(item, 0);
@@ -203,13 +256,18 @@ namespace AvaAvaDance
             {
                 if (lead.Owner != null && (!modelMode || actor != lead.Owner)) ChooseMode(lead.Owner.label);
                 else if (lead.Owner == null && modelMode) ChangeMode(false);
+                if (!toggle && !extend && lead.Owner != null && lead.Track != lead.Owner.modelSwitch &&
+                    poseTrackFilter != PoseTrackFilter.All && poseTrackFilter != lead.Part)
+                    SetPoseTrackFilter(lead.Part, false);
             }
+            if (!toggle && !extend && lead?.Owner != null && lead.Track == lead.Owner.modelSwitch &&
+                outlinerExpanded.Add(lead)) DrawOutlinerRows();
             SelectTrack(lead?.Track);
             selectedRows.UnionWith(current);
             if (modelMode) boneSelection.AddRange(actor.bones.Where(b => current.Contains(b.Track)));
             if (lead?.Owner != null && lead.Track == lead.Owner.modelSwitch) ShowModelProperties();
             else if (lead != null) SelectInspector(InspectorTab.Channels);
-            RefreshTimelineLabels(); RedrawOverlay();
+            RefreshKeyButtons(); RefreshTimelineLabels(); RedrawOverlay();
         }
     }
 }

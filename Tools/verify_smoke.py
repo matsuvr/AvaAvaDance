@@ -35,8 +35,8 @@ CASES = {
     "desktop-batch": Smoke("batch", "triangle", ("-avaMotionSmoke",), "registered bone/morph/camera/light"),
     "workspace-editing": Smoke("desktop", "triangle", ("-avaWorkspaceEditingSmoke",), "PASS workspace editing",
                                ("scaled.avaproject", "editing-workspace.png", "interpolation-curves.png")),
-    "workspace-layout": Smoke("desktop", "triangle", ("-avaWorkspaceLayoutSmoke",), "PASS workspace layout: 104 ",
-                              ("360x640-Channels.png",)),
+    "workspace-layout": Smoke("desktop", "triangle", ("-avaWorkspaceLayoutSmoke",), "PASS workspace layout: 130 ",
+                              ("360x640-Channels.png", "1280x900-Materials.png")),
     "menu": Smoke("desktop", "rig", ("-avaMenuSmoke",), "MMD menus/keys/AvaMotion/VPD/AVI",
                   ("menu.avi", "mmd-menu.png"), ("AVA_MOTION_PERFORMANCE PASS", "AVA_PRODUCTION_TOOLS PASS")),
     "bone-layers": Smoke("desktop", "rig", ("-avaBoneLayerSmoke",), "PASS standalone",
@@ -72,8 +72,8 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
         run([sys.executable, TESTS / "check_motion_suggestion.py", exe, out], log,
             env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8"), timeout=420)
         return
-    if name in {"vmc-capture", "foot-ik"}:
-        script = "check_vmc_capture.py" if name == "vmc-capture" else "check_foot_ik.py"
+    if name in {"vmc-capture", "foot-ik", "motion-cleanup"}:
+        script = "check_" + name.replace("-", "_") + ".py"
         run([sys.executable, TESTS / script, exe, out], log,
             env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP"))
         return

@@ -301,6 +301,24 @@ internal static class Program
         var ruler = Draw(new { kind = "transport", frame = 50, end = 100, keyRuns = new[] { 10,12, 19,19 } });
         Check(!sheet.SequenceEqual(ruler) && ruler.Any(channel => channel != 0), "Transport ruler must draw from frame ranges");
         Check(!Labels(stage).Any(), "Removed time-axis captions must leave the WPF visual tree");
+        var shots = Draw(new {
+            kind = "shots", first = 10, frame = 14, nameWidth = 50, spacing = 20,
+            segments = new[] { new object[] { 10, 13, "A", "A  Intro" }, new object[] { 13, 21, "B", "B" } }
+        });
+        Check(Pixel(shots,65,30,54,87,112) && Pixel(shots,120,30,103,80,117) &&
+            Pixel(shots,140,53,238,100,107), "Shot cuts and the sheet share a frame axis");
+        var graph = Draw(new { kind = "values", first = 10, frame = 14, spacing = 20,
+            values = new[] { 0, 1, 1, 0, 0, 1 } });
+        Check(Pixel(graph,40,6,117,212,188) && Pixel(graph,90,53,238,100,107),
+            "Value graph must draw sample magnitudes and the playhead in frame coordinates");
+        var shaded = Draw(new {
+            kind = "sheet", first = 10, frame = 14, columns = 10, rows = 1, availableRows = 1,
+            nameWidth = 50, spacing = 20, rowHeight = 20, frameLimit = 600000, move = 0,
+            playRange = new[] { 12, 13 }, bookmarks = Array.Empty<int>(), tracks = Array.Empty<object>()
+        });
+        Check(Pixel(shaded,85,27,43,46,51) && !Pixel(shaded,95,27,43,46,51) &&
+            !Pixel(shaded,125,27,43,46,51) && Pixel(shaded,135,27,43,46,51),
+            "The range must shade both endpoints and stop at the next frame");
     }
 
     private static void CheckNativePlots()
@@ -315,6 +333,12 @@ internal static class Program
         }
         Check(Painted(new { type = "wave", header = 0, spacing = 10, gutter = 0, start = 0, step = 1,
             peaks = new double[] { -.8, .8, -.6, .9 }, playhead = 3 }) > 650, "Native waveform draws the envelope and playhead");
+        plot.SetData(JsonSerializer.SerializeToElement(new { type = "wave", header = 0, spacing = 20, gutter = 50,
+            start = 0, step = 1, peaks = new[] { -.8, .8 }, playhead = 4 }));
+        byte[] compact = Render(stage);
+        int head = (53 * 256 + 140) * 4;
+        Check(compact[head + 2] == 238 && compact[head + 1] == 100 && compact[head] == 107,
+            "The compact waveform and the dope sheet must place frame 14 at the same pixel");
         Check(Painted(new { type = "curves", segments = new[] { new double[] { 8, 8, 230, 220, .2, .9, .8, .1 } } }) > 500,
             "Native curve draws its handles and interpolation");
         Check(Painted(new { type = "curves", segments = Array.Empty<double[]>() }) == 0, "Native curve clears after selection loss");

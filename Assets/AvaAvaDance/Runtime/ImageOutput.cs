@@ -66,7 +66,7 @@ namespace AvaAvaDance
                 image=new Texture2D(width,height,TextureFormat.RGB24,false);
                 previewCamera.targetTexture=target;previewCamera.aspect=(float)width/height;
                 floor.SetActive(false);UpdateBackdrop();
-                if (shotTrack != null || !string.IsNullOrEmpty(viewOptions.followActor)) ApplyView();
+                ApplyView();
                 previewCamera.Render();RenderTexture.active=target;
                 image.ReadPixels(new Rect(0,0,width,height),0,0);image.Apply();
                 string extension=Path.GetExtension(path).ToLowerInvariant();

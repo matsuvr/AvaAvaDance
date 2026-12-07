@@ -176,6 +176,7 @@
 !/Tests/check_motion_mcp.py
 !/Tests/check_motion_suggestion.py
 !/Tests/check_motion_materials.py
+!/Tests/check_motion_cleanup.py
 !/Tests/check_vmc_capture.py
 !/Tests/check_foot_ik.py
 !/Tests/check_movie_output.py

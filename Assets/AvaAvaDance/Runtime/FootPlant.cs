@@ -227,7 +227,7 @@ namespace AvaAvaDance
                 Place(last, false);
                 if (last < MaxFrame) SwitchAt(last + 1, switchTrack.Sample(last + 1));
                 int contacts = legs.Sum(p => p.Contacts);
-                int keys = contacts == 0 ? 0 : CommitMotionLayers(owner, tracks.ToArray(), curves, first, last,
+                int keys = contacts == 0 ? 0 : CommitMotionLayers(owner, tracks.ToArray(), curves.Select(c => c.Values).ToArray(), first, last,
                     AnimationLabel("足IK接地", "Foot IK contact"), switches);
                 CloseDialog();
                 status.text = contacts == 0 ? AnimationLabel("指定区間に接地した足はありません。", "No foot contacts in this range.") :

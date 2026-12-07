@@ -44,7 +44,7 @@ namespace AvaAvaDance
             }
             protected override void Populate(WorkspaceNode content){
                 Board=Box(content,wave?"floating-wave":"floating-timeline","floating-board");Board.focusable=true;
-                if (wave) app.BindWavePlot(Board, () => First, () => Spacing, () => true, true);
+                if (wave) app.BindWavePlot(Board, () => First, () => Spacing, true);
                 else app.timelinePlots.Add(Board, () => app.DopeSheetState(First, Top, columns, rows, Spacing, this));
                 Board.RegisterCallback<GeometryChangedEvent>(e=>{if(e.newRect.size!=e.oldRect.size)lastRevision=-1;});
                 Board.RegisterCallback<PointerDownEvent>(e=>{

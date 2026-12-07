@@ -310,18 +310,18 @@ namespace AvaAvaDance
             return CommitKeys(changes).Count;
         }
 
-        int CommitMotionLayers(Actor owner, MotionTrack[] tracks, SortedDictionary<int, LayerKey>[] keys,
+        int CommitMotionLayers(Actor owner, MotionTrack[] tracks, IReadOnlyCollection<LayerKey>[] keys,
             int first, int last, string name, List<KeyChange> switches = null)
         {
             var edits = new List<(MotionTrack track, MotionLayer layer, string oldLayer, string oldClip)>();
             int count = 0;
             for (int i = 0; i < tracks.Length; i++)
             {
-                if (keys[i].Values.All(k => k.position == Vector3.zero && k.rotation == Quaternion.identity)) continue;
+                if (keys[i].All(k => k.position.Equals(Vector3.zero) && k.rotation.Equals(Quaternion.identity))) continue;
                 var track = tracks[i];
                 if (track.Layers.Count >= 256) throw new InvalidOperationException(AnimationLabel(
                     "追加できるレイヤー数を超えています。", "The track has reached its layer limit."));
-                var layer = new MotionLayer { name = name, keys = keys[i].Values.ToList() };
+                var layer = new MotionLayer { name = name, keys = keys[i].ToList() };
                 layer.clips.Add(new ClipPlacement { start = first, length = last - first, sourceStart = first, sourceEnd = last });
                 layer.Validate();
                 edits.Add((track, layer, track.ActiveLayer, track.ActiveClip));

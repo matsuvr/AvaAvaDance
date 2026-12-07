@@ -28,19 +28,40 @@ namespace AvaAvaDance
         }
         readonly List<RibbonRow> ribbonRows=new List<RibbonRow>();
         bool ribbonHasLayerGroups;
-        string TrackFamily(MotionTrack track)
+        enum PoseTrackFilter { MainBones, Fingers, Expressions, All }
+        static readonly string[] PoseFilterLabels = { "主要ボーン", "手指", "表情", "すべて" };
+        PoseTrackFilter poseTrackFilter;
+
+        static Dictionary<MotionTrack, (PoseTrackFilter part, string family)> PoseTracks(Actor owner)
         {
-            if(track is MotionTrack<float>)return "表情";
-            if(actor.ikChains.Any(c=>c.Handle.Track==track))return "IK";
-            var bone=actor.bones.Find(b=>b.Track==track);
-            if(bone==null || actor.humanBones==null)return null;
-            var pair=actor.humanBones.FirstOrDefault(p=>p.Value==bone.Joint);
-            if(pair.Value==null)return null;
-            string name=pair.Key.ToString();
-            if(name.Contains("Proximal")||name.Contains("Intermediate")||name.Contains("Distal"))return "指";
-            if(name.Contains("Arm")||name.Contains("Hand")||name.Contains("Shoulder"))return "腕";
-            if(name.Contains("Leg")||name.Contains("Foot")||name.Contains("Toes"))return "足";
-            return name.Contains("Head")||name.Contains("Eye")||name.Contains("Jaw")?"顔":name=="Hips"?null:"体（上）";
+            var parts = new Dictionary<MotionTrack, (PoseTrackFilter, string)>();
+            var joints = new Dictionary<Transform, HumanBodyBones>();
+            if (owner.humanBones != null)
+                foreach (var role in owner.humanBones)
+                    if (role.Value != null) joints.TryAdd(role.Value, role.Key);
+            foreach (var bone in owner.bones)
+            {
+                if (bone.Joint != null && joints.TryGetValue(bone.Joint, out var role))
+                {
+                    string name = role.ToString();
+                    if (name.Contains("Proximal") || name.Contains("Intermediate") || name.Contains("Distal"))
+                        parts[bone.Track] = (PoseTrackFilter.Fingers, "指");
+                    else
+                    {
+                        string family = name.Contains("Arm") || name.Contains("Hand") || name.Contains("Shoulder") ? "腕" :
+                            name.Contains("Leg") || name.Contains("Foot") || name.Contains("Toes") ? "足" :
+                            name.Contains("Head") || name.Contains("Eye") || name.Contains("Jaw") ? "顔" :
+                            role == HumanBodyBones.Hips ? null : "体（上）";
+                        parts[bone.Track] = (PoseTrackFilter.MainBones, family);
+                    }
+                }
+                else if (joints.Count == 0 || owner.logicalControls.Contains(bone.Track))
+                    parts[bone.Track] = (PoseTrackFilter.MainBones, null);
+            }
+            foreach (var chain in owner.ikChains) parts[chain.Handle.Track] = (PoseTrackFilter.MainBones, "IK");
+            foreach (var track in owner.modelTracks.OfType<MotionTrack<float>>()) parts[track] = (PoseTrackFilter.Expressions, "表情");
+            if (owner.modelSwitch != null) parts[owner.modelSwitch] = (PoseTrackFilter.MainBones, null);
+            return parts;
         }
         void BuildRibbonRows()
         {
@@ -53,7 +74,9 @@ namespace AvaAvaDance
                 foreach(var l in t.Layers)
                     if(l!=grouped)ribbonRows.Add(new RibbonRow{track=t,layer=l,label=(grouped==null?"  ":"    ")+l.name});
             }
-            var tracks=VisibleTracks.Select(t=>(track:t,layer:t.GroupedLayer)).ToArray();
+            var parts = modelMode ? PoseTracks(actor) : null;
+            var tracks=VisibleTracks.Where(t => parts == null || poseTrackFilter == PoseTrackFilter.All ||
+                parts.TryGetValue(t, out var part) && part.part == poseTrackFilter).Select(t=>(track:t,layer:t.GroupedLayer)).ToArray();
             var groups=tracks.Where(t=>t.layer!=null).GroupBy(t=>t.layer.GroupId).OrderBy(g=>g.Key,StringComparer.Ordinal).ToArray();
             ribbonHasLayerGroups=groups.Length>0;
             foreach(var group in groups)
@@ -64,7 +87,9 @@ namespace AvaAvaDance
                     layerGroup=true,members=group.Select(t=>t.track).ToArray()});
                 if(open)foreach(var entry in group)Track(entry.track,entry.layer);
             }
-            foreach(var family in tracks.Where(t=>t.layer==null).Select(t=>t.track).GroupBy(t=>modelMode?TrackFamily(t):null))
+            foreach(var family in tracks.Where(t=>t.layer==null).Select(t=>t.track).GroupBy(t=>
+                parts != null && parts.TryGetValue(t, out var part) && poseTrackFilter != PoseTrackFilter.Expressions &&
+                poseTrackFilter != PoseTrackFilter.Fingers ? part.family : null))
             {
                 if(family.Key==null){foreach(var t in family)Track(t);continue;}
                 bool open=WorkspacePreferences.GetInt(RibbonGroupPreference(family.Key))==1;
@@ -73,10 +98,35 @@ namespace AvaAvaDance
             }
         }
         int TimelineRows => ribbonProfile?ribbonRows.Count:VisibleTracks.Count;
-        static string RibbonGroupPreference(string group) => "Ribbon.Group."+group;
-        void ChooseGroup(RibbonRow line,bool label,int at,bool toggle)
+        string selectedRibbonGroup;
+
+        void StepRibbonRow(bool forward)
         {
-            if(label && (toggle || line.layerGroup))
+            if (ribbonRows.Count == 0) return;
+            int index = selectedRibbonGroup == null ? -1 : ribbonRows.FindIndex(row => row.group == selectedRibbonGroup);
+            if (index < 0 && selectedTrack != null)
+                index = ribbonRows.FindIndex(row => row.track == selectedTrack && row.layer == selectedTrack.Target);
+            if (index < 0 && selectedTrack != null)
+                index = ribbonRows.FindIndex(row => row.members?.Contains(selectedTrack) == true);
+            index = Mathf.Clamp(index + (forward ? 1 : -1), 0, ribbonRows.Count - 1);
+            var row = ribbonRows[index];
+            if (row.members != null) ChooseGroup(row, true, frame, false, false);
+            else
+            {
+                if (SetRibbonLayer(row.track, row.layer, true, frame)) ChangeLayerContext();
+                SelectTrack(row.track);
+            }
+            if (index < firstRow || index >= firstRow + VisibleRows)
+            {
+                firstRow = Mathf.Clamp(index, 0, MaxFirstRow());
+                RefreshTimelineLabels();
+            }
+        }
+
+        static string RibbonGroupPreference(string group) => "Ribbon.Group."+group;
+        void ChooseGroup(RibbonRow line,bool label,int at,bool toggle,bool allowExpansion = true)
+        {
+            if(label && allowExpansion && (toggle || line.layerGroup))
             {
                 string key=RibbonGroupPreference(line.group);
                 WorkspacePreferences.SetInt(key,WorkspacePreferences.GetInt(key)==0?1:0);
@@ -87,6 +137,7 @@ namespace AvaAvaDance
             if(line.layerGroup)
                 foreach(var track in line.members)SetRibbonLayer(track,track.GroupedLayer,false,at);
             SelectTrack(lead);selectedRows.UnionWith(line.members);
+            selectedRibbonGroup = line.group;
             boneSelection.AddRange(actor.bones.Where(b=>selectedRows.Contains(b.Track)));
             if(!label)
             {

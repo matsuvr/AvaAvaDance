@@ -27,7 +27,7 @@ namespace AvaAvaDance
         {
             var roles=binding.Plan?.Roles;
             if(roles==null)return;
-            if(groundShadow && roles.Contains("shadow")){
+            if(groundShadow && previewLamp.enabled && previewLamp.intensity > 0 && roles.Contains("shadow")){
                 var shadow=ResolveRole(slot,"shadow");
                 var light=previewLamp.transform.forward;
                 if(shadow?.Visible==true && shadow.Passes!=null && Mathf.Abs(light.y)>.0001f){

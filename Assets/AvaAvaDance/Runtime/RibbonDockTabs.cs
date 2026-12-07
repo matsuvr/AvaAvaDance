@@ -6,8 +6,11 @@ namespace AvaAvaDance
     public sealed partial class DanceApp
     {
         WorkspaceNode audioSettings, dopeSheetPane;
-        Button timeTab, waveTab, graphTab, curveTab;
-        bool audioDockTab, graphDockTab;
+        Button timeTab, waveTab, graphTab, curveTab, valuesTab;
+        int keyframeTab;
+        bool audioDockTab => keyframeTab == 2;
+        bool graphDockTab => keyframeTab == 1 || keyframeTab == 3;
+        bool valueGraphTab => keyframeTab == 3;
 
         void BuildRibbonTimelineTabs(WorkspaceNode header, WorkspaceNode dopeSheet, WorkspaceNode editorTools)
         {
@@ -15,6 +18,13 @@ namespace AvaAvaDance
             audioSettings = Box(keyframeEditor, "audio-controls", "row", "audio-controls");
             audioSettings.RemoveFromHierarchy();
             keyframeEditor.Insert(keyframeEditor.IndexOf(header) + 1, audioSettings);
+            waveSourceChoice = new DropdownField { name = "wave-source", label = "Waveform source" };
+            audioSettings.Add(waveSourceChoice);
+            waveSourceChoice.RegisterValueChangedCallback(_ => {
+                int index = waveSourceChoice.index - (soundtrack?.clip != null ? 1 : 0);
+                selectedWaveId = index >= 0 && index < mixTracks.Count ? mixTracks[index].clip.id : null;
+                waveform.MarkDirtyRepaint();
+            });
             Action(audioSettings, "WAV読込", true, () => Execute(Command.LoadWave));
             Action(audioSettings, "開始フレーム", true, () => Execute(Command.AudioPlacement));
             Action(audioSettings, "スクラブ", true, () => Execute(Command.ScrubWave));
@@ -22,6 +32,8 @@ namespace AvaAvaDance
             Action(audioSettings, "独立ウィンドウ", true, () => ToggleTimeWindow(true));
             timeTab = Action(header, "Dope Sheet", true, () => SetKeyframeTab(0)); timeTab.name = "keyframe-tab-dope";
             graphTab = Action(header, "Interpolation Curves", true, () => SetKeyframeTab(1)); graphTab.name = "keyframe-tab-graph";
+            valuesTab = Action(header, "Value Graph", true, () => SetKeyframeTab(3)); valuesTab.name = "keyframe-tab-values";
+            BuildValueGraph(graphPane);
             waveTab = Action(header, "Audio", true, () => SetKeyframeTab(2)); waveTab.name = "keyframe-tab-audio";
             Action(header, "Palette", true, () => SelectInspector(InspectorTab.Curve));
             Action(header, "Tools", true, () => editorTools.ToggleInClassList("hidden"));
@@ -36,8 +48,7 @@ namespace AvaAvaDance
         void SetKeyframeTab(int index)
         {
             if (KeysCaptured()) return;
-            graphDockTab = index == 1;
-            audioDockTab = index == 2;
+            keyframeTab = index;
             PresentTimelineTab(ribbonProfile);
             if (!audioDockTab) RefreshTimelineLabels();
         }
@@ -52,10 +63,12 @@ namespace AvaAvaDance
             graphPane.EnableInClassList("hidden", !graphDockTab);
             dopeSheetPane.EnableInClassList("graph-tracks", graphDockTab);
             timeTab.EnableInClassList("active-tool", !graphDockTab && !audioDockTab);
-            graphTab.EnableInClassList("active-tool", graphDockTab);
+            graphTab.EnableInClassList("active-tool", keyframeTab == 1);
+            valuesTab.EnableInClassList("active-tool", valueGraphTab);
             waveTab.EnableInClassList("active-tool", audioDockTab);
             curveTab.EnableInClassList("hidden", graphDockTab || audioDockTab);
             curveTab.EnableInClassList("active-tool", showRibbonCurve);
+            RefreshTimeLanes();
             MoveCurveControls(); RefreshCurveViews(); waveform.MarkDirtyRepaint();
         }
     }

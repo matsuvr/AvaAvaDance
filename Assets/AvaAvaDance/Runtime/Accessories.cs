@@ -231,10 +231,11 @@ namespace AvaAvaDance
             string name=basis;
             for(int n=2;sceneTracks.Any(t=>t.Name==name);n++)name=basis+" ("+n+")";
             var data=new AccessoryData {name=name,sourceName=Path.GetFileName(path),sourcePath=Path.GetFullPath(path),meshUnit=10*SceneUnit,mesh=ReadMmdFile(path),images=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase)};
-            AddProp(data,Path.GetDirectoryName(Path.GetFullPath(path)));activeProp.Track.Write(0,pose);activeProp.Track.Seek(frame);
-            ChangeMode(false);SelectTrack(activeProp.Track);
+            var imported = AddProp(data,Path.GetDirectoryName(Path.GetFullPath(path)));
+            imported.Track.Write(0,pose); imported.Track.Seek(frame);
+            ChangeMode(false); SelectTrack(imported.Track);
         }
-        void AddProp(AccessoryData data,string sourceDir=null)
+        Prop AddProp(AccessoryData data,string sourceDir=null)
         {
             sourceRevision++;
             if(string.IsNullOrEmpty(data.id))data.id=Guid.NewGuid().ToString("N");
@@ -276,6 +277,7 @@ namespace AvaAvaDance
                 for(int i=0;i<mats.Length;i++)accessoryMaterials[mats[i]]=surfaces[i];
                 props.Add(prop);sceneTracks.Add(prop.Track);activeProp=prop;prop.Track.Seek(frame);
                 UpdateScreenMaterials();SyncProp(); RefreshTimelineLabels();
+                return prop;
             } catch {Destroy(obj);throw;}
         }
 
@@ -293,6 +295,7 @@ namespace AvaAvaDance
             DiscardHistory(undo,t=>t==prop.Track);DiscardHistory(redo,t=>t==prop.Track);
             keyClipboard.RemoveAll(k=>k.Track==prop.Track);selectedKeys.RemoveWhere(k=>k.track==prop.Track);
             foreach(var m in prop.Materials)accessoryMaterials.Remove(m);
+            RemoveOwnerLooks(prop.Data.id);
             sourceRevision++;props.Remove(prop);sceneTracks.Remove(prop.Track);prop.Object.SetActive(false);Destroy(prop.Object);
             activeProp=props.FirstOrDefault();if(sceneSelection==prop.Track)sceneSelection=cameraTrack;
             if(selectedTrack==prop.Track)SelectTrack(sceneSelection);

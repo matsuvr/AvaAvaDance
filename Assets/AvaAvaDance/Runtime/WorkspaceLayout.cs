@@ -9,7 +9,7 @@ namespace AvaAvaDance
     public sealed partial class DanceApp
     {
         enum WorkspacePreset { Animation, Rigging, Compact }
-        enum InspectorTab { Channels, Expressions, Scene, Curve }
+        enum InspectorTab { Channels, Expressions, Scene, Curve, Materials }
         const float CompactWorkspaceWidth = WindowPlacement.CompactWorkspaceWidth;
         const int DefaultInspectorWidth = 270;
         const int DefaultViewportPercent = 58;
@@ -20,6 +20,7 @@ namespace AvaAvaDance
         Button[] inspectorTabs;
         DropdownField workspaceChoice;
         Label channelTarget;
+        Label keyDestination, keyState, keyMode;
         WorkspaceNode orientationAxes;
         WorkspacePreset workspacePreset;
         InspectorTab inspectorTab;
@@ -43,6 +44,7 @@ namespace AvaAvaDance
             viewportPane = Box(center, "viewport-pane", "viewport-pane");
             BuildViewportChrome(viewportPane);
             viewport = Box(viewportPane, "viewport", "viewport");
+            BuildCameraGuides();
             viewportTitle = new Label(); viewportTitle.AddToClassList("viewport-title"); viewport.Add(viewportTitle);
             viewportNote = new Label(ViewportImportHint());
             viewportNote.AddToClassList("viewport-note"); viewport.Add(viewportNote);
@@ -64,6 +66,7 @@ namespace AvaAvaDance
             BuildFrameBookmark(transport);
             BuildInterpolation(inlineCurvePane, graphPane);
             BuildRibbonTimelineTabs(editorHeader, dopeSheet, editorTools);
+            timelineFilter = AddPoseFilter(editorHeader, "timeline-pose-filter");
             var range = Box(keyframeEditor, "range-slider-bar", "row", "range-slider-bar");
             BuildPlayback(range);
             BuildWaveControls(range);
@@ -94,7 +97,7 @@ namespace AvaAvaDance
             workspacePreset = (WorkspacePreset)settings.preset;
             viewportPercent = settings.viewport;
             inspectorWidth = settings.dock;
-            workspaceChoice = Choice(statusLine.tools, new[] { "Animation", "Rigging", "Compact" });
+            workspaceChoice = Choice(statusLine.tools, new[] { "Animation", "Pose / IK", "Compact" });
             workspaceChoice.name = "workspace-preset";
             workspaceChoice.tooltip = "Workspace";
             workspaceChoice.index = (int)workspacePreset;
@@ -123,8 +126,8 @@ namespace AvaAvaDance
             scroll.AddToClassList("inspector-scroll");
             dockContent.Add(scroll);
             var rail = Box(rightDock, "dock-tabs-rail", "dock-tabs-rail");
-            string[] labels = { "Channel Box", "Expressions", "Scene / Render", "Interpolation Curves" };
-            string[] ids = { "channel", "expressions", "scene", "curve" };
+            string[] labels = { "Channel Box", "Expressions", "Scene / Render", "Interpolation Curves", "材質" };
+            string[] ids = { "channel", "expressions", "scene", "curve", "materials" };
             inspectorPages = new WorkspaceNode[labels.Length];
             inspectorTabs = new Button[labels.Length];
             for (int i = 0; i < labels.Length; i++)
@@ -141,6 +144,11 @@ namespace AvaAvaDance
             sharedBottom = inspectorPages[0];
             channelTarget = new Label(); channelTarget.AddToClassList("channel-target"); sharedBottom.Add(channelTarget);
             BuildVrmConstraintToggles(sharedBottom);
+            keyDestination = new Label { name = "layer-destination" };
+            sharedBottom.Add(keyDestination);
+            var registration = Box(sharedBottom, "registration-state", "row");
+            keyState = new Label { name = "key-state" }; registration.Add(keyState);
+            keyMode = new Label { name = "auto-key-state" }; registration.Add(keyMode);
             BuildTransformBar(sharedBottom);
             BuildModelScale(sharedBottom);
             BuildBoneControls(sharedBottom);
@@ -194,6 +202,7 @@ namespace AvaAvaDance
             var view = Panel(inspectorPages[2], "view-options", "View");
             BuildViewControls(view);
             MakeCollapsible(view, false);
+            BuildMaterialInspector(inspectorPages[(int)InspectorTab.Materials]);
         }
 
         static void MakeCollapsible(WorkspaceNode panel, bool open)
@@ -217,13 +226,6 @@ namespace AvaAvaDance
             var track = selectedTrack;
             if (track?.SupportsLayers != true) return;
             var activeClip = track.Target?.clips.Find(clip => clip.id == track.ActiveClip);
-            string destination = track.Target == null ? "Base Animation" : track.Target.name;
-            if (activeClip != null)
-            {
-                int number = track.Target.clips.IndexOf(activeClip) + 1;
-                destination += $"  /  Clip {number}  [{activeClip.RangeLabel}]";
-            }
-            layerList.Add(new Label("登録先　" + destination) { name = "layer-destination", tooltip = destination });
             if (activeClip != null)
             {
                 string weight = activeClip.weight.ToString("P0");
@@ -294,6 +296,7 @@ namespace AvaAvaDance
             if (KeysCaptured()) return;
             inspectorCollapsed = toggle && inspectorTab == tab && !inspectorCollapsed;
             inspectorTab = tab;
+            SyncMaterialInspector();
             for (int i = 0; i < inspectorPages.Length; i++)
             {
                 inspectorPages[i].EnableInClassList("hidden", i != (int)tab);
@@ -341,7 +344,8 @@ namespace AvaAvaDance
         {
             foreach (var key in new[] { "Workspace.Preset", "Workspace.ViewportPercent", "Workspace.InspectorWidth", "Workspace.InlineCurve", "Workspace.Outliner" })
                 WorkspacePreferences.DeleteKey(key);
-            outlinerOpen = false;
+            outlinerPreference = -1;
+            outlinerOpen = workspaceWidth >= 1200;
             viewportPercent = DefaultViewportPercent;
             inspectorWidth = DefaultInspectorWidth;
             ChooseWorkspace(WorkspacePreset.Animation);
@@ -351,6 +355,7 @@ namespace AvaAvaDance
         {
             if (workspaceStage == null || !float.IsFinite(width) || !float.IsFinite(height)) return;
             workspaceWidth = width;
+            if (outlinerPreference < 0) outlinerOpen = width >= 1200;
             statusControls.style.minWidth = Mathf.Max(0, width - 2);
             workspace.EnableInClassList("compact-workspace", width < CompactWorkspaceWidth);
             workspace.style.minHeight = Mathf.Max(0, height);
@@ -419,7 +424,7 @@ namespace AvaAvaDance
 
         void ToggleCoordinateSpace() { localAxes = !localAxes; SyncAxes(); }
 
-        string InspectorTabName(int tab) => (englishMenus ? new[]{"Ch.","Expr.","Scene","Curve"} : new[]{"数値","表情","シーン","補間"})[tab];
+        string InspectorTabName(int tab) => (englishMenus ? new[]{"Ch.","Expr.","Scene","Curve","Mat."} : new[]{"数値","表情","シーン","補間","材質"})[tab];
         (string, Action)[] ViewChoices() => new (string, Action)[] {
             (englishMenus?"Front":"正面", () => SetViewAngles(0, 0)), (englishMenus?"Back":"背面", () => SetViewAngles(0, 180)),
             (englishMenus?"Top":"上面", () => SetViewAngles(90, 0)), (englishMenus?"Bottom":"下面", () => SetViewAngles(-90, 0)),
@@ -471,6 +476,10 @@ namespace AvaAvaDance
             ProfileAction(toolbar, "Bones", ToggleMarkers); ProfileAction(toolbar, "IK", ToggleHandles);
             Tool("Bodies", Command.ShowBodies); Tool("Shadow", Command.SelfShadow);
             Tool("Floor", Command.GroundShadow); Tool("Camera", Command.FollowCamera); Tool("Pop", Command.SeparateWindow);
+            Action(toolbar, "撮影結果を表示", true, ShowOutputCamera).name = "show-output-camera";
+            thumbnailToggle = new Toggle("出力小窓") { name = "toggle-shot-thumbnail" };
+            toolbar.Add(thumbnailToggle);
+            thumbnailToggle.RegisterValueChangedCallback(_ => RefreshShotThumbnail());
         }
 
         static void ShowViewportMenu(Button anchor, (string name, Action invoke)[] items)

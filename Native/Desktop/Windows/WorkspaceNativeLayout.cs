@@ -246,6 +246,7 @@ internal sealed partial class WorkspaceView
         if (item.Caption != null)
         {
             item.Caption.Text = Locale.Text(String(row, "fieldLabel"));
+            if (style.HasClass("channel-draft")) item.Caption.Text += " *";
             item.Caption.FlowDirection = Locale.Direction;
             item.Caption.Width = Number(row, "labelWidth", double.NaN);
             item.Caption.Visibility = item.Caption.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

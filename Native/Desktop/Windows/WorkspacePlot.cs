@@ -16,9 +16,10 @@ internal sealed class WorkspacePlot : FrameworkElement
 
     private static readonly Pen waveAxis = Stroke(69, 78, 86), waveInk = Stroke(119, 180, 215),
         floatingAxis = Stroke(197, 198, 208), floatingInk = Stroke(63, 90, 169),
-        floatingHead = Stroke(186, 26, 26), playhead = Stroke(238, 100, 107),
+        floatingHead = Stroke(186, 26, 26, 2), playhead = Stroke(238, 100, 107, 2),
         grid = Stroke(62, 68, 76), handles = Stroke(142, 144, 156), curvePen = Stroke(110, 193, 170, 2);
     private static readonly Pen[] axisPens = [Stroke(245,112,110), Stroke(147,222,139), Stroke(119,180,242)];
+    private static readonly Pen gateFrame = Stroke(230,235,241,1,205), gateMask = Stroke(12,14,17,1,155);
     private static readonly Pen[] rigAxes = [Stroke(240,109,105,2), Stroke(136,209,121,2), Stroke(105,165,244,2)];
     private static readonly Pen colliderPen = Stroke(204,89,26,1,166), bodyPen = Stroke(51,179,77,1,204),
         tipPen = Stroke(102,224,224,2);
@@ -47,6 +48,7 @@ internal sealed class WorkspacePlot : FrameworkElement
             case "wave": Wave(drawing); break;
             case "curves": Curves(drawing); break;
             case "rig": Rig(drawing); break;
+            case "gate": DrawGate(drawing); break;
             case "orientation":
                 int index = 0;
                 foreach (var axis in plot.GetProperty("axes").EnumerateArray())
@@ -64,6 +66,20 @@ internal sealed class WorkspacePlot : FrameworkElement
 
     private static Point PointAt(JsonElement coordinates, int index = 0) =>
         new(coordinates[index].GetDouble(), coordinates[index + 1].GetDouble());
+
+    private void DrawGate(DrawingContext drawing)
+    {
+        if (!plot.TryGetProperty("rect", out var rect)) return;
+        Rect Scale(JsonElement r) => new(r[0].GetDouble() * ActualWidth, r[1].GetDouble() * ActualHeight,
+            r[2].GetDouble() * ActualWidth, r[3].GetDouble() * ActualHeight);
+        var frame = Scale(rect);
+        var area = Scale(plot.GetProperty("scene"));
+        var mask = new GeometryGroup { FillRule = FillRule.EvenOdd };
+        mask.Children.Add(new RectangleGeometry(area));
+        mask.Children.Add(new RectangleGeometry(frame));
+        drawing.DrawGeometry(gateMask.Brush, null, mask);
+        drawing.DrawRectangle(null, gateFrame, frame);
+    }
 
     private void Rig(DrawingContext drawing)
     {
@@ -150,8 +166,8 @@ internal sealed class WorkspacePlot : FrameworkElement
         }
         if (plot.GetProperty("playhead") is { ValueKind: JsonValueKind.Number } head)
         {
-            double x = (head.GetDouble() + .5) * spacing;
-            drawing.DrawLine(floating ? floatingHead : playhead, new Point(x, 0), new Point(x, ActualHeight));
+            double x = gutter + (head.GetDouble() + .5) * spacing;
+            if (x >= gutter) drawing.DrawLine(floating ? floatingHead : playhead, new Point(x, 0), new Point(x, ActualHeight));
         }
     }
 

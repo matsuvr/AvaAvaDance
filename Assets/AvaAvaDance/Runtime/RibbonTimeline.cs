@@ -64,7 +64,7 @@ namespace AvaAvaDance
                 SelectTrack(old.Contains(track)?track:VisibleTracks.LastOrDefault(old.Contains));
                 selectedRows.Clear();selectedRows.UnionWith(old);
                 boneSelection.AddRange(actor.bones.Where(b=>old.Contains(b.Track)));
-                RefreshTimelineLabels();RedrawOverlay();e.StopPropagation();return;
+                RefreshKeyButtons();RefreshTimelineLabels();RedrawOverlay();e.StopPropagation();return;
             }
             else
             {

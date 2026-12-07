@@ -57,6 +57,8 @@ namespace AvaAvaDance
             public int[] bookmarks;
             public string[] additionalLights;
             public LampSettings[] lamps;
+            public LampSettings mainLight;
+            public SlotLook[] materialLooks;
             public BookmarkNote[] bookmarkNotes;
             public SessionSelection selected;
             [NonSerialized] public Dictionary<string,byte[]> extensionPayload;
@@ -123,6 +125,7 @@ namespace AvaAvaDance
             };
             var p=new Project {
                 bookmarkNotes=bookmarkMemos.OrderBy(p=>p.Key).Select(p=>new BookmarkNote{frame=p.Key,memo=p.Value}).ToArray(),bookmarks=bookmarks.ToArray(),selected=selectedState, extensionPayload=new Dictionary<string,byte[]>(extraEntries),
+                mainLight=mainLamp,materialLooks=CaptureMaterialLooks(),
                 lamps=additionalLights.Select(l => l.Settings).ToArray(),additionalLights=CaptureAdditionalLights(),accessories=props.Select(a=>a.Data).ToList(),constraints=externalParents.ToArray(),screenMode=screenMode,
                 display=JsonUtility.FromJson<ViewOptions>(JsonUtility.ToJson(viewOptions)), image=imageBytes, video=videoBytes,
                 shaderCount=shaderLibrary.ProjectPackCount, frame=frame, selection=selectedTrack?.Name,
@@ -323,6 +326,7 @@ namespace AvaAvaDance
             scrubSound=muteWave=false; soundtrack.volume=1;soundVolume.SetValueWithoutNotify(1);gridToggle.value=true;
             RestoreTransportSettings("", "", false);
             modelView=CameraPose.Initial;front=Vector3.forward;useCameraView=false;movie=new MovieSettings();
+            mainLamp=new LampSettings(); RestoreMaterialLooks(null);
             RestoreAdditionalLights(null); SetShotRig(false);
             foreach(var t in sceneTracks) {t.Layers.Clear();t.ActiveLayer=t.ActiveClip=null;foreach(int f in t.Frames.Skip(1).ToArray())t.Write(f,null);}
             cameraTrack.Write(0,CameraPose.Initial);lightTrack.Write(0,LightPose.Initial);
@@ -504,6 +508,8 @@ namespace AvaAvaDance
             if(p==null || !ValidProductionView(p.display) || p.assets==null || p.frame<0 || p.frame>MaxFrame || p.output==null || !p.output.Valid ||
                 p.physics<0 || p.physics>3 || p.shaderCount<0 || p.shaderCount>256 || !ValidPose(p.editorView) ||
                 !float.IsFinite(p.groundBrightness) || p.groundBrightness<0 || p.groundBrightness>2 || !float.IsFinite(p.volume) || p.volume<0 || p.volume>1)throw new InvalidDataException("プロジェクト設定が不正です。");
+            if (p.mainLight != null && (!ValidLamp(p.mainLight) || p.mainLight.type != 0)) throw new InvalidDataException("主照明の設定が不正です。");
+            ValidateMaterialLooks(p.materialLooks);
             if (p.mix != null) {
                 if (p.mix.Length > MaxMixTracks || p.mix.Any(t => t == null || !Guid.TryParseExact(t.id, "N", out _) ||
                     t.start < 0 || t.start > MaxFrame || !float.IsFinite(t.gain) || t.gain < 0 || t.gain > 1) ||
@@ -651,7 +657,9 @@ namespace AvaAvaDance
             RestoreOrder(drawOrder,p.renderOrder); RestoreOrder(calculationOrder,p.simulationOrder); ApplyDrawOrder();
             RefreshActorUI();
             SetShotRig(p.sceneMotion?.tracks?.Any(t => t?.name == ShotTrackName) == true);
+            mainLamp=p.mainLight??new LampSettings();
             RestoreAdditionalLights(p.additionalLights, p.lamps); RestoreAccessories(p); await RestoreMotionAsync(p.sceneMotion,false,caller); RestoreView(p);
+            RestoreMaterialLooks(p.materialLooks);
             physicsMode=(PhysicsMode)p.physics;physicalFloor=p.floor;showBodies=p.showBodies;forceOnPlayback=p.forcePhysics;
             groundBrightness=p.groundBrightness;transparentGround=p.transparentGround;showSelfShadow=p.showSelfShadow;
             groundShadow=p.groundShadow;actor.modelSelfShadow=p.selfShadow;modelView=p.editorView;useCameraView=p.fromCamera;

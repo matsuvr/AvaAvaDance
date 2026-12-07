@@ -74,6 +74,10 @@ namespace AvaAvaDance
                 ["availableRows"] = ribbonProfile ? Math.Max(0, TimelineRows - top) : -1,
                 ["tracks"] = tracks, ["bookmarks"] = new JArray(bookmarks.GetViewBetween(first, first + columns)),
                 ["move"] = TimeMovePreview(window) };
+            if (playing)
+                result["playRange"] = new JArray(playStart, playEnd);
+            else if (PlaybackRange.TryTransport(transportStart, transportEnd, frame, PlaybackLastFrame, out var range))
+                result["playRange"] = new JArray(range.First, range.Last);
             if (timeDrag == TimeDrag.Select && dragWindow == window)
                 result["selection"] = new JArray(timeOrigin.x, timeOrigin.y, timePoint.x, timePoint.y);
             return result;

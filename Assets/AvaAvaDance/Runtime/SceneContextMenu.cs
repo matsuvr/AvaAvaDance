@@ -122,7 +122,7 @@ namespace AvaAvaDance
             if (others != null) selectedRows.UnionWith(others);
             if (modelMode) boneSelection.AddRange(actor.bones.Where(b => selectedRows.Contains(b.Track)));
             if (lead == owner?.modelSwitch) ShowModelProperties();
-            RefreshTimelineLabels(); RedrawOverlay();
+            RefreshKeyButtons(); RefreshTimelineLabels(); RedrawOverlay();
         }
 
         void AddObjectContext(DesktopContext ctx, MotionTrack clicked, Actor owner, bool inspector = false)
@@ -268,6 +268,10 @@ namespace AvaAvaDance
                 return true;
             }
             if (!outlinerRoots.Any(Reveal)) return;
+            var found = outlinerRoots.SelectMany(AllOutlinerItems).First(i => i.Track == track);
+            if (found.Owner != null && found.Track != found.Owner.modelSwitch &&
+                poseTrackFilter != PoseTrackFilter.All && found.Part != poseTrackFilter)
+                SetPoseTrackFilter(found.Part, false);
             DrawOutlinerRows();
             var row = outlinerRows.First(r => r.item.Track == track).name;
             outlinerScroll.schedule.Execute(() => { if (outlinerScroll.Contains(row)) outlinerScroll.ScrollTo(row); });

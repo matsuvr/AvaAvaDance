@@ -2,6 +2,7 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Networking;
 using AvaAvaDance.Bindings;
@@ -16,6 +17,8 @@ namespace AvaAvaDance
         bool loadingWave, scrubSound, muteWave;
         long audioCycle;
         int audioStartFrame;
+        DropdownField waveSourceChoice;
+        string selectedWaveId;
         Slider soundVolume;
         int AudioLastFrame => Mathf.Max(MixEnd, peaks.Length == 0 ? 0 : Mathf.Min(MaxFrame, audioStartFrame + peaks.Length - 1));
 
@@ -34,38 +37,75 @@ namespace AvaAvaDance
         {
             waveform = Box(sidebar, "waveform", "waveform");
             waveform.focusable=true;
-            BindWavePlot(waveform, () => firstFrame, () => FrameWidth, () => ribbonProfile && audioDockTab, false);
-            void ScrubAt(float x)=>SetFrame(Mathf.Clamp(firstFrame+Mathf.FloorToInt(x/FrameWidth),0,MaxFrame));
+            BindWavePlot(waveform, () => firstFrame, () => FrameWidth, false);
+            void ScrubAt(float x)=>SetFrame(Mathf.Clamp(firstFrame+Mathf.FloorToInt((x-MainWaveGutter)/FrameWidth),0,MaxFrame));
             waveform.RegisterCallback<PointerDownEvent>(e=>{
-                if(!ribbonProfile || !audioDockTab || e.button!=0)return;
+                if(e.button!=0 || e.localPosition.x<MainWaveGutter || importing || exporting || KeysCaptured())return;
                 waveform.Focus();waveform.CapturePointer(e.pointerId);ScrubAt(e.localPosition.x);e.StopPropagation();
             });
             waveform.RegisterCallback<PointerMoveEvent>(e=>{if(waveform.HasPointerCapture(e.pointerId))ScrubAt(e.localPosition.x);});
             waveform.RegisterCallback<PointerUpEvent>(e=>{if(waveform.HasPointerCapture(e.pointerId))waveform.ReleasePointer(e.pointerId);});
         }
 
-        void BindWavePlot(WorkspaceNode board, Func<int> firstVisible, Func<float> frameWidth, Func<bool> showPlayhead, bool floating)
+        int MainWaveGutter => ribbonProfile && audioDockTab ? 0 : NameWidth;
+
+        (MixClip clip, AudioSource source) WaveMix()
         {
+            var mix = mixTracks.Find(item => item.clip.id == selectedWaveId);
+            return mix.source == null && soundtrack?.clip == null && mixTracks.Count > 0 ? mixTracks[0] : mix;
+        }
+
+        void RefreshWaveSources()
+        {
+            if (waveSourceChoice == null || soundtrack == null) return;
+            if (selectedWaveId != null && !mixTracks.Any(item => item.clip.id == selectedWaveId)) selectedWaveId = null;
+            waveSourceChoice.EnableInClassList("hidden", mixTracks.Count == 0);
+            if (mixTracks.Count == 0) return;
+            var labels = mixTracks.Select((item, i) => $"{i+1}. {item.clip.name}").ToList();
+            bool main = soundtrack.clip != null;
+            if (main) labels.Insert(0, "Main audio");
+            waveSourceChoice.authoredChoiceStart = main ? 1 : 0;
+            if (!labels.SequenceEqual(waveSourceChoice.choices)) waveSourceChoice.choices = labels;
+            var selected = WaveMix().clip;
+            int index = selected == null ? 0 : mixTracks.FindIndex(item => item.clip == selected) + (main ? 1 : 0);
+            waveSourceChoice.SetValueWithoutNotify(labels[index]);
+        }
+
+        void BindWavePlot(WorkspaceNode board, Func<int> firstVisible, Func<float> frameWidth, bool floating)
+        {
+            (Vector2[] envelope, int offset, int columns, int step) previous = default;
+            var amplitudes = new JArray();
+            int start = 0;
             plotData.Add(board, () =>
             {
                 int first = firstVisible();
                 float spacing = frameWidth();
-                bool playhead = showPlayhead();
-                float gutter = playhead ? 0 : NameWidth;
-                int columns = Mathf.CeilToInt(Mathf.Max(0, board.contentRect.width - gutter) / spacing);
+                float gutter = floating ? 0 : MainWaveGutter;
+                int columns = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(0, board.contentRect.width - gutter) / spacing), 0, MaxFrame - first + 1);
                 int step = Mathf.Max(1, Mathf.CeilToInt(1 / spacing));
-                int start = Mathf.Max(0, audioStartFrame - first);
-                start = (start + step - 1) / step * step;
-                var amplitudes = new JArray();
-                for (int col = start; col < columns && first + col - audioStartFrame < peaks.Length; col += step)
+                var mix = WaveMix();
+                var envelope = mix.clip?.envelope ?? peaks;
+                int offset = first - (mix.clip?.start ?? audioStartFrame);
+                if (previous != (envelope, offset, columns, step))
                 {
-                    var peak = peaks[first + col - audioStartFrame];
-                    amplitudes.Add(peak.x);
-                    amplitudes.Add(peak.y);
+                    previous = (envelope, offset, columns, step);
+                    amplitudes = new JArray();
+                    start = Mathf.Max(0, -offset);
+                    for (int col = start; col < columns && offset + col < envelope.Length; col += step)
+                    {
+                        int stop = Mathf.Min(envelope.Length - offset, columns, col + step);
+                        var peak = envelope[offset + col];
+                        for (int j = col + 1; j < stop; j++)
+                        {
+                            peak.x = Mathf.Min(peak.x, envelope[offset+j].x);
+                            peak.y = Mathf.Max(peak.y, envelope[offset+j].y);
+                        }
+                        amplitudes.Add(peak.x); amplitudes.Add(peak.y);
+                    }
                 }
                 return new JObject { ["type"] = "wave", ["spacing"] = spacing, ["gutter"] = gutter,
                     ["start"] = start, ["step"] = step, ["peaks"] = amplitudes, ["header"] = floating ? RowHeight : 0,
-                    ["playhead"] = playhead ? new JValue(frame - first) : null };
+                    ["playhead"] = frame - first };
             });
         }
 

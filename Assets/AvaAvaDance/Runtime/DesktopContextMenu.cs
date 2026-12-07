@@ -125,6 +125,12 @@ namespace AvaAvaDance
             ctx.Guard(() => ReferenceEquals(soundtrack.clip, clip) && start == audioStartFrame && !loadingWave);
             string Label(string ja, string en) => englishMenus ? en : ja;
             ctx.Item(Label($"{at} フレームに移動", $"Go to frame {at}"), () => SetFrame(at));
+            if (WaveMix().clip is MixClip mix)
+            {
+                ctx.Guard(() => WaveMix().clip == mix);
+                AddContextCommand(ctx, Command.AudioMixer);
+                return;
+            }
             ctx.Item(Label("ここを音声の開始位置にする", "Start audio here"), () => SetAudioStartFrame(at), clip != null && at != start);
             AddContextCommand(ctx, Command.AudioPlacement);
             ctx.Separator();
@@ -158,7 +164,8 @@ namespace AvaAvaDance
                 if (hit.name == "keyframe-header")
                 {
                     ctx.Item("Dope Sheet", () => SetKeyframeTab(0), true, !audioDockTab && !graphDockTab);
-                    ctx.Item("Interpolation Curves", () => SetKeyframeTab(1), true, graphDockTab);
+                    ctx.Item("Interpolation Curves", () => SetKeyframeTab(1), true, keyframeTab == 1);
+                    ctx.Item("Value Graph", () => SetKeyframeTab(3), true, valueGraphTab);
                     ctx.Item("Audio", () => SetKeyframeTab(2), true, audioDockTab);
                     ctx.Separator();
                     AddContextCommand(ctx, Command.TimelineWindow);

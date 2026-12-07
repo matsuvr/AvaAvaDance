@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 
 
-def make_fixture(path, unconstrained=False, motion=False, forearm_scale=1):
+def make_fixture(path, unconstrained=False, motion=False, forearm_scale=1, skeleton_units_per_meter=1):
     nodes, human, views, accessors = [], {}, [], []
     binary = bytearray()
 
@@ -86,8 +86,14 @@ def make_fixture(path, unconstrained=False, motion=False, forearm_scale=1):
     joints = accessor(joint_rows, "VEC4", "H")
     weights = accessor([(1, 0, 0, 0)]*len(vertices), "VEC4")
     indices = accessor(triangles, "SCALAR", "H")
+    units = skeleton_units_per_meter
+    if units != 1:
+        nodes[hips]["scale"] = [1 / units] * 3
+        for joint in parents:
+            nodes[joint]["translation"] = [v * units for v in nodes[joint]["translation"]]
     inverse_bind = accessor([
-        (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1) for x, y, z in bind_positions
+        (units, 0, 0, 0, 0, units, 0, 0, 0, 0, units, 0, -x*units, -y*units, -z*units, 1)
+        for x, y, z in bind_positions
     ], "MAT4")
     attributes = dict(POSITION=position, NORMAL=normal, JOINTS_0=joints, WEIGHTS_0=weights)
     blink = accessor([(0, -.025 if motion and y > 1.55 else 0, 0) for _, y, _ in vertices], "VEC3") if motion else None

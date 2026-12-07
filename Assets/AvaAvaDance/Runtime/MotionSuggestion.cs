@@ -19,7 +19,7 @@ namespace AvaAvaDance
             int japaneseContext, out int progress);
 
         long motionSuggestionRequest;
-        Action renderMotionSuggestion;
+        Action renderMotionPreview;
 
         bool CanSuggestMotion() => NativeDesktopActive && DesktopCallbacks.Address(MotionSuggestionProtocol.Callback) != IntPtr.Zero &&
             modelMode && actor?.avatar != null && actor.hipsHeight > 1e-5f && actor.humanBones.ContainsKey(HumanBodyBones.Hips);
@@ -100,7 +100,7 @@ namespace AvaAvaDance
             int[] fitAnchors = Array.Empty<int>();
             suggest.clicked += StartSuggestion;
             apply.clicked += ApplySuggestion;
-            dialog.RegisterCallback<DetachFromPanelEvent>(_ => renderMotionSuggestion = null);
+            dialog.RegisterCallback<DetachFromPanelEvent>(_ => renderMotionPreview = null);
             prompt.RegisterValueChangedCallback(change => PromptChanged(change.newValue));
             first.RegisterValueChangedCallback(_ => InvalidateSuggestion());
             seconds.RegisterValueChangedCallback(change =>
@@ -360,7 +360,7 @@ namespace AvaAvaDance
                     SetEditing(true);
                     if (poses == null) yield break;
                     var began = Time.realtimeSinceStartupAsDouble;
-                    renderMotionSuggestion = () =>
+                    renderMotionPreview = () =>
                     {
                         if (!Current())
                         {
@@ -400,7 +400,7 @@ namespace AvaAvaDance
             void InvalidateSuggestion()
             {
                 if (poses == null) return;
-                renderMotionSuggestion = null;
+                renderMotionPreview = null;
                 poses = null;
                 rig = null;
                 apply.SetEnabled(false);

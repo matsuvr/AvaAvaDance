@@ -143,6 +143,7 @@ namespace AvaAvaDance
                 WorkspacePreferences.SetInt(RibbonGroupPreference(id), 0);
             firstRow = 0;
             Replay(null, true);
+            SetPoseTrackFilter(PoseTrackFilter.All, false);
             var history = moves.Select(move => new KeyChange { Track = move.track }).ToArray();
             history[0].Replay = Replay;
             undo.Push(history);

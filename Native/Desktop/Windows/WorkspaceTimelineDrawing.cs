@@ -84,12 +84,13 @@ internal sealed partial class WorkspaceView
         private static readonly Brush
             header = Color("#393E45"), text = Color("#B8C2CD"), even = Color("#2B2E33"), odd = Color("#31343A"),
             active = Color("#334453"), span = Color("#D77C6630"), key = Color("#DE7560"),
-            selected = Color("#FFD77C"), disabled = Color("#8F97A4");
+            selected = Color("#FFD77C"), disabled = Color("#8F97A4"), rangeFill = Color("#304FA5B8"),
+            shotA = Color("#365770"), shotB = Color("#675075"), shotC = Color("#466959");
         private static readonly Pen grid = Stroke(Color("#383C41")), major = Stroke(Color("#4F545C")),
             bookmark = Stroke(Color("#E7A65B")), playhead = Stroke(Color("#EE646B"), 2),
             marquee = Stroke(Color("#3F5AA9")), tick = Stroke(Color("#8895A3")),
             keyTick = Stroke(Color("#E8816D")), frameTick = Stroke(Color("#FFDB90")),
-            physics = Stroke(key), pickedPhysics = Stroke(selected);
+            physics = Stroke(key), pickedPhysics = Stroke(selected), valuePen = Stroke(Color("#75D4BC"), 2);
         internal static Brush TickForeground => text;
         internal static int TickStep(double spacing, int frameLimit)
         {
@@ -119,6 +120,8 @@ internal sealed partial class WorkspaceView
             {
                 case "transport": DrawTransport(d, size.Width, state); break;
                 case "materials": DrawMaterials(d, size, state); break;
+                case "shots": DrawShots(d, size, state, pixelsPerDip); break;
+                case "values": DrawValues(d, size, state, pixelsPerDip); break;
                 case "sheet": DrawSheet(d, size, state, pixelsPerDip); break;
                 case "tracks": d.DrawRectangle(header, null, new Rect(0,0,size.Width,19)); break;
             }
@@ -126,6 +129,73 @@ internal sealed partial class WorkspaceView
         }
         private static void Vertical(DrawingContext d, Pen pen, double x, double from, double to) =>
             d.DrawLine(pen, new Point(x,from), new Point(x,to));
+
+        private static void Caption(DrawingContext d, string caption, double x, double y, double width, double dpi)
+        {
+            if (width < 8) return;
+            var label = new FormattedText(caption, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"), 11, text, dpi) { MaxTextWidth = width, MaxLineCount = 1,
+                Trimming = TextTrimming.CharacterEllipsis };
+            d.DrawText(label, new Point(x, y));
+        }
+
+        private static void DrawShots(DrawingContext d, Size size, JsonElement state, double dpi)
+        {
+            int first = state.GetProperty("first").GetInt32();
+            double names = state.GetProperty("nameWidth").GetDouble(), spacing = state.GetProperty("spacing").GetDouble();
+            double X(int frame) => names + (frame - first) * spacing;
+            foreach (var segment in state.GetProperty("segments").EnumerateArray())
+            {
+                double x = X(segment[0].GetInt32()), width = Math.Min(size.Width, X(segment[1].GetInt32())) - x;
+                if (width <= 0) continue;
+                var fill = segment[2].GetString() switch { "A" => shotA, "B" => shotB, _ => shotC };
+                d.DrawRectangle(fill, null, new Rect(x, 0, Math.Max(.5, width-1), size.Height));
+                Caption(d, segment[3].GetString()!, x+3, 1, width-5, dpi);
+            }
+            double head = X(state.GetProperty("frame").GetInt32()) + spacing/2;
+            if (head >= names) Vertical(d, playhead, head, 0, size.Height);
+        }
+
+        private static void DrawValues(DrawingContext d, Size size, JsonElement state, double dpi)
+        {
+            var samples = state.GetProperty("values");
+            if (samples.GetArrayLength() == 0 || size.Height <= 28) return;
+            int first = state.GetProperty("first").GetInt32();
+            double spacing = state.GetProperty("spacing").GetDouble();
+            double low = double.PositiveInfinity, high = double.NegativeInfinity;
+            foreach (var sample in samples.EnumerateArray())
+            {
+                var value = sample.GetDouble();
+                low = Math.Min(low, value); high = Math.Max(high, value);
+            }
+            double bottom = size.Height - 17;
+            double Y(double value) => low == high ? (bottom + 5)/2 : bottom - 4 - (value-low)/(high-low)*(bottom-10);
+            int step = TickStep(spacing, first + samples.GetArrayLength());
+            for (int index = (step - first % step) % step; index < samples.GetArrayLength(); index += step)
+            {
+                double x = (index+.5)*spacing;
+                Vertical(d, grid, x, 0, bottom);
+                Caption(d, (first+index).ToString(CultureInfo.CurrentCulture), x, bottom, step*spacing, dpi);
+            }
+            if (low < 0 && high > 0)
+                d.DrawLine(major, new Point(0,Y(0)), new Point(size.Width,Y(0)));
+            var line = new StreamGeometry();
+            using (var path = line.Open())
+            {
+                int i = 0;
+                foreach (var sample in samples.EnumerateArray())
+                {
+                    var p = new Point((i+.5)*spacing, Y(sample.GetDouble()));
+                    if (i++ == 0) path.BeginFigure(p, false, false); else path.LineTo(p, true, false);
+                }
+            }
+            line.Freeze();
+            d.DrawGeometry(null, valuePen, line);
+            Caption(d, high.ToString("0.###"), 3, 0, size.Width, dpi);
+            if (low != high) Caption(d, low.ToString("0.###"), 3, bottom-15, size.Width, dpi);
+            double head = (state.GetProperty("frame").GetInt32()-first+.5)*spacing;
+            Vertical(d, playhead, head, 0, size.Height);
+        }
 
         private static void DrawMaterials(DrawingContext d, Size size, JsonElement state)
         {
@@ -182,6 +252,12 @@ internal sealed partial class WorkspaceView
                 d.DrawRectangle(highlighted ? active : r%2==0 ? even : odd,null,
                     new Rect(names,(r+1)*rowHeight,width-names,rowHeight));
             }
+            if (s.TryGetProperty("playRange", out var range))
+            {
+                double left = Math.Clamp(X(range[0].GetInt32()) - spacing/2, names, width);
+                double right = Math.Clamp(X(range[1].GetInt32()) + spacing/2, names, width);
+                if (right > left) d.DrawRectangle(rangeFill, null, new Rect(left, 0, right-left, height));
+            }
 
             int frameLimit=s.GetProperty("frameLimit").GetInt32();
             int step = TickStep(spacing,frameLimit);
@@ -195,7 +271,7 @@ internal sealed partial class WorkspaceView
             for (double y=rowHeight;y<height;y+=rowHeight) d.DrawLine(grid,new Point(0,y),new Point(width,y));
             foreach (var at in s.GetProperty("bookmarks").EnumerateArray()) Vertical(d,bookmark,X(at.GetInt32()),0,rowHeight);
             double cursor=X(s.GetProperty("frame").GetInt32());
-            if (cursor>=names && cursor<width) Vertical(d,playhead,cursor,rowHeight,height);
+            if (cursor>=names && cursor<width) Vertical(d,playhead,cursor,0,size.Height);
 
             int rIndex=0, move=s.GetProperty("move").GetInt32();
             foreach (var row in tracks.EnumerateArray())

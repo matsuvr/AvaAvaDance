@@ -394,6 +394,39 @@ namespace AvaAvaDance
             string fixture=Path.Combine(dir,"prop.x");
             File.WriteAllText(fixture, "xof 0303txt 0032\nMesh { 3; -1.0;0.0;0.0;,1.0;0.0;0.0;,0.0;2.0;0.0;; 1; 3;0,1,2;; }");
             LoadAccessory(fixture);
+            var baseProp = activeProp;
+            var propMaterial = baseProp.Materials[0];
+            var propRenderer = baseProp.Object.GetComponent<Renderer>();
+            LoadAccessory(fixture);
+            var peerProp = activeProp;
+            Check(peerProp != baseProp && selectedTrack == peerProp.Track, "second accessory import selects its own track");
+            peerProp.Data.name = baseProp.Data.name;
+            peerProp.Object.name = baseProp.Object.name;
+            var peerRenderer = peerProp.Object.GetComponent<Renderer>();
+            peerRenderer.sharedMaterial = propMaterial;
+            SelectInspector(InspectorTab.Materials);
+            Check(inspectorSlots[materialChoice.index].renderer == peerRenderer &&
+                materialChoice.choices.Distinct().Count() == materialChoice.choices.Count, "distinct same-name material targets");
+            materialChoice.index = inspectorSlots.FindIndex(e => e.renderer == propRenderer);
+            var editEmission = materialFields.Q<FloatField>("material-Emission");
+            Check(editEmission != null, "material inspector follows the selected accessory");
+            var originalEmission = propMaterial.GetColor("_EmissionColor");
+            editEmission.value = 2f;
+            PrepareRenderLooks();
+            try {
+                var rendered = propRenderer.sharedMaterials[0];
+                Check(rendered != propMaterial && rendered.IsKeywordEnabled("_EMISSION") &&
+                    Mathf.Approximately(rendered.GetColor("_EmissionColor").maxColorComponent, 2f), "edited slot renders emission");
+                Check(propMaterial.GetColor("_EmissionColor") == originalEmission && peerRenderer.sharedMaterial == propMaterial,
+                    "slot emission preserves shared material and other renderer");
+            } finally { RestoreRenderLooks(); }
+            materialFields.Q<Button>("material-reset-Emission").SendEvent(new NavigationSubmitEvent());
+            Check(CaptureMaterialLooks().Length == 0, "material property reset");
+            ApplyHistory(false);
+            Check(CaptureMaterialLooks().Single().emission == 2f, "material reset undo");
+            SelectInspector(InspectorTab.Channels);
+            RemoveProp(peerProp);
+            SelectTrack(baseProp.Track);
             var ap=AccessoryPose.Initial;ap.Position=new Vector3(1,2,3);activeProp.Track.Preview(ap);RegisterKey(activeProp.Track);
             var original=actor;var source=actor.modelAssets.First(a=>a.Guid==actor.modelGuid);var payload=actor.modelAssets.ToList();
             ImportModel(source,payload,payload.Find(a=>a.Guid==original.prefabGuid));
@@ -402,6 +435,13 @@ namespace AvaAvaDance
             Check(actor==original && modelMode && actor.bones[0].Track.KeyAt(90)==null,"independent actors");
             calculationOrder.Reverse();drawOrder.Reverse();ApplyDrawOrder();
             string project=Path.Combine(dir,"menu.avaproject");SaveProject(project);NewProject();OpenProject(project);
+            var restoredSlot = EnumerateMaterials().First(e => e.slot.ActorId == props[0].Data.id);
+            Check(CaptureMaterialLooks().Single().slot == restoredSlot.slot.Id, "stable material slot after reopening");
+            PrepareRenderLooks();
+            try {
+                Check(Mathf.Approximately(restoredSlot.renderer.sharedMaterials[restoredSlot.index].GetColor("_EmissionColor").maxColorComponent, 2f),
+                    "material appearance after reopening");
+            } finally { RestoreRenderLooks(); }
             Check(viewOptions.showImage && imageBytes.SequenceEqual(image),"embedded project background");
             Check(props.Count==1 && props[0].Track.Current.Position==ap.Position,"X import and project restore");
             Check(drawOrder.Count==2 && drawOrder[0].id==second.id && calculationOrder[0].id==second.id && actor.id==original.id && drawOrder[0].bones[0].Track.KeyAt(90)!=null,"persisted model order and motion");

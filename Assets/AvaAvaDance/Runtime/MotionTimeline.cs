@@ -67,6 +67,7 @@ namespace AvaAvaDance
             Action(row, ">.", true, () => JumpKey(true)).tooltip = "次の登録キー";
             Action(row, ">|", true, () => SetFrame(LastFrame())).tooltip = "最終登録フレーム";
 
+            BuildShotLane(sidebar);
             BuildWaveform(sidebar);
             BuildMotionSummary(sidebar);
             timeline = Box(sidebar, "timeline", "timeline");
@@ -160,7 +161,9 @@ namespace AvaAvaDance
         {
             get
             {
-                float width = graphDockTab && graphCanvas != null
+                float width = valueGraphTab && valueCanvas != null
+                    ? valueCanvas.contentRect.width
+                    : graphDockTab && graphCanvas != null
                     ? graphCanvas.contentRect.width
                     : timeline.contentRect.width - NameWidth;
                 return Mathf.Clamp(Mathf.FloorToInt(width / FrameWidth), 1, MaxFrame + 1);
@@ -202,6 +205,7 @@ namespace AvaAvaDance
 
         void SelectTrack(MotionTrack track)
         {
+            selectedRibbonGroup = null;
             selectedKeys.Clear(); rangeSelected = false;
             boneSelection.Clear(); selectedRows.Clear();if(track!=null)selectedRows.Add(track); selectedTrack = track;
             if (track is MotionTrack<AccessoryPose>) activeProp=props.Find(p=>p.Track==track);
@@ -222,9 +226,14 @@ namespace AvaAvaDance
 
         void RefreshViewportTitle()
         {
-            if (viewportTitle != null)
-                viewportTitle.text = (modelMode ? "persp  ·  " + actor.label : "Camera") +
-                    (selectedTrack == null ? "" : "  ·  " + selectedTrack.Name);
+            if (viewportTitle == null || cameraTrack == null) return;
+            string view = WorkCameraVisible ? "作業視点" : !playing && EditingCamera != OutputCamera ? "編集中 " + ShotLetter(EditingCamera) : "";
+            string output = "出力カメラ " + ShotLetter(OutputCamera);
+            string target = modelMode ? actor.label + (selectedTrack == null ? "" : " · " + selectedTrack.Name) :
+                selectedTrack is MotionTrack<CameraPose> || selectedTrack == shotTrack ? "" : selectedTrack?.Name ?? "";
+            string size = movie.width + " × " + movie.height + " (" + MovieOutputView.Ratio(movie.width, movie.height) + ")";
+            viewportTitle.text = (view.Length > 0 ? view + "　｜　" : "") + output + "　｜　" + size +
+                (target.Length > 0 ? "　｜　" + target : "") + (CompareLookInView ? "　｜　変更前を表示中" : "");
         }
 
         int LastFrame()
@@ -401,6 +410,7 @@ namespace AvaAvaDance
 
         void RefreshKeyButtons()
         {
+            SyncRegistrationSummary();
             RefreshMotionStarter();
             copyButton.SetEnabled(EditKeys().Any());
             pasteButton.SetEnabled(CanPasteOriginal());
@@ -412,6 +422,7 @@ namespace AvaAvaDance
         void RefreshTimelineLabels()
         {
             RefreshMotionSummary();
+            RefreshTimeLanes();
             timelineRevision++;if(ribbonProfile)BuildRibbonRows();RefreshCurveViews();
             playheadRuler?.MarkDirtyRepaint(); RefreshOutliner();
             waveform?.MarkDirtyRepaint();
@@ -449,7 +460,8 @@ namespace AvaAvaDance
                 label.authoredText = line?.layerGroup == true || line?.layer != null || IsAuthoredTrackName(track);
                 label.EnableInClassList("layer-group", line?.layerGroup==true);
                 label.style.width = NameWidth;
-                label.EnableInClassList("selected-track", track!=null && selectedRows.Contains(track) && (line==null || line.layer==track.Target));
+                label.EnableInClassList("selected-track", line?.group != null && line.group == selectedRibbonGroup ||
+                    track!=null && selectedRows.Contains(track) && (line==null || line.layer==track.Target));
             }
             board.MarkDirtyRepaint();
         }
@@ -502,14 +514,20 @@ namespace AvaAvaDance
             playButton = transportPlayButton;
             repeat = new Toggle("くり返し"); buttons.Add(repeat);
             var range = Box(parent, "playback-range", "row");
+            ribbonRepeat.RemoveFromHierarchy(); range.Add(ribbonRepeat);
             playFrom = new TextField { tooltip = "再生開始フレーム（両欄が空欄なら現在位置から再生）" };
             playTo = new TextField { tooltip = "終了フレーム（空欄は最後の登録キー）" };
-            range.Add(new Label("0")); range.Add(playFrom);
+            range.Add(new Label("Playback range")); range.Add(playFrom);
             playbackLimits = new MinMaxSlider(0, 1, 0, 1) { name = "range-slider", tooltip = "再生範囲をドラッグして指定" };
             range.Add(playbackLimits);
-            range.Add(playTo); playbackLastLabel = new Label("0"); range.Add(playbackLastLabel);
+            range.Add(playTo);
+            playbackLastLabel = new Label { name = "playback-interval" }; range.Add(playbackLastLabel);
             Action(parent, "現フレーム", true, () => SetFirstFrame(frame - VisibleColumns / 2));
+            parent.Add(new Label("Edit rate"));
             parent.Add(new Label($"{TimelineFps} fps"));
+            parent.Add(new Label("Output rate"));
+            outputRate = new Label(); parent.Add(outputRate);
+            outputRate.schedule.Execute(() => outputRate.text = movie.fps + " fps").Every(300);
             BindTransport();
         }
 
@@ -586,6 +604,7 @@ namespace AvaAvaDance
             if (!playing) return;
             playing = false;
             playButton.text = "▶ 再生";
+            SyncPlaybackLimits();
             StopAllAudio();
             ApplyView();
             RedrawOverlay();

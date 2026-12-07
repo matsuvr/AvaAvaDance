@@ -609,6 +609,20 @@ namespace AvaAvaDance
         {
             void Check(bool condition, string message)
             { if (!condition) throw new InvalidOperationException(message); }
+            void CheckProjectedFrame(float expectedHeight)
+            {
+                Check(ShowShotGate, "Camera gate visible");
+                var fraction = ShotGateFraction;
+                var min = new Vector3((1 - fraction.Width) / 2, (1 - fraction.Height) / 2, 1);
+                var bottomLeft = previewCamera.ViewportToWorldPoint(min);
+                var topLeft = previewCamera.ViewportToWorldPoint(min + Vector3.up * fraction.Height);
+                var bottomRight = previewCamera.ViewportToWorldPoint(min + Vector3.right * fraction.Width);
+                float height = Vector3.Distance(bottomLeft, topLeft);
+                float width = Vector3.Distance(bottomLeft, bottomRight);
+                float expectedWidth = expectedHeight * movie.width / movie.height;
+                Check(Mathf.Abs(height - expectedHeight) < .001f && Mathf.Abs(width - expectedWidth) < .001f,
+                    $"Camera gate at one metre: {width} × {height}, expected {expectedWidth} × {expectedHeight}");
+            }
             Check(skin != null, "Motion fixture requires a skinned mesh");
             var joint = actor.bones.First(b => b.Joint == skin.bones[0]);
             SelectTrack(joint.Track);
@@ -654,8 +668,10 @@ namespace AvaAvaDance
             fov.value = 40; perspective.value = false; RegisterKey(cameraTrack);
             lightSliders[0].value = 54; RegisterKey(lightTrack);
             SetFrame(12);
-            Check(Mathf.Abs(cameraTrack.Current.Angles.y - 45) < .01f && previewCamera.fieldOfView == 35 &&
-                !previewCamera.orthographic, "Camera midpoint");
+            var midpoint = cameraTrack.Current;
+            Check(Mathf.Abs(midpoint.Angles.y - 45) < .01f && Mathf.Abs(midpoint.ViewAngle - 35) < .01f &&
+                midpoint.Perspective && !previewCamera.orthographic, "Camera midpoint");
+            CheckProjectedFrame(2 * Mathf.Tan(17.5f * Mathf.Deg2Rad));
             Check(Mathf.Abs(previewLamp.color.r * 255 - 104) < .01f, "Light midpoint");
             Check(floor.transform.position == Vector3.zero && previewLamp.transform.parent != previewCamera.transform, "Scene follows camera");
             SelectKeys(24, 24, true); CopyKey(); SetFrame(48); PasteKeys();
@@ -669,6 +685,7 @@ namespace AvaAvaDance
             string scenePath = Path.Combine(directory, "scene.avamotion");
             SaveMotion(scenePath); SetFrame(24); WriteKey(cameraTrack, null); LoadMotion(scenePath);
             Check(previewCamera.orthographic && cameraTrack.Current.Angles.y == 90, "Camera file round trip");
+            CheckProjectedFrame(2 * Mathf.Abs(cameraTrack.Current.Distance * SceneUnit) * Mathf.Tan(20 * Mathf.Deg2Rad));
             string badPath = Path.Combine(directory, "bad.avamotion");
             File.WriteAllText(badPath, "{}");
             try { LoadMotion(badPath); throw new Exception("Accepted invalid motion"); }

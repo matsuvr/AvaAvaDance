@@ -139,7 +139,7 @@ namespace AvaAvaDance
         {
             curveGraph?.MarkDirtyRepaint();
             void Refresh(WorkspaceNode box){
-                if(box==null)return;bool display = box == inlineCurve ? graphDockTab : ribbonProfile && showInlineCurve;
+                if(box==null)return;bool display = box == inlineCurve ? keyframeTab == 1 : ribbonProfile && showInlineCurve;
                 box.EnableInClassList("hidden",!display);if(!display)return;
                 int from=0;
                 bool editable = TryGetEditableCurveFrame(out int to);
@@ -154,7 +154,7 @@ namespace AvaAvaDance
                 box.Q<Label>("curve-interval").text=editable?selectedTrack.Name+"　"+(selectedTrack.Target?.clips.Count>0?"ソース ":"")+from+" ～ "+to:"補間を編集するキーを選択";
                 box.Q("segment").MarkDirtyRepaint();
             }
-            Refresh(inlineCurve);Refresh(floatingTime?.CurveBox);
+            Refresh(inlineCurve);Refresh(floatingTime?.CurveBox);RefreshValueGraph();
         }
     }
 }

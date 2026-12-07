@@ -13,6 +13,7 @@ namespace AvaAvaDance
         readonly Dictionary<Material,Material> shadowMaterials = new Dictionary<Material,Material>();
         RenderTexture shadowDepth,groundDepth;
         CommandBuffer depthCommands, selfCommands;
+        bool cameraDrawsPreviewShadowDepth;
 
         void InitShadowRendering()
         {
@@ -103,7 +104,7 @@ namespace AvaAvaDance
             var omitted=new HashSet<(Renderer,int)>();
             depthCommands.SetRenderTarget(shadowDepth);
             depthCommands.ClearRenderTarget(true,true,Color.white);
-            if(!viewOptions.hidden && (groundShadow || self)) {
+            if(previewLamp.enabled && previewLamp.intensity > 0 && !viewOptions.hidden && (groundShadow || self)) {
                 foreach(var draw in shadowDraws) {
                     if(!draw.renderer.enabled || !draw.renderer.gameObject.activeInHierarchy)continue;
                     var key=(draw.renderer,draw.slot);
@@ -148,7 +149,8 @@ namespace AvaAvaDance
             }
             groundMaterial.SetTexture("_AvaGroundDepth",separateGround?groundDepth:shadowDepth);
             depthCommands.SetGlobalTexture("_AvaShadowDepth",shadowDepth);
-            Graphics.ExecuteCommandBuffer(depthCommands);
+            if(cameraDrawsPreviewShadowDepth) depthCommands.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+            else Graphics.ExecuteCommandBuffer(depthCommands);
         }
 
         void DisposeShadowRendering()

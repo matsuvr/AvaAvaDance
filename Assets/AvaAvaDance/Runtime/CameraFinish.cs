@@ -19,6 +19,86 @@ namespace AvaAvaDance
         {
             public bool configured;
             public float focus = 3, blur, glow, exposure, saturation = 1;
+            public CameraLook Copy() => (CameraLook)MemberwiseClone();
+        }
+
+        static readonly (string label, float min, float max, Func<CameraLook,float> read, Action<CameraLook,float> write)[] lookFields = {
+            ("ピント距離 (m)", .05f, 100, p => p.focus, (p, v) => p.focus = v),
+            ("被写界深度のぼけ", 0, 8, p => p.blur, (p, v) => p.blur = v),
+            ("明部の発光", 0, 2, p => p.glow, (p, v) => p.glow = v),
+            ("露出 (EV)", -3, 3, p => p.exposure, (p, v) => p.exposure = v),
+            ("彩度", 0, 2, p => p.saturation, (p, v) => p.saturation = v)
+        };
+        readonly FloatField[] finishFields = new FloatField[lookFields.Length];
+        static readonly CameraLook neutralLook = new CameraLook();
+        CameraLook compareBaseline;
+        long compareDocument = -1;
+        Toggle compareLook;
+        bool CompareLookInView => !exporting && compareDocument == documentGeneration && compareLook?.value == true;
+        CameraLook DisplayedCameraLook => CompareLookInView ? compareBaseline : viewOptions.look;
+
+        void BuildCameraFinishInspector(WorkspaceNode panel)
+        {
+            var group = new Foldout { text = "撮影の仕上げ", name = "camera-finish" };
+            group.AddToClassList("inspector-foldout");
+            panel.Add(group);
+            compareLook = new Toggle("変更前と比較") { name = "compare-camera-finish" };
+            group.Add(compareLook);
+            group.RegisterValueChangedCallback(e => {
+                if (e.target != group) return;
+                compareBaseline = viewOptions.look;
+                compareDocument = documentGeneration;
+                compareLook.SetValueWithoutNotify(false);
+                RefreshViewportTitle();
+            });
+            compareLook.RegisterValueChangedCallback(_ => RefreshViewportTitle());
+            for (int i = 0; i < lookFields.Length; i++)
+            {
+                var field = lookFields[i];
+                var input = new FloatField(field.label) { isDelayed = true, formatString = "0.##" };
+                finishFields[i] = input;
+                group.Add(input);
+                input.RegisterValueChangedCallback(e => {
+                    if (!float.IsFinite(e.newValue) || e.newValue < field.min || e.newValue > field.max)
+                    {
+                        status.text = field.label + " (" + field.min + " ～ " + field.max + ")";
+                        SyncFinishInspector();
+                        return;
+                    }
+                    var after = (viewOptions.look ?? neutralLook).Copy();
+                    field.write(after, e.newValue);
+                    CommitCameraLook(after);
+                });
+            }
+        }
+
+        void SyncFinishInspector()
+        {
+            if (compareLook == null) return;
+            if (compareDocument != documentGeneration)
+            {
+                compareLook.SetValueWithoutNotify(false);
+                compareBaseline = viewOptions.look;
+                compareDocument = documentGeneration;
+            }
+            var look = viewOptions.look ?? neutralLook;
+            for (int i = 0; i < finishFields.Length; i++)
+                finishFields[i].SetValueWithoutNotify(lookFields[i].read(look));
+        }
+
+        void CommitCameraLook(CameraLook after)
+        {
+            var before = viewOptions.look;
+            after.configured = true;
+            void Present(CameraLook look)
+            {
+                viewOptions.look = look;
+                compareLook?.SetValueWithoutNotify(false);
+                SyncFinishInspector();
+                RefreshViewportTitle();
+            }
+            Present(after);
+            PushOperation(cameraTrack, (_, forward) => Present(forward ? after : before));
         }
 
         Rect TraceSceneArea(Rect viewportRect)
@@ -79,21 +159,22 @@ namespace AvaAvaDance
         void ShowCameraLook()
         {
             ShowDialog("ピント・発光・色調", out var body);
-            var before = viewOptions.look?.configured == true ? viewOptions.look : null;
-            var look = before ?? new CameraLook();
-            Slider Field(string label, float low, float high, float value) {
-                var slider = new Slider(label, low, high) { value = value, showInputField = true };
-                body.Add(slider); return slider;
+            var look = (viewOptions.look ?? neutralLook).Copy();
+            var sliders = new List<Slider>();
+            foreach (var field in lookFields)
+            {
+                var slider = new Slider(field.label, field.min, field.max) { value = field.read(look), showInputField = true };
+                body.Add(slider); sliders.Add(slider);
+                slider.RegisterValueChangedCallback(e => field.write(look, e.newValue));
             }
-            var focus = Field("ピント距離 (m)", .05f, 100, look.focus);
-            var blur = Field("被写界深度のぼけ", 0, 8, look.blur);
-            var glow = Field("明部の発光", 0, 2, look.glow);
-            var exposure = Field("露出 (EV)", -3, 3, look.exposure);
-            var saturation = Field("彩度", 0, 2, look.saturation);
-            Action(body, "初期値", true, () => { focus.value = 3; blur.value = glow.value = exposure.value = 0; saturation.value = 1; });
+            Action(body, "初期値", true, () => {
+                for (int i = 0; i < sliders.Count; i++) sliders[i].value = lookFields[i].read(neutralLook);
+            });
             Action(body, "適用", true, () => {
-                var after = new CameraLook { configured = true, focus = focus.value, blur = blur.value, glow = glow.value, exposure = exposure.value, saturation = saturation.value };
-                viewOptions.look = after; PushOperation(cameraTrack, (_, forward) => viewOptions.look = forward ? after : before); CloseDialog();
+                compareDocument = documentGeneration;
+                compareBaseline = viewOptions.look;
+                CommitCameraLook(look);
+                CloseDialog();
             });
             Action(body, "キャンセル", true, CloseDialog);
         }
@@ -113,7 +194,8 @@ namespace AvaAvaDance
             var trace = viewOptions.trace;
             var video = viewOptions.showVideo && !exporting && videoPlayer != null ? videoPlayer.texture : null;
             int mode = video != null && trace != null ? Mathf.Clamp(trace.mode, 0, 2) : 0;
-            var look = viewOptions.look?.configured == true ? viewOptions.look : null;
+            var current = DisplayedCameraLook;
+            var look = current?.configured == true ? current : null;
             bool enabled = mode != 0 || look != null && (look.blur > 0 || look.glow > 0 || look.exposure != 0 || look.saturation != 1);
             if (!enabled) {
                 if (cameraFinish != null && finishMode >= 0) { cameraFinish.Clear(); finishMode = -1; }
@@ -142,6 +224,7 @@ namespace AvaAvaDance
 
         void DisposeCameraFinish()
         {
+            if (thumbnailPixels != null) { Destroy(thumbnailPixels); thumbnailPixels = null; }
             if (cameraFinish != null) {
                 if (previewCamera != null) previewCamera.RemoveCommandBuffer(CameraEvent.AfterEverything, cameraFinish);
                 cameraFinish.Release(); cameraFinish = null;
