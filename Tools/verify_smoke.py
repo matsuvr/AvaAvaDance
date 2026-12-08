@@ -170,7 +170,7 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
             (fixture / "tmp").mkdir()
             shader_cases = fixture / "shader-restore.jsonl"
             with shader_cases.open("w", encoding="utf-8") as rows:
-                formal.model_check(fixture / "ShaderRestore.cfg", fixture, rows)
+                formal.model_check(fixture / "ShaderRestore.cfg", fixture, rows, verbose=log is sys.stdout)
         flags += [shader_cases, "-avaSmokePackage", TESTS / "liltoon-lts.unitypackage",
                   "-avaExpectedShader", "lilToon", "-avaLateShaderPack", "-avaShaderPack",
                   exe.parent / "ShaderPackages/liltoon/shaders.avadshader"]
