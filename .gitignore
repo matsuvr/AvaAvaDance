@@ -131,6 +131,7 @@
 !/Tools/build_windows_installer.py
 !/Tools/export_kimodo.py
 !/Tools/restore_inputs.py
+!/Tools/restore_motion_suggestion.py
 !/Tools/restore_liltoon.py
 !/Tools/restore_official_shaders.py
 !/Tools/LilToonPackBuilder.cs
