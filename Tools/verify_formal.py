@@ -17,6 +17,15 @@ DIGEST = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 MODELS = {"AiInbetween", "AvatarDependencies", "DesktopCapture", "DesktopContextMenu", "DesktopDelivery", "DesktopField", "DesktopPackage", "DesktopStartup", "DesktopWindows", "EditorHistory", "EvaluationOrder", "ExtensionQueue", "ModelImport", "MotionCleanup", "MotionDraft", "MotionSizing", "MotionSuggestion", "MotionTransfer", "PackageAssembly", "Playback", "ProductionSession", "ProjectArchive", "ShaderCompile", "ShaderManifest", "ShaderRestore",
           "DesktopInputQueue", "EffectImport", "FootPlant", "McpDispatch", "MotionAccentSpan", "MotionSuggestionInput", "ProjectChooser", "ProjectJobs", "ProjectShaderOpen", "SceneObjectNames", "SceneLook", "ShaderMaterials", "TimelineData", "VideoPose", "VmcCapture", "VrmConstraints", "WindowPlacement", "WindowsInstaller", "Workspace", "WorkspaceEditing", "WorkspaceInput", "WorkspaceLanguage", "WorkspacePreferences"}
 HOOK = b'#!/bin/sh\nexec python Tools/verify_formal.py --staged\n'
+REQUIRED_OBSERVATIONS = {
+    "Playback": {"play", "transport"},
+    "TimelineData": {"retime", "ripple", "bake", "audio", "output", "movieBackdrop", "movieThumbnail", "pasteFeedback"},
+    "EvaluationOrder": {"hooks"}, "PackageAssembly": {"package"}, "ProjectArchive": {"archive"},
+    "ShaderManifest": {"shaderManifest"}, "WindowPlacement": {"window", "layout"},
+    "DesktopDelivery": {"desktop"}, "DesktopCapture": {"desktopCapture"},
+    "DesktopWindows": {"desktopWindow"}, "DesktopContextMenu": {"desktopMenu"},
+    "FootPlant": {"footContact"}, "WorkspaceLanguage": {"workspaceLanguage"},
+}
 
 
 def git(*args):
@@ -41,14 +50,38 @@ def install_hook():
     print(f"Local pre-commit hook installed at {path}")
 
 
-def staged():
+def staged(verbose):
+    changed = git("diff", "--cached", "--no-renames", "--name-only", "-z", "--",
+                  "Formal", "Tests/FormalHarness", "Tools/TLA", "Tools/verify_formal.py").split("\0")
+    paths = [Path(name) for name in changed if name]
+    if not paths:
+        if verbose:
+            print("No staged formal model or verifier changes.")
+        return
     with tempfile.TemporaryDirectory(prefix="ava-staged-") as directory:
         tree = Path(directory).resolve()
         git("checkout-index", "--all", "--prefix=" + tree.as_posix() + "/")
-        subprocess.run([sys.executable, tree / "Tools/verify_formal.py"], cwd=tree, check=True)
+        command = [sys.executable, tree / "Tools/verify_formal.py"]
+        if verbose:
+            command.append("--verbose")
+        if all(path.parent == Path("Formal") and path.suffix in {".cfg", ".tla"}
+               and path.stem in MODELS and (tree / path).is_file() for path in paths):
+            models = {path.stem for path in paths}
+            modules = {path.stem for path in paths if path.suffix == ".tla"}
+            shared = any(re.search(r"\b" + re.escape(module) + r"\b", source.read_text(encoding="utf-8"))
+                         for source in (tree / "Formal").glob("*.tla") for module in modules if source.stem != module)
+            if not shared:
+                command.extend(["--models", *sorted(models)])
+        subprocess.run(command, cwd=tree, check=True)
 
 
-def model_check(config, run_dir, observations):
+def print_diagnostic(detail, verbose):
+    if not verbose and len(detail) > 3000:
+        detail = detail[:1500] + "\n... (--verbose for full output) ...\n" + detail[-1500:]
+    print(detail.rstrip(), file=sys.stderr)
+
+
+def model_check(config, run_dir, observations, verbose):
     name = config.stem
     command = ["java", "-Xmx512m", "-XX:+UseParallelGC", "-Dfile.encoding=UTF-8",
                f"-Duser.home={run_dir}", f"-Djava.io.tmpdir={run_dir / 'tmp'}",
@@ -59,41 +92,56 @@ def model_check(config, run_dir, observations):
     count = None
     completed = False
     emitted = 0
+    kinds = set()
     lines = result.stdout.splitlines()
     for line in lines:
         if line.startswith('<<"'):
             row = line.rstrip()
             if not row.endswith(">>"):
                 raise ValueError(f"Invalid observation for {name}: {row}")
-            observations.write(json.dumps(json.loads("[" + row[2:-2] + "]")) + "\n")
+            values = json.loads("[" + row[2:-2] + "]")
+            kinds.add(values[0])
+            observations.write(json.dumps(values) + "\n")
             emitted += 1
         elif line.startswith("Model checking completed. No error has been found."):
             completed = True
         elif match := re.search(r"(\d+) distinct states found, 0 states left on queue", line):
             count = int(match[1])
     if result.returncode or not completed or not count:
-        for line in lines:
-            if not line.startswith('<<"'):
-                print(line, file=sys.stderr)
+        diagnostic = "\n".join(line for line in lines if not line.startswith('<<"'))
+        if not verbose and "Error:" in diagnostic:
+            diagnostic = diagnostic[diagnostic.index("Error:"):]
+        print_diagnostic(diagnostic, verbose)
         raise ValueError(f"TLC failed for {name} (exit {result.returncode})")
     if name in {"ProjectArchive", "ShaderManifest", "ShaderRestore", "TimelineData"} and emitted != count:
         raise ValueError(f"{name}: emitted {emitted} test inputs for {count} states")
-    print(f"{name}: {count} distinct states", flush=True)
+    missing = REQUIRED_OBSERVATIONS.get(name, set()) - kinds
+    if missing:
+        raise ValueError(f"{name}: missing TLC observations: {sorted(missing)}")
+    if verbose:
+        print(f"{name}: {count} distinct states", flush=True)
     return count
 
 
-def replay(cases, run_dir):
+def replay(cases, run_dir, verbose):
     harness = ROOT / "Tests/FormalHarness"
     project = harness / "FormalHarness.csproj"
     env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1",
                DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true")
     artifacts = run_dir / "dotnet"
-    subprocess.run(["dotnet", "restore", project, "--configfile", harness / "NuGet.Config",
-                    f"-p:ArtifactsPath={artifacts}"], cwd=harness, env=env, check=True)
-    subprocess.run(["dotnet", "build", project, "--no-restore", "--artifacts-path", artifacts,
-                    "--configuration", "Release", "--verbosity", "quiet"], cwd=harness, env=env, check=True)
-    subprocess.run(["dotnet", artifacts / "bin/FormalHarness/release/FormalHarness.dll", cases],
-                   cwd=harness, env=env, check=True)
+    commands = [
+        ["dotnet", "restore", project, "--configfile", harness / "NuGet.Config", f"-p:ArtifactsPath={artifacts}"],
+        ["dotnet", "build", project, "--no-restore", "--artifacts-path", artifacts,
+         "--configuration", "Release", "--verbosity", "quiet"],
+        ["dotnet", artifacts / "bin/FormalHarness/release/FormalHarness.dll", cases],
+    ]
+    for command in commands:
+        result = subprocess.run(command, cwd=harness, env=env, stdout=None if verbose else subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, errors="replace")
+        if result.returncode:
+            if result.stdout:
+                print_diagnostic(result.stdout, verbose)
+            result.check_returncode()
 
 
 def check_jar():
@@ -103,23 +151,30 @@ def check_jar():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verbose", action="store_true", help="show model counts, replay output and full diagnostics")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--install-hook", action="store_true", help="install a local Git pre-commit check")
     mode.add_argument("--staged", action="store_true", help="verify only the contents of the Git index")
     mode.add_argument("--player", type=Path, help="also run the built Windows Player's integration checks")
+    mode.add_argument("--models", nargs="+", choices=sorted(MODELS), help="check only the named TLC models")
     parser.add_argument("--desktop", type=Path, help="also exercise the packaged WPF application")
     args = parser.parse_args()
+    if args.models and args.desktop:
+        parser.error("--desktop requires the full model suite")
     if args.install_hook:
         install_hook()
         return
     if args.staged:
-        staged()
+        staged(args.verbose)
         return
     check_jar()
     configs = sorted(SUITE.glob("*.cfg"))
-    missing = MODELS - {cfg.stem for cfg in configs}
+    required = set(args.models) if args.models else MODELS
+    missing = required - {cfg.stem for cfg in configs}
     if missing:
         raise ValueError(f"Missing TLC configurations: {sorted(missing)}")
+    if args.models:
+        configs = [config for config in configs if config.stem in args.models]
     with tempfile.TemporaryDirectory(prefix="ava-formal-") as directory:
         run_dir = Path(directory).resolve()
         (run_dir / "tmp").mkdir()
@@ -128,14 +183,15 @@ def main():
         cases = run_dir / "cases.jsonl"
         shader_cases = run_dir / "shader-restore.jsonl"
         with cases.open("w", encoding="utf-8") as rows, shader_cases.open("w", encoding="utf-8") as shader_rows:
-            counts = [model_check(config, run_dir, shader_rows if config.stem == "ShaderRestore" else rows)
+            counts = [model_check(config, run_dir, shader_rows if config.stem == "ShaderRestore" else rows, args.verbose)
                       for config in configs]
-        replay(cases, run_dir)
+        if not args.models or cases.stat().st_size:
+            replay(cases, run_dir, args.verbose)
         if args.player or args.desktop:
             from verify_local import GROUPS, run_suite
             names = (GROUPS["player"] if args.player else []) + (GROUPS["desktop"] if args.desktop else [])
             run_suite(names, run_dir, args.player and args.player.resolve(), args.desktop and args.desktop.resolve(),
-                      shader_cases)
+                      shader_cases, verbose=args.verbose)
     print(f"PASS: {len(configs)} TLC models, {sum(counts)} distinct states across models")
 
 

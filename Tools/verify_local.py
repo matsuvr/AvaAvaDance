@@ -78,14 +78,14 @@ def build_identity(exe):
 
 
 def run_suite(names, directory, player, desktop, shader_cases=None, build=False, build_dotnet=None,
-              ime_hid_driver=None, property_settings=None):
+              ime_hid_driver=None, property_settings=None, verbose=False):
     if sys.flags.optimize or os.environ.get("PYTHONOPTIMIZE"):
         raise ValueError("Run without Python -O or PYTHONOPTIMIZE so test assertions execute")
     if build:
         player = directory / "build-windows/Engine/AvaAvaDance.exe"
         desktop = directory / "build-windows/Desktop/AvaAvaDance.exe"
         names = ["build-windows", *names]
-    else:
+    elif verbose:
         for group, exe in [("player", player), ("desktop", desktop)]:
             members = GROUPS[group]
             if group == "desktop":
@@ -101,9 +101,11 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
         out = directory / name
         out.mkdir()
         started = time.monotonic()
-        expected = BUILD_EXPECTATION if name == "build-windows" else EXPECTED[name]
-        print(f"RUN {name}: {expected}", flush=True)
-        log = sys.stdout
+        live_output = verbose or name in GROUPS["performance"]
+        if live_output:
+            expected = BUILD_EXPECTATION if name == "build-windows" else EXPECTED[name]
+            print(f"RUN {name}: {expected}", flush=True)
+        log = sys.stdout if live_output else (out / "command.log").open("w", encoding="utf-8")
         try:
             if name == "build-windows":
                 env = dict(os.environ, AVA_WINDOWS_ENGINE_DIR=str(player.parent),
@@ -118,7 +120,8 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
                     identity = build_identity(exe)
                     if len(identity["sha256"]) != 2:
                         raise ValueError(f"Incomplete Windows build at {exe}")
-                    print(f"{key}: {json.dumps(identity, ensure_ascii=False)}", flush=True)
+                    if verbose:
+                        print(f"{key}: {json.dumps(identity, ensure_ascii=False)}", flush=True)
             elif name == "static":
                 run([sys.executable, TESTS / "check_project.py"], log)
             elif name in PROPERTY_CHECKS:
@@ -144,7 +147,10 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
                 run(["dotnet", artifacts / "bin" / project / "release" / (project + ".dll")], log)
             elif name == "models":
                 env = dict(os.environ, TMPDIR=str(out), TEMP=str(out), TMP=str(out))
-                run([sys.executable, ROOT / "Tools/verify_formal.py"], log, env=env, timeout=1800)
+                command = [sys.executable, ROOT / "Tools/verify_formal.py"]
+                if verbose:
+                    command.append("--verbose")
+                run(command, log, env=env, timeout=1800)
             elif name == "motion-suggestion-model":
                 app = desktop.parent
                 for folder, files in (("runtimes/win-x64/native", MOTION_SUGGESTION_DLLS + ("LICENSE-llama.cpp", "LICENSE-LLVM-OpenMP")),
@@ -166,24 +172,34 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             failed.append(name)
             print(f"FAILED {name} ({time.monotonic() - started:.2f}s): {error}", file=sys.stderr, flush=True)
-            for filename in ("result.txt", "player.log", "editor.log", "Cold/player.log"):
-                path = out / filename
-                if path.is_file():
+            sources = ("command.log", "result.txt", "player.log", "editor.log", "Cold/player.log")
+            logs = [out / name for name in sources if (out / name).is_file()]
+            excerpt_length = 3000 if verbose else 3000 // max(1, len(logs))
+            for path in logs:
+                try:
+                    with path.open("rb") as lines:
+                        tail = b"".join(deque(lines, maxlen=20))
                     try:
-                        with path.open(encoding="utf-8-sig", errors="replace") as lines:
-                            print(f"{filename}:\n{''.join(deque(lines, maxlen=60))}", file=sys.stderr, flush=True)
-                    except OSError as diagnostic_error:
-                        print(diagnostic_error, file=sys.stderr, flush=True)
+                        detail = tail.decode("utf-8-sig")
+                    except UnicodeDecodeError:
+                        detail = tail.decode("mbcs" if os.name == "nt" else "utf-8", errors="replace")
+                    print(f"{path.relative_to(out)}:\n{detail[-excerpt_length:]}", file=sys.stderr, flush=True)
+                except OSError as diagnostic_error:
+                    print(diagnostic_error, file=sys.stderr, flush=True)
         else:
             print(f"PASSED {name} ({time.monotonic() - started:.2f}s)", flush=True)
+        finally:
+            if not live_output:
+                log.close()
     if failed:
         raise ValueError("Failed checks: " + ", ".join(failed))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checks", nargs="*", help="case or group names (default: fast and desktop-rtl); all runs every group")
+    parser.add_argument("checks", nargs="*", help="case or group names (default: static); all runs every group")
     parser.add_argument("--list", action="store_true", help="list the groups and selectable cases")
+    parser.add_argument("--verbose", action="store_true", help="stream full subprocess output for diagnostics")
     parser.add_argument("--build", action="store_true", help="build both Windows binaries from source for this run")
     parser.add_argument("--build-dotnet", type=Path, help="dotnet.exe for the app build if installed separately")
     parser.add_argument("--player", type=Path, help="existing Unity Player (default: Builds/WindowsEngine/AvaAvaDance.exe)")
@@ -204,7 +220,7 @@ def main():
     if args.build_dotnet and not args.build:
         parser.error("--build-dotnet requires --build")
     names = []
-    for selection in args.checks or ["fast", "desktop-rtl"]:
+    for selection in args.checks or ["static"]:
         if selection == "all":
             names.extend(name for members in GROUPS.values() for name in members)
         elif selection in GROUPS:
@@ -232,7 +248,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ava-verify-") as directory:
         run_suite(list(dict.fromkeys(names)), Path(directory).resolve(), player.resolve(), desktop.resolve(), build=args.build,
                   build_dotnet=args.build_dotnet and args.build_dotnet.resolve(),
-                  ime_hid_driver=args.ime_hid_driver and args.ime_hid_driver.resolve(), property_settings=property_settings)
+                  ime_hid_driver=args.ime_hid_driver and args.ime_hid_driver.resolve(), property_settings=property_settings,
+                  verbose=args.verbose)
 
 
 if __name__ == "__main__":

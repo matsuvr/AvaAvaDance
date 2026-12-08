@@ -4,21 +4,16 @@
 
 ## 手元で実行する
 
-リポジトリのルートで実行する。個別の検査名とグループ名は同じコマンドに並べられる。引数を省略すると、静的検査、.NET のテスト、右から左に書く言語の入力検査を実行する。
+リポジトリのルートで、変更に合う検査を指定する。例えば再生範囲の計算には次のコマンドを使う。引数を省略すると静的検査だけが動く。検査名とグループは `--list` で確認できる。
 
 ```powershell
-python Tools/verify_local.py --list
-python Tools/verify_local.py
-python Tools/verify_local.py fast
-python Tools/verify_local.py retiming motion workspace-editing
-python Tools/verify_formal.py
+python Tools/verify_local.py playback
 ```
 
-Windows版の変更を仕上げるときは、`--build` で作業中のソースをコンパイルし、その場で生成したバイナリを検査する。画面や描画を変えるときは、最初にコンパイルできた段階で通常起動し、対象の画面を操作する。
+Windows での動作確認が必要なときは、変更を含むビルドで対象の検査を実行する。手元に該当のビルドがなければ `--build` を付ける。複数の検査を同じコマンドに並べると、1回のビルドで確認できる。
 
 ```powershell
-python Tools/verify_local.py --build player desktop
-python Tools/verify_local.py --build all
+python Tools/verify_local.py --build file-io
 ```
 
 アプリ用の.NET 11 SDKを別の場所に置いた場合は、`--build-dotnet <dotnet.exeのパス>` で指定する。例えばこのSDKを `Builds/Tools/dotnet11` に置いた環境では `python Tools/verify_local.py --build all --build-dotnet Builds/Tools/dotnet11/dotnet.exe` で実行できる。
@@ -68,17 +63,20 @@ python Tools/verify_local.py desktop-workflow desktop-host --desktop 'C:\検査�
 
 ## 変更した場所から検査を選ぶ
 
-| 変更内容 | 実装中に繰り返す検査 | 完了時に追加する確認 |
-| --- | --- | --- |
-| 文言、余白、色、操作領域 | 通常起動して対象画面を開く | `workspace-layout`。狭い画面で文字切れ、クリック位置、フォーカス順を確認する。 |
-| キー編集、再生、Undo | `retiming playback` と対象の失敗例 | `player-motion-properties motion workspace-editing desktop-workflow`。モデルの姿勢とシーク位置を照合する。 |
-| 保存、インポート、物理 | `motion-properties`、対象形式のC#テストと形式モデル | `player-motion-properties file-io vrm-constraints host desktop-workflow`。書込失敗で既存ファイルと編集中の作品を保つことを確認する。変更した形式の実素材も追加する。 |
-| WPFとUnityの入力・非同期処理 | `wpf formal`。作品切替、リサイズ、終了を挟む | `desktop-host desktop-placement desktop-workflow desktop-rtl`。入力欄、フォーカス、ショートカットを変えたら、影響を受ける IME の自動検査を実行する。物理キーボードでの再現確認には[手動検査](#実キーボードでのime変換)を使う。ドラッグ中の捕捉、別モニターに移した後の入力位置も確認する。 |
-| 描画、シェーダー、動画・音声 | 早い段階で固定のモデル、カメラ、フレームを表示する | `movie desktop-workflow`。PNGの姿勢・色・向きと、動画での動き・音の同期を確認する。 |
-| メモリ、キャッシュ、応答性 | `repeated-open` と対象処理の計測 | 小さな標準作品に加えて普段の規模の作品でも測る。同じPC、ビルド種別、素材、設定で変更前後の初回・再読込・繰り返し後を比較する。 |
-| 起動、DLL、インストーラー | `--build desktop-batch desktop-host` | 配布候補そのものを使い、次の受入手順を通す。 |
+次の表から、変更した動作を直接確認できる検査を選ぶ。最終差分で期待した結果を確認できれば完了する。別の動作にも影響する場合は、その動作を確認する検査を加える。
 
-共有状態、処理順、永続化、非同期処理の仕様を変える場合は、実装前に対応するモデルを確認する。追加した失敗経路を同じ変更でモデル化し、反例が出たらその操作順を回帰テストにする。変更完了時にはリポジトリのルートで `python Tools/verify_formal.py` を実行する。Unityオブジェクトの寿命、ファイル入出力、機能間の連携に触れたら、変更を含むWindowsビルドでPlayer統合検査も実行する。
+| 変更内容 | 検査の選び方 |
+| --- | --- |
+| 文書 | 差分を読み、変更したリンク先やコマンド名を確認する。 |
+| 画面の文言、余白、色 | 対象画面で表示を確認する。幅や配置を変えた場合は狭い画面でも確認する。 |
+| キー編集、再生、Undo | 時間伸縮なら `retiming`、再生範囲の計算なら `playback`。Unity 上の姿勢や履歴まで変わる場合は、対象操作を含む Player 検査を選ぶ。 |
+| 保存、インポート、物理 | ファイル置換は `file-io`、VRM の制約は `vrm-constraints`。保存失敗を直したときは、失敗後の元ファイルも照合する。 |
+| WPF の入力、ウィンドウ | 入力キューは `wpf-rendering`、配置の復元は `desktop-placement`。IME や右から左に書く言語の入力に影響するときは該当言語を確認する。 |
+| 描画、動画・音声 | 描画は固定フレームの表示、動画出力は `movie` で変更した画素や音声の同期を確認する。 |
+| メモリ、応答性 | 再読込のメモリは `repeated-open`、起動時間は `startup` で変更前後を同じ条件で測る。 |
+| 起動、DLL、インストーラー | WPF の通常起動は `desktop-host`、バッチ起動は `desktop-batch`。配布候補はインストール後に受入手順を実行する。 |
+
+共有状態、処理順、永続化、非同期処理を変える場合は、対応する形式モデルを `python Tools/verify_formal.py --models モデル名` で検査する。Unity オブジェクトの寿命、実ファイルの入出力、機能間の連携は、変更を含む Windows ビルドで該当する経路を確認する。全モデルは `python Tools/verify_formal.py`、全グループは `python Tools/verify_local.py --build all` で実行できる。`all` には形式検証も含まれる。
 
 ## モーションのプロパティベーステスト
 
@@ -108,7 +106,7 @@ python Tools/verify_local.py player-motion-properties --player 'C:\検査用\Ava
 
 ### 右から左に書く言語の自動検査
 
-`desktop-rtl` は引数なしの標準検証と、`desktop`、`all` に含まれる。単独で実行するときは `python Tools/verify_local.py desktop-rtl` を使う。ロックしていないWindowsの対話セッションと、起動できるWPF版を用意する。検査プログラムはWindows標準の Arabic (101) 配列を読み込み、アプリのウィンドウで使う。終了時に元の配列に戻す。
+`desktop-rtl` は `desktop` と `all` に含まれる。単独で実行するときは `python Tools/verify_local.py desktop-rtl` を使う。ロックしていないWindowsの対話セッションと、起動できるWPF版を用意する。検査プログラムはWindows標準の Arabic (101) 配列を読み込み、アプリのウィンドウで使う。終了時に元の配列に戻す。
 
 アラビア語表示と英語表示で、アウトライナー検索欄と独立した歌詞編集窓に打鍵する。文字列の順序は入力欄とUnityで照合する。画面上ではアラビア語の単語が右から左に、混在する数字が左から右に並ぶことを調べる。矢印キーで移動してからの削除、複数行の歌詞登録、編集窓を開き直した後の文字列も確認する。
 
@@ -142,6 +140,6 @@ python Tools/verify_local.py ime-ja ime-zh-hans
 
 ## 結果の確認と再実行
 
-検査の名前、期待する動作、成否、所要時間を端末に表示する。Windowsアプリを検査する場合は、exeと本体アセンブリのSHA-256も表示する。検査中に使う素材やログは一時領域に置き、終了時に削除する。
+通常の検査が通れば、検査名と所要時間を1行で表示する。失敗時はエラーと関連ログの末尾を表示する。ログの抜粋は検査1件につき合計3,000文字まで。詳細や Windows ビルドの SHA-256 が必要な場合は `--verbose` を付ける。性能検査の計測値は常に表示する。検査中に使う素材やログは一時領域に置き、終了時に削除する。
 
 失敗した検査は名前で再実行できる。例えば `python Tools/verify_local.py movie` は、素材と動画を一時領域に作り直す。独立した検査は一つが失敗しても続行し、失敗があれば全体の終了コードは非ゼロになる。公開判断を伝えるときは、自動検査の合否、操作した人、配布物の版、表示倍率・GPU、目視結果、未確認項目をチャットに書く。

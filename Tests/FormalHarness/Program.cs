@@ -213,8 +213,6 @@ static class Program
             }
             catch (Exception ex) { throw new InvalidOperationException("TLC observation " + line, ex); }
         }
-        foreach (var kind in new[] {"play", "retime", "ripple", "bake", "audio", "output", "movieBackdrop", "movieThumbnail", "pasteFeedback", "hooks", "package", "archive", "shaderManifest", "window", "desktop", "desktopCapture", "desktopWindow", "desktopMenu"})
-            Require(counts.ContainsKey(kind), "No TLC observations for " + kind);
         Console.WriteLine($"C# replay passed {counts.Values.Sum()} observations ({string.Join(", ", counts.Select(k => $"{k.Key}={k.Value}"))})");
     }
 }
