@@ -150,9 +150,7 @@ internal static unsafe class LlamaNative
     {
         lock (LogLock)
         {
-            return s_recentErrors.Count == 0
-                ? string.Empty
-                : string.Join(Environment.NewLine, s_recentErrors);
+            return string.Join(Environment.NewLine, s_recentErrors);
         }
     }
 
@@ -212,7 +210,7 @@ internal static unsafe class LlamaNative
 
     private static string? ResolveNativeDirectory(string? explicitDir)
     {
-        var probeFile = OperatingSystem.IsWindows() ? "llama.dll" : "libllama.so";
+        string probeFile = LibraryFileName(LlamaLib);
 
         if (!string.IsNullOrWhiteSpace(explicitDir))
         {
@@ -233,52 +231,27 @@ internal static unsafe class LlamaNative
             AppContext.BaseDirectory,
         ];
 
-        foreach (var candidate in candidates)
-        {
-            if (File.Exists(Path.Combine(candidate, probeFile)))
-                return candidate;
-        }
-
-        return null;
+        return candidates.FirstOrDefault(candidate => File.Exists(Path.Combine(candidate, probeFile)));
     }
+
+    private static string LibraryFileName(string name) => OperatingSystem.IsWindows() ? name + ".dll" : "lib" + name + ".so";
 
     private static void PreloadDependencies(string dir)
     {
         if (OperatingSystem.IsWindows())
         {
-            string[] ordered = ["libomp.dll", "ggml-base.dll", "ggml.dll", "llama.dll"];
-            foreach (var file in ordered)
-            {
-                var path = Path.Combine(dir, file);
-                if (!File.Exists(path))
-                    continue;
-
-                var handle = NativeLibrary.Load(path);
-                if (file.Equals("ggml-base.dll", StringComparison.OrdinalIgnoreCase))
-                    s_ggmlBaseHandle = handle;
-                else if (file.Equals("ggml.dll", StringComparison.OrdinalIgnoreCase))
-                    s_ggmlHandle = handle;
-                else if (file.Equals("llama.dll", StringComparison.OrdinalIgnoreCase))
-                    s_llamaHandle = handle;
-            }
+            string openMp = Path.Combine(dir, "libomp.dll");
+            if (File.Exists(openMp)) NativeLibrary.Load(openMp);
         }
-        else
-        {
-            string[] ordered = ["libggml-base.so", "libggml.so", "libllama.so"];
-            foreach (var file in ordered)
-            {
-                var path = Path.Combine(dir, file);
-                if (!File.Exists(path))
-                    continue;
 
-                var handle = NativeLibrary.Load(path);
-                if (file == "libggml-base.so")
-                    s_ggmlBaseHandle = handle;
-                else if (file == "libggml.so")
-                    s_ggmlHandle = handle;
-                else if (file == "libllama.so")
-                    s_llamaHandle = handle;
-            }
+        Load(GgmlBaseLib, ref s_ggmlBaseHandle);
+        Load(GgmlLib, ref s_ggmlHandle);
+        Load(LlamaLib, ref s_llamaHandle);
+
+        void Load(string name, ref nint handle)
+        {
+            string path = Path.Combine(dir, LibraryFileName(name));
+            if (File.Exists(path)) handle = NativeLibrary.Load(path);
         }
     }
 
@@ -293,23 +266,9 @@ internal static unsafe class LlamaNative
         if (libraryName == GgmlBaseLib && s_ggmlBaseHandle != 0)
             return s_ggmlBaseHandle;
 
-        if (s_resolvedNativeDir != null)
-        {
-            var fileName = libraryName switch
-            {
-                LlamaLib => OperatingSystem.IsWindows() ? "llama.dll" : "libllama.so",
-                GgmlLib => OperatingSystem.IsWindows() ? "ggml.dll" : "libggml.so",
-                GgmlBaseLib => OperatingSystem.IsWindows() ? "ggml-base.dll" : "libggml-base.so",
-                _ => null,
-            };
-
-            if (fileName != null)
-            {
-                var fullPath = Path.Combine(s_resolvedNativeDir, fileName);
-                if (File.Exists(fullPath) && NativeLibrary.TryLoad(fullPath, out var handle))
-                    return handle;
-            }
-        }
+        if (s_resolvedNativeDir != null && libraryName is (LlamaLib or GgmlLib or GgmlBaseLib) &&
+            NativeLibrary.TryLoad(Path.Combine(s_resolvedNativeDir, LibraryFileName(libraryName)), out var handle))
+            return handle;
 
         return NativeLibrary.TryLoad(libraryName, assembly, searchPath, out var defaultHandle)
             ? defaultHandle

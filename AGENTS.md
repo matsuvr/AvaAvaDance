@@ -4,6 +4,11 @@
 
 新しいアプリ機能と既存機能への追加は、Unity または .NET の C# だけで実装する。外部ライブラリはマネージド DLL またはネイティブ DLL をアプリのプロセス内で C# から呼び出す。製品機能の実行に Python、スクリプトランタイム、外部コマンドを使わない。ビルドとローカル検証は下記の手順に従う。
 
+## コードの書き方
+
+C# は [Microsoft のコーディング規約](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/coding-conventions)と[識別子の命名規約](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/identifier-names)に沿い、用途が伝わる名前を使う。
+[ponytail](https://github.com/DietrichGebert/ponytail/blob/main/skills/ponytail/SKILL.md) に従い、要件を満たす最小の読みやすい実装を選ぶ。既存の処理や標準 API を再利用し、仮定上のケースへのガードや将来用の抽象化を加えない。外部入力の検証と失敗時の復旧は、その責任を持つ箇所に置く。
+
 ## 作業中の記録とコメント
 
 作業メモ、計画・調査の下書き、中間生成ドキュメント、検証結果、計測値、ログ、証跡をファイルに残さない。既存の文書への追記や Git の管理対象外への保存も禁止する。計測値、検証の成否、未確認事項など、依頼者に伝える内容はこのチャットだけに表示する。

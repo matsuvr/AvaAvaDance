@@ -51,6 +51,8 @@ python Tools/verify_formal.py --install-hook
 | [MotionTransfer](../Formal/MotionTransfer.tla) | 保存先の有無、一時ファイルを書いた後の失敗、読込先との不一致、片方のトラックだけが不正な場合を扱う。全トラックの検査が終わるまで現在のキーを保つ。ポーズに IK 設定がありリグが一致する場合は各チェーンの状態を復元する。リグが異なる場合や従来形式ではモデル化した駆動対象を FK に切り替える。 | Player でモデルとシーンのモーションを保存して開き直す。末尾のトラックが不正でも先頭のトラックや Undo が変わらないこと、ロック中の保存先と一時ファイルの後始末を確認する。デスクトップではポーズ挿入後と Undo 後のチェーン設定を比較する。 |
 | [ProjectArchive](../Formal/ProjectArchive.tla) | モーション、モデル、シェーダーのサイズを変え、空の素材と欠落した参照を区別する。GLB の切断、形式・版の不一致、不正な位置やサイズを検査する。 | 本番の `ProjectResourceWriter` で書き、`ProjectResourceReader` で逆順に読み出して、メタデータと各素材の全バイトを照合する。 |
 | [ProductionSession](../Formal/ProductionSession.tla) | カメラの切替、追従、音声の開始、仕上げの変更、比較、保存、読込と出力を探索する。出力は現在フレームの切替キーと作品の仕上げ設定を使う。 | Player の `CheckProductionTools` で編集カメラと出力カメラの表示、撮影枠、比較中の静止画、出力小窓を描画した後の状態を検査する。 |
+| [PostEffectFrames](../Formal/PostEffectFrames.tla) | TAA とモーションブラーが前のフレームを参照できる条件を、カット切替、仕上げの変更、巻き戻し、静止画・動画出力について検査する。 | `post-effects` と `post-effects-warp` で単一フレームの SMAA と、カットを含む動画の画素を比較する。 |
+| [CompositionRetiming](../Formal/CompositionRetiming.tla) | ボーンと仕上げ・歌詞の選択キーを一括移動する。移動先が重なる場合、モーションの先頭キーに触れる場合、上限を超える場合、Undo・Redo を検査する。 | `workspace-editing`、`post-effects`、`lyric-video`。 |
 | [ProjectShaderOpen](../Formal/ProjectShaderOpen.tla) | 作品のパックとモデルを順次読み込み、途中で失敗したときは旧作品のシェーダーを戻してから材質を結び直す。開いているファイルのパスは成功時に切り替える。 | Player で異なる2パックを埋め込んだ作品を、新しいシェーダーライブラリで開く。2番目のパックを壊したコピーでは旧作品のパス、モデル、材質、未保存キーと Undo の動作を確認する。 |
 | [ModelImport](../Formal/ModelImport.tla) | モデル候補の生成、新規アバターの必須ボーン、容量、シーンへの追加、ボーンや材質の設定途中での失敗を探索する。旧作品の復元とエフェクト制御モデルは必須ボーン検査の対象外。失敗時は候補を解放し、追加前のモデル順と選択を保つ。 | `ImportModelAsync`、`AttachModel`。Player で壊れた FBX、外部画像を参照する VRM、必須ボーンが欠けた VRM の読込を拒否し、元のモデルの選択と履歴を確認する。正常な VRM の追加と再読込は `vrm-constraints` でも検査する。 |
 | [MotionSizing](../Formal/MotionSizing.tla) | ファイル選択と元モデルの編集、計算中の作品・トラック変更、中止、一括適用、Undo／Redo。ファイルを選んだ場合はそのキーを入力とし、別モデルへの適用で元のキーを保つ。 | `ReadSizingMotion`、`ValidateSizingInputs`、`ApplyMotionChanges`。Player の `sizing` シナリオでファイルを選択し、別モデルへの適用と保存結果を再読込する。 |
@@ -64,7 +66,9 @@ python Tools/verify_formal.py --install-hook
 | [Playback](../Formal/Playback.tla) | 指定区間・現在位置・先頭・ブックマークからの再生。終端を含む区間、初回と反復の開始位置、1フレームのループ、音声再開に使う周回番号を検査。 | 空欄・有効値・不正値を本番の `PlaybackRange.TryTransport` に渡して再生方式と受付結果を比較。時計はTLCで1フレームずつ進め、同じ経過時間を `PlaybackRange.At` に渡す。 |
 | [TimelineData](../Formal/TimelineData.tla) | リップル挿入の行き先と上限超過時の無変更、キーの圧縮・衝突・選択外への上書き・Undo、物理焼き込みの境界と予算、音声開始前後のサンプル、画像・動画サイズとfpsの境界。編集画面・出力プレビュー・動画の背景選択とグリッド、プレビュー寸法、貼り付け後の件数とベース・ソース内の範囲を検査する。貼り付けでは同じ書き込み先の重複、変更なし、貼付先不明の行も扱う。 | `KeyRetiming`、`PhysicsBakeRange`、`AudioPlacement`、`OutputPreset`、`MovieOutputView`、`PasteFeedback` を直接呼び出し、値・表示・拒否結果を比較。 |
 | [PackageAssembly](../Formal/PackageAssembly.tla) | 2つのGUIDのパス・素材・メタデータが届く全順序と各途中位置。メタデータだけのフォルダーも保持し、重複パスや不完全な組を棄却する。 | 各ケースからメモリ上にunitypackageを作成し、本番の `UnityPackageReader.Read` の結果、順序、素材とGUIDの対応を比較。 |
-| [ShaderMaterials](../Formal/ShaderMaterials.tla) | lilToon と VRM の導入について、同意、同梱パックと配布元ファイルの検査、材質への適用、選択の復元、同意記録の保存という順序を検査する。途中で失敗しても新しい同意記録を残さない。 | `PrepareVerifiedPack` で検査したバイト列を使い、`ReapplyPackageShaders` が完了してから `WriteConsent` に同じバイト列の SHA-256 を渡す。Player で重複パック、無関係なパック、壊れたパックを追加して既存の材質を確認する。 |
+| [VpmInstall](../Formal/VpmInstall.tla) | ドロップ時に公式索引の条件に合う最新版を選び、ZIP とパッケージの識別情報を検査する。ShaderLab のコンパイルと Player での読み込みが成功してから公開する。更新に失敗した場合は前の版を復元する。 | `python Tools/verify_local.py packages vpm-install`。公式インストーラーの実物を使うには `AVA_VPM_INSTALLER` にそのファイルのパスを指定する。 |
+| [MaterialVariants](../Formal/MaterialVariants.tla) | 材質ごとの有効キーワードとシェーダーの版に対応する GPU プログラムを選択する。更新候補のコンパイルに失敗した場合は、使用中の材質とプログラムを保持する。 | `python Tools/verify_local.py vpm-install` |
+| [ShaderMaterials](../Formal/ShaderMaterials.tla) | VRM の導入について、同意、同梱パックと配布元ファイルの検査、材質への適用、選択の復元、同意記録の保存という順序を検査する。途中で失敗しても新しい同意記録を残さない。 | `PrepareVerifiedPack` で検査したバイト列を使い、`ReapplyPackageShaders` が完了してから `WriteConsent` に同じバイト列の SHA-256 を渡す。Player で重複パック、無関係なパック、壊れたパックを追加して既存の材質を確認する。 |
 | [ShaderManifest](../Formal/ShaderManifest.tla) | 対応する描画環境、登録数の境界（0・1・2・64・65）、GUID・名前・パスの組み合わせを検査する。GUID とパスは大文字小文字を区別せず、シェーダー名は区別する。 | 570通りの期待値を、ビルダーと Player が使う `ShaderLibrary.ValidateManifest` に照合する。 |
 | [ShaderRestore](../Formal/ShaderRestore.tla) | 同意記録8通り、配布メタデータ7通り、配布元ファイル2個とパック本体の破損の有無を組み合わせる。すべてが一致した場合だけ復元する。 | `--player` では TLC の448通りを `ReadConsentedPack` の通常読込と先読みの両方に渡す。復元したバイト列と SHA-256 も照合する。 |
 | [ProjectChooser](../Formal/ProjectChooser.tla) | 変更確認の前後で、最初の要求・確認ボタン・別要求に渡したパスを区別する。新規作品の保存先と次に開く作品の順序、キャンセル、保存失敗、パス不足を検査。 | `BeforeReplace`、`McpCall`、`AutomationChooser`。Windows Player の MCP 検査で未変更作品を開く操作と、変更確認からのキャンセル・破棄後の読込を確認。 |
@@ -108,7 +112,7 @@ uv run --script Tests/test_ava_mcp.py Builds/Windows/AvaAvaDance.exe <VRM-0.xの
 
 ~~~powershell
 dotnet run --project Tests/MaterialHarness --configuration Release -- --benchmark
-dotnet run --project Tests/ShaderProfilesHarness --configuration Release -- Builds/OfficialShaderPackages/vrm/shaders.avadshader Builds/OfficialShaderPackages/liltoon/shaders.avadshader
+dotnet run --project Tests/ShaderProfilesHarness --configuration Release -- Builds/OfficialShaderPackages/vrm/shaders.avadshader Tests/GrabFixture.avadshader
 dotnet run --project Tests/DesktopRenderingHarness --configuration Release
 $env:DOTNET_EnableHWIntrinsic = '0'
 dotnet run --project Tests/DesktopRenderingHarness --configuration Release

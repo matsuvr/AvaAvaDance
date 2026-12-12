@@ -23,12 +23,13 @@ namespace AvaAvaDance.Inbetween
         readonly string cache;
         MotionBricks engine;
         string provider;
-        bool halfRequest, cpuRequest;
+        bool? halfRequest;
+        bool cpuRequest;
         int disposed;
 
         internal MotionBricksInference(string cache) => this.cache = cache;
 
-        internal async Task Generate(MotionBricksRange range, bool half, bool cpuOnly,
+        internal async Task Generate(MotionBricksRange range, bool? half, bool cpuOnly,
             Action<string, float> progress, CancellationToken token)
         {
             await gate.WaitAsync(token).ConfigureAwait(false);
@@ -43,8 +44,9 @@ namespace AvaAvaDance.Inbetween
                     cpuRequest = cpuOnly;
                     if (!cpuOnly)
                     {
-                        await OpenAccelerated(half, progress, token).ConfigureAwait(false);
-                        if (half && engine == null)
+                        bool preferHalf = half ?? (CachedModel(true) || !CachedModel(false));
+                        await OpenAccelerated(preferHalf, progress, token).ConfigureAwait(false);
+                        if (preferHalf && engine == null)
                             await OpenAccelerated(false, progress, token).ConfigureAwait(false);
                     }
                     if (engine == null)
@@ -69,22 +71,19 @@ namespace AvaAvaDance.Inbetween
 
         async Task OpenAccelerated(bool half, Action<string, float> progress, CancellationToken token)
         {
-            var env = OrtEnv.Instance();
-            var available = env.GetAvailableProviders();
-            bool directMl = Array.IndexOf(available, "DmlExecutionProvider") >= 0 &&
-                env.GetEpDevices().Any(device => device.EpName == "DmlExecutionProvider");
-            bool coreMl = Array.IndexOf(available, "CoreMLExecutionProvider") >= 0;
-            if (!directMl && !coreMl) return;
             try
             {
+                var env = OrtEnv.Instance();
+                var available = env.GetAvailableProviders();
+                bool directMl = Array.IndexOf(available, "DmlExecutionProvider") >= 0;
+                bool coreMl = Array.IndexOf(available, "CoreMLExecutionProvider") >= 0;
+                if (!directMl && !coreMl) return;
                 using var options = new SessionOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
                 string model;
                 if (directMl)
                 {
+                    InferenceGpu.ConfigureDirectMl(options);
                     model = await DirectMlPath(half, progress, token).ConfigureAwait(false);
-                    options.EnableMemoryPattern = false;
-                    options.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL;
-                    options.AppendExecutionProvider_DML();
                 }
                 else
                 {
@@ -96,7 +95,8 @@ namespace AvaAvaDance.Inbetween
                 provider = directMl ? "DirectML" : "CoreML";
             }
             catch (Exception ex) when (ex is OnnxRuntimeException || ex is NotSupportedException ||
-                ex is EntryPointNotFoundException || ex is DllNotFoundException || ex is IOException)
+                ex is EntryPointNotFoundException || ex is DllNotFoundException || ex is IOException || ex is HttpRequestException ||
+                (ex is OperationCanceledException && !token.IsCancellationRequested))
             {
                 Release();
             }
@@ -111,6 +111,9 @@ namespace AvaAvaDance.Inbetween
             engine = new MotionBricks(model, options);
             provider = "CPU";
         }
+
+        bool CachedModel(bool half) => File.Exists(Path.Combine(cache, ModelFile(half))) ||
+            File.Exists(Path.Combine(cache, Path.ChangeExtension(ModelFile(half), ".directml.onnx")));
 
         static string ModelFile(bool half) => half ? "mmm_v6_soma_fp16.onnx" : "mmm_v6_soma_fp32.onnx";
 

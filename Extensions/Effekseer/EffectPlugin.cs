@@ -15,6 +15,7 @@ namespace Ava.Effekseer
         {
             registrar.AddCommand("ava.effekseer.open", "Effekseer", "エフェクト読込…",
                 () => editor.PickModelEffect(this), () => editor?.CanImportEffect == true);
+            registrar.AddShortcut("ava.effekseer.open", "Ctrl+Alt+E");
         }
         public void Activate(IPluginContext context)
         {

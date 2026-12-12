@@ -12,7 +12,7 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        async Task<string> CheckMixedShaders(string vrmPath,string packagePath,string legacyPath,string customPack,string unrelatedPack,string directory)
+        async Task<string> CheckMixedShaders(string vrmPath,string packagePath,string legacyPath,string customPack,string unrelatedPack,string matchedPack,string directory)
         {
             void Require(bool ok,string cause){if(!ok)throw new InvalidDataException(cause);}
             void CheckIndicator(int count)
@@ -83,7 +83,7 @@ namespace AvaAvaDance
             var before=renderer.sharedMaterials;
             Require(Install(unrelatedPack)==0 && renderer.sharedMaterials.SequenceEqual(before),"Unrelated pack modified the scene");
             CheckIndicator(3);
-            Require(Install(OfficialShaderStore.ValidatePayload(OfficialShaderCatalog.LilToon))==1,"lilToon matching slots");
+            Require(Install(matchedPack)==1,"lilToon matching slots");
             CheckIndicator(2);
             var partial=renderer.sharedMaterials;
             Require(partial[0].shader.name=="lilToon" && partial[1]==before[1] && partial[2]==before[2],"Selective application");
@@ -108,7 +108,7 @@ namespace AvaAvaDance
             return "PASS mixed VRM 1, VRM 0, lilToon, MToon, custom shader, partial and unrelated installs, missing indicator and project restore";
         }
 
-        async Task<string> CheckOfficialShaders(string directory, string lilFixture, string vrmFixture, string customFixture)
+        async Task<string> CheckOfficialShaders(string directory, string vrmFixture, string customFixture)
         {
             void Check(bool condition, string name) { if (!condition) throw new InvalidOperationException(name); }
             string previousCache = OfficialShaderStore.VerificationCacheRoot;
@@ -130,10 +130,10 @@ namespace AvaAvaDance
                     CloseDialog();
                     Check(!Directory.Exists(OfficialShaderStore.CacheDirectory(release)), "Opening/cancelling license must not download");
                 }
-                foreach (string path in new[] { lilFixture, lilFixture, vrmFixture })
+                foreach (string path in new[] { vrmFixture, vrmFixture, vrmFixture })
                 {
                     var assets = UnityPackageReader.Read(path);
-                    var model = assets.First(a => a.HasAsset && a.Path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase));
+                    var model = assets.First(a => a.HasFile(".fbx"));
                     ImportModel(model, assets, PackageAvatar.LegacyPrefab(assets, model));
                 }
                 SetFrame(17);
@@ -152,9 +152,6 @@ namespace AvaAvaDance
                     Check(OfficialShaderStore.HasConsent(release), "Consent/source identity persists");
                     Check(shaderLibrary.LoadVerifiedPack(release, pack.bytes, pack.digest) == 0, "Duplicate install is idempotent");
                     Check(OfficialShaderLoaded(release), "Official shader status");
-                    if (release == OfficialShaderCatalog.LilToon)
-                        foreach (string name in new[] { "Hidden/lilToonLite", "Hidden/lilToonRefraction", "Hidden/lilToonFur", "Hidden/lilToonGem" })
-                            Check(shaderLibrary.Resolve(null, name) != null, "lilToon variant missing: " + name);
                     string download = Path.Combine(OfficialShaderStore.CacheDirectory(release), release.Downloads[0].FileName);
                     var original = File.ReadAllBytes(download);
                     File.WriteAllBytes(download, new byte[] {1,2,3});
@@ -162,12 +159,12 @@ namespace AvaAvaDance
                     File.WriteAllBytes(download, original);
                 }
                 Check(frame == 17 && identities.SequenceEqual(drawOrder.Select(a => a.avatar.GetInstanceID())) && tracks.SequenceEqual(drawOrder.Select(a => a.modelTracks.Count)), "Reapply preserves model/frame/tracks");
-                Check(drawOrder.Take(2).All(a => a.avatar.GetComponentInChildren<Renderer>().sharedMaterial.shader.name == "lilToon"), "All loaded lilToon models updated");
+                Check(drawOrder.All(a => a.avatar.GetComponentInChildren<Renderer>().sharedMaterial.shader.name == "VRM/MToon"), "All loaded models updated");
                 Check(drawOrder.Last().avatar.GetComponentInChildren<Renderer>().sharedMaterial.shader.name == "VRM/MToon", "VRM material updated by original GUID");
                 WritePreview(Path.Combine(directory, "after.png"));
                 string saved = Path.Combine(directory, "installed.avaproject");
                 SaveProject(saved); OpenProject(saved);
-                Check(drawOrder.Count == 3 && OfficialShaderLoaded(OfficialShaderCatalog.LilToon) && OfficialShaderLoaded(OfficialShaderCatalog.Vrm), "Installed shaders round-trip in project");
+                Check(drawOrder.Count == 3 && OfficialShaderLoaded(OfficialShaderCatalog.Vrm), "Installed shaders round-trip in project");
                 string custom = await LoadShaderFile(customFixture);
                 Check(shaderLibrary.Resolve("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") != null, "Other UnityPackage compiles and loads");
                 Debug.Log("AVA_SHADER_CUSTOM " + custom);

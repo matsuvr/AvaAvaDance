@@ -44,14 +44,13 @@ namespace AvaAvaDance
             Box(bar, "status-spacer").style.flexGrow = 1;
             var tools = Box(bar, "workspace-tools", "row");
             MenuRoot.RegisterCallback<KeyUpEvent>(e => {
-                if(symbol.Present)pressedSymbols.Remove(symbol.vk);
                 pressedKeys.Remove(e.keyCode); suppressedKeys.Remove(e.keyCode);
-                if (transformKey!=KeyCode.None && (heldVirtual!=0?symbol.vk==heldVirtual:heldLabel==e.keyCode)) FinishHeldTransform();
+                if (transformKey != KeyCode.None && transformKey == e.keyCode) FinishHeldTransform();
             }, TrickleDown.TrickleDown);
             MenuRoot.RegisterCallback<PointerMoveEvent>(e => {
                 if (transformKey == KeyCode.None) return;
                 Vector2 point = e.position;
-                ApplyHeldDelta(transformKey, point - holdPoint);
+                ApplyHeldDelta(point - holdPoint);
                 holdPoint = point;
                 e.StopImmediatePropagation();
             }, TrickleDown.TrickleDown);
@@ -280,91 +279,44 @@ namespace AvaAvaDance
             RefreshRigPreview(); SyncControls(); RedrawOverlay();
         }
 
-        bool RibbonShortcut(KeyCode key, bool ctrl, bool shift, bool other)
+        void SelectBonesAndKeys()
         {
-            if (other || transformKey != KeyCode.None) return false;
-            if (ctrl)
-            {
-                if (shift) return false;
-                switch (key)
-                {
-                    case KeyCode.A: if(ModelBones()) SelectBoneSet(false); SelectKeys(0,MaxFrame,true); break;
-                    case KeyCode.Period: JumpBookmark(true); break;
-                    case KeyCode.Comma: JumpBookmark(false); break;
-                    case KeyCode.M: ToggleBookmark(); break;
-                    case KeyCode.X: CutKeys(); break;
-                    case KeyCode.C: if(EditKeys().Any()) CopyKey(); break;
-                    case KeyCode.V: case KeyCode.W: PasteOriginalKeys(key == KeyCode.W); break;
-                    case KeyCode.S: Execute(Command.Save); break;
-                    case KeyCode.Z: case KeyCode.Y: ApplyHistory(key == KeyCode.Y); break;
-                    case KeyCode.LeftArrow: case KeyCode.RightArrow: JumpKey(key == KeyCode.RightArrow); break;
-                    default: return false;
-                }
-                return true;
-            }
-            if (shift && key == KeyCode.A) { if(ModelBones()) SelectBoneSet(false); return true; }
-            if (key == KeyCode.Tab) { CycleEditingTarget(shift); return true; }
-            if (key == KeyCode.LeftArrow || key == KeyCode.RightArrow)
-            {
-                int to = frame + (key == KeyCode.RightArrow ? 1 : -1);
-                if (shift) SeekWithDraft(to); else SetFrame(to);
-                return true;
-            }
-            if (key == KeyCode.F1 || key == KeyCode.F2 || key == KeyCode.F3)
-            {
-                SetViewAngles(key == KeyCode.F2 ? (shift ? -90 : 90) : 0,
-                    key == KeyCode.F1 ? (shift ? -90 : 90) : key == KeyCode.F3 && shift ? 180 : 0);
-                return true;
-            }
-            if (shift) return false;
-            switch (key)
-            {
-                case KeyCode.Z:
-                    if(!modelMode && selectedTrack is MotionTrack<CameraPose> cameraKeys && cameraKeys.Target==null)
-                        CommitKeys(EditKeys().Where(k=>k.track==cameraKeys).Select(k=>{
-                            var cam=(CameraPose)cameraKeys.KeyAt(k.frame);cam.Inactive=!cam.Inactive;
-                            return new KeyChange{Track=cameraKeys,Frame=k.frame,After=cam};
-                        }));
-                    break;
-                case KeyCode.Home: SetFrame(0); break;
-                case KeyCode.End: if(!modelMode) SelectTrack(cameraTrack); break;
-                case KeyCode.P: TogglePlayback(); break;
-                case KeyCode.Return: case KeyCode.KeypadEnter: RegisterSelection(); break;
-                case KeyCode.Delete: DeleteKeys(); break;
-                case KeyCode.G: localAxes = !localAxes; SyncAxes(); break;
-                case KeyCode.C: ToggleMarkers(); break;
-                case KeyCode.X: ToggleHandles(); break;
-                case KeyCode.V: Execute(Command.TransparentModel); break;
-                case KeyCode.D: Execute(Command.CenterBias); break;
-                case KeyCode.I: case KeyCode.K: ShiftRibbonColumn(key == KeyCode.I); break;
-                case KeyCode.UpArrow: case KeyCode.DownArrow:
-                    StepRibbonRow(key == KeyCode.DownArrow);
-                    break;
-                case KeyCode.Period: case KeyCode.Slash: case KeyCode.Backslash:
-                case KeyCode.Semicolon: case KeyCode.Colon: case KeyCode.RightBracket:
-                    if (!playing && (!modelMode || actor.selectedBone!=null))
-                    {
-                        transformKey = key;heldLabel=symbol.Present?symbol.Label:key;heldVirtual=symbol.vk;
-                        holdPoint = desktopPointer;
-                        BeginDraftGesture();
-                    }
-                    break;
-                default: return false;
-            }
-            return true;
+            if (ModelBones()) SelectBoneSet(false);
+            SelectKeys(0, MaxFrame, true);
         }
 
-        void ApplyHeldDelta(KeyCode key, Vector2 delta)
+        void ToggleCameraKeys()
         {
-            bool rotate = key == KeyCode.Period || key == KeyCode.Slash || key == KeyCode.Backslash;
-            int axis = key == KeyCode.Period || key == KeyCode.Semicolon ? 0 : key == KeyCode.Slash || key == KeyCode.Colon ? 1 : 2;
-            float pixels=!rotate && axis==2?delta.y:-delta.y;
-            if (pixels != 0) DragAxis(axis,rotate,pixels,keyboard:true);
+            if (modelMode || !(selectedTrack is MotionTrack<CameraPose> track) || track.Target != null) return;
+            CommitKeys(EditKeys().Where(k => k.track == track).Select(k => {
+                var pose = (CameraPose)track.KeyAt(k.frame);
+                pose.Inactive = !pose.Inactive;
+                return new KeyChange { Track = track, Frame = k.frame, After = pose };
+            }));
+        }
+
+        int heldAxis;
+        bool heldRotation;
+
+        void BeginHeldTransform(KeyCode key, int axis, bool rotate)
+        {
+            if (playing || KeysCaptured() || modelMode && actor.selectedBone == null) return;
+            transformKey = key;
+            heldAxis = axis;
+            heldRotation = rotate;
+            holdPoint = desktopPointer;
+            BeginDraftGesture();
+        }
+
+        void ApplyHeldDelta(Vector2 delta)
+        {
+            float pixels = !heldRotation && heldAxis == 2 ? delta.y : -delta.y;
+            if (pixels != 0) DragAxis(heldAxis, heldRotation, pixels, keyboard: true);
         }
 
         void FinishHeldTransform()
         {
-            transformKey = heldLabel = KeyCode.None;heldVirtual=0;
+            transformKey = KeyCode.None;
             FinishDraftGesture();
         }
 
@@ -373,7 +325,7 @@ namespace AvaAvaDance
             if (focused) return;
             if (transformKey != KeyCode.None) FinishHeldTransform();
             FinishDraftSlider();
-            pressedKeys.Clear();pressedSymbols.Clear(); suppressedKeys.Clear();
+            pressedKeys.Clear(); suppressedKeys.Clear();
         }
     }
 }

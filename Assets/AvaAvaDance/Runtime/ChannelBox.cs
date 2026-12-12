@@ -182,10 +182,22 @@ namespace AvaAvaDance
         void RegisterChannels(MotionTrack track, int[] axes)
         {
             if (!CanEditChannels || selectedTrack != track || axes.Any(i => !ChannelIsEditable(track, i))) return;
+            CommitKeys(ChannelEdits(track, axes));
+        }
+
+        void RegisterTransformChannels(params int[] axes)
+        {
+            if (!CanEditChannels) return;
+            var tracks = SelectedRegistrationTracks().Where(t => axes.All(axis => ChannelIsEditable(t, axis))).ToArray();
+            if (tracks.Length > 0) CommitKeys(tracks.SelectMany(t => ChannelEdits(t, axes)));
+        }
+
+        IEnumerable<KeyChange> ChannelEdits(MotionTrack track, int[] axes)
+        {
             object draft = track.CurrentValue;
             object sample = track.SampleValue(frame);
             var desired = MergeChannels(sample, draft, axes);
-            var edits = RegistrationEditsForDraft(track, desired).Select(change => {
+            return RegistrationEditsForDraft(track, desired).Select(change => {
                 if (change.Frame == frame && change.Layer == null ||
                     change.Layer != null && track.LocalTime(frame, out int local) && change.Frame == local)
                 {
@@ -193,8 +205,7 @@ namespace AvaAvaDance
                     change.PreserveChannels = axes;
                 }
                 return change;
-            }).ToArray();
-            CommitKeys(edits);
+            });
         }
 
         void SyncChannelSelection()

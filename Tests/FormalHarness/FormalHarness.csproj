@@ -21,7 +21,6 @@
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/UnityPackageReader.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/PackageAvatar.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/ShaderPackManifest.cs" />
-    <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/VpmInstaller.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/AvaGlb.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/ProjectResources.cs" />
     <Reference Include="Newtonsoft.Json" HintPath="$(MSBuildToolsPath)/Newtonsoft.Json.dll" />

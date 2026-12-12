@@ -62,9 +62,8 @@ namespace AvaAvaDance
             var feet = Option("inbetween-feet", "足滑り補正", "Reduce foot sliding", true);
             var wrist = Option("inbetween-wrists", "手首に通常補間を使用", "Use regular wrist interpolation", true);
             var thin = Option("inbetween-thin", "キーフレームの間引き", "Reduce generated keyframes", false);
-            var precision = Option("inbetween-fp16", "対応GPUで混合FP16を使用", "Use mixed FP16 on supported GPUs", false);
-            body.Add(new Label(AnimationLabel("初回はNVIDIAのモデルを取得します。FP32は約758 MBです。",
-                "First use downloads the NVIDIA model. FP32 is about 758 MB.")));
+            body.Add(new Label(AnimationLabel("初回は推論に使うモデル（約380〜758 MB）をダウンロードします。",
+                "First use downloads the model for your device (about 380–758 MB).")));
             var error = new Label();
             body.Add(error);
             var buttons = Box(body, "actions", "row");
@@ -83,7 +82,7 @@ namespace AvaAvaDance
                         "The range needs pose keys at least four frames apart.");
                     return;
                 }
-                StartCoroutine(RunInbetween(owner, anchors, stop.value, feet.value, wrist.value, thin.value, precision.value, gap: useBoundaries));
+                StartCoroutine(RunInbetween(owner, anchors, stop.value, feet.value, wrist.value, thin.value, gap: useBoundaries));
             });
             Action(buttons, AnimationLabel("キャンセル", "Cancel"), true, CloseDialog);
 
@@ -116,9 +115,10 @@ namespace AvaAvaDance
             internal InbetweenProgress(string stage, float fraction) { Stage = stage; Fraction = fraction; }
         }
 
-        IEnumerator RunInbetween(Actor owner, int[] anchors, bool stop, bool feet, bool wrist, bool thin, bool half,
-            bool cpuOnly = false, Action<string, double> measure = null, bool gap = false)
+        IEnumerator RunInbetween(Actor owner, int[] anchors, bool stop, bool feet, bool wrist, bool thin,
+            Action<string, double> measure = null, bool gap = false)
         {
+            bool cpuOnly = !GpuEnabled(InbetweenGpuPreference);
             string title = AnimationLabel("AI中割り", "AI inbetweening");
             var dialog = ShowDialog(title, out var body);
             using var cancellation = new CancellationTokenSource();
@@ -187,7 +187,7 @@ namespace AvaAvaDance
                     var backend = inbetweenInference;
                     var range = new MotionBricksRange(intervals.ToArray());
                     var pending = new InbetweenProgress("load", 0);
-                    var task = Task.Run(() => backend.Generate(range, half, cpuOnly, (stage, fraction) =>
+                    var task = Task.Run(() => backend.Generate(range, null, cpuOnly, (stage, fraction) =>
                         Volatile.Write(ref pending, new InbetweenProgress(stage, fraction)), cancellation.Token));
                     while (!task.IsCompleted)
                     {

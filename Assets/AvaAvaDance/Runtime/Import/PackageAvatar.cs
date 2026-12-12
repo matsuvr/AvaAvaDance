@@ -14,8 +14,7 @@ namespace AvaAvaDance.Import
         internal string Label => Prefab==null ? Model.Path+" （FBXのみ）" : Prefab.Path+"  →  "+Path.GetFileName(Model.Path);
         static readonly Regex ModelReference = new Regex(@"(?m)^  (?:m_Mesh|m_SourcePrefab): \{fileID: -?\d+, guid: ([0-9a-fA-F]{32})\b");
 
-        static bool IsPrefab(Asset asset) => asset.HasAsset && asset.Data.Length <= 16 * 1024 * 1024 &&
-            asset.Path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase);
+        static bool IsPrefab(Asset asset) => asset.HasFile(".prefab") && asset.Data.Length <= 16 * 1024 * 1024;
 
         static IEnumerable<string> ReferencedModels(Asset prefab)
         {

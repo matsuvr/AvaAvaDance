@@ -205,8 +205,11 @@ Toggle { margin: 2px 3px; color: #E3E8EF; align-items: center; }
 #suggest-first-motion { flex-grow: 0; height: 20px; min-height: 20px; }
 .keyframe-body .waveform { margin: 0; height: 18px; flex-shrink: 0; }
 .keyframe-body .dock-audio { flex-grow: 1; }
-.shot-lane { height: 20px; min-height: 20px; flex-shrink: 0; background-color: #252a31; }
-.shot-lane > Label { padding-left: 4px; }
+.cut-tools { flex-shrink: 0; align-items: center; flex-wrap: wrap; background-color: #30353c; padding: 1px 3px; }
+.cut-tools > Label { font-size: 11px; font-weight: bold; color: #bfcbd8; margin: 0 5px; }
+.cut-tools #cut-selection { min-width: 78px; color: #ffda8b; }
+.cut-tools Button { flex-grow: 0; flex-shrink: 0; min-width: 23px; height: 21px; min-height: 21px; font-size: 11px; padding: 0 5px; margin: 0 1px; }
+.shot-lane { height: 26px; min-height: 26px; flex-shrink: 0; background-color: #252a31; }
 #value-graph-header { flex-wrap: wrap; align-items: center; }
 #value-channel { width: 180px; }
 #value-plot { background-color: #24272c; }
@@ -253,6 +256,14 @@ Toggle { margin: 2px 3px; color: #E3E8EF; align-items: center; }
 .inspector-page .panel { width: auto; min-width: 0; padding: 3px; margin: 1px 0; }
 .inspector-page .panel .header { font-size: 11px; padding: 1px 4px; margin: 0; }
 .inspector-foldout > Toggle { background-color: #40464e; }
+#camera-transform { background-color: #40464e; color: #cdd7e3; font-weight: bold; font-size: 11px; padding: 3px 5px; margin: 2px 0; }
+.camera-attribute { flex-shrink: 0; align-items: center; min-height: 24px; }
+.camera-attribute FloatField, .camera-attribute SliderInt { flex-grow: 1; min-width: 0; height: 22px; min-height: 22px; margin: 1px 0; }
+.camera-attribute .attribute-key { flex-grow: 0; flex-shrink: 0; width: 22px; min-width: 22px; height: 22px; min-height: 22px; margin: 1px 0 1px 2px; padding: 0; color: #b6c3d2; }
+.camera-attribute .channel-key { background-color: #703e46; color: #ffc2b4; }
+.camera-attribute .channel-draft { background-color: #625132; color: #ffda88; }
+#camera-options { flex-wrap: wrap; }
+#tab-post #compare-camera-finish { margin: 5px 0; }
 .inspector-page .morph-grid { flex-direction: column; flex-wrap: nowrap; }
 .inspector-page .morph-control { width: auto; margin: 0; padding: 2px 3px; }
 .layer-editor { margin-top: 7px; }

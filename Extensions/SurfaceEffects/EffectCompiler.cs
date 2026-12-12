@@ -121,9 +121,8 @@ AvaOut AvaBufferVS(AvaIn v) { AvaOut o; o.p=v.p; o.uv=v.uv; o.lit=1; return o; }
                     if(!localSamplers.Contains(sampler))return m.Value;
                     texture="AvaTex_"+sampler;
                 }
-                string mode=m.Groups[1].Value.ToLowerInvariant();
-                if(mode=="lod" || mode=="bias" || mode=="proj")return "AvaSample"+mode+"("+texture+","+sampler+",";
-                return "AvaSample"+mode+"("+texture+","+sampler+",";
+                string mode = m.Groups[1].Value.ToLowerInvariant();
+                return $"AvaSample{mode}({texture},{sampler},";
             },RegexOptions.IgnoreCase);
         }
         const string Sampling=@"#define MME_MIPMAP 1

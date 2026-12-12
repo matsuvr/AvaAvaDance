@@ -1,98 +1,124 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
-using System.Text;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Ava.Extensions;
 
 namespace AvaAvaDance.Import
 {
-    public static class PackageShaderCompiler
+    internal sealed class PackageShaderCompiler
     {
-        static readonly HashSet<string> Extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        { ".shader", ".cginc", ".hlsl", ".hlslinc", ".glslinc", ".png", ".jpg", ".jpeg", ".tga", ".exr", ".dds", ".bmp", ".txt", ".md" };
+        const string HeaderUrl = "https://download.unity3d.com/download_unity/887be4894c44/builtin_shaders-2022.3.22f1.zip";
+        const string HeaderHash = "01cc1fd2c2e41b753f6c10c5e3ac47c5ffa699a607c07a1a2ee35cd7c7a33f12";
+        const int HeaderLimit = 2 * 1024 * 1024;
+        const int TextureLimit = 32 * 1024 * 1024;
+        internal const string OutputFile = "AvaAvaDance.compiled";
+        static readonly HashSet<string> s_sourceExtensions = new(StringComparer.OrdinalIgnoreCase) { ".shader", ".hlsl", ".cginc", ".hlslinc", ".inc" };
+        static readonly Regex s_metaGuid = new(@"(?m)^guid:\s*([0-9a-fA-F]{32})");
+        readonly Dictionary<string, byte[]> _files = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, string> _shaders = new(StringComparer.OrdinalIgnoreCase);
+        readonly List<UnityPackageReader.PackageAsset> _textures = new();
+        readonly byte[] _schema;
+        string _variantDirectory;
 
-        public static async Task<byte[]> Compile(IReadOnlyList<UnityPackageReader.PackageAsset> assets, string trustedBuilder, Action<string> progress)
-        {
-            if (string.IsNullOrWhiteSpace(trustedBuilder)) throw new InvalidOperationException("シェーダー変換用データがありません。");
-            if (!assets.Any(a => a.HasAsset && a.Path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidDataException("UnityPackage 内に ShaderLab シェーダーがありません。アバターはモデル操作の「読込」から選択してください。");
-            string editor = FindEditor();
-            if (editor == null) throw new FileNotFoundException("その他の UnityPackage の変換には Unity 2022.3.22f1 が必要です。Unity Hub で導入するか、コンパイル済み .avadshader を選択してください。");
-            string project = Path.Combine(Path.GetTempPath(), "AvaShaderCompile-" + Guid.NewGuid().ToString("N"));
-            progress?.Invoke("UnityPackage のシェーダーを変換中…（パッケージ内の C# は実行しません）");
-            return await Task.Run(async () => {
-                try
-                {
-                    Prepare(assets, trustedBuilder, project);
-                    string log = Path.Combine(project, "compile.log"), pack = Path.Combine(project, "Output", "shaders.avadshader");
-                    var start = new ProcessStartInfo(editor, "-batchmode -quit -buildTarget Win64 -projectPath \"" + project + "\" -executeMethod AvaPackageShaderBuilder.Build -logFile \"" + log + "\"")
-                    { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden };
-                    foreach (string key in start.EnvironmentVariables.Keys.Cast<string>().ToArray())
-                        if (key.StartsWith("AVA_DESKTOP_", StringComparison.OrdinalIgnoreCase)) start.EnvironmentVariables.Remove(key);
-                    using var process = Process.Start(start) ?? throw new IOException("Unity を起動できませんでした。");
-                    if (!process.WaitForExit(600000))
-                    {
-                        if (!process.HasExited) process.Kill();
-                        process.WaitForExit();
-                        throw new TimeoutException("シェーダー変換がタイムアウトしました。");
-                    }
-                    if (process.ExitCode != 0 || !File.Exists(pack))
-                        throw new InvalidDataException("シェーダー変換に失敗しました。対応していない依存ファイルがある可能性があります。終了コード: " + process.ExitCode);
-                    return BoundedFile.Read(pack, (int)UnityPackageReader.MaxFileBytes);
-                }
-                finally { await DeleteTemporaryProject(project); }
-            });
-        }
+        internal IReadOnlyList<string> UnsupportedSurfaceShaders { get; private set; } = Array.Empty<string>();
+        public PackageShaderCompiler(byte[] schema) => _schema = schema;
 
-        static async Task DeleteTemporaryProject(string project)
+        public async Task PrepareHeaders(string cache, CancellationToken token)
         {
-            for (int attempt = 0; ; attempt++)
+            _variantDirectory = Path.Combine(cache, "VariantSources");
+            Directory.CreateDirectory(cache);
+            string path = Path.Combine(cache, HeaderHash + ".zip");
+            byte[] headers = File.Exists(path) ? BoundedFile.Read(path, HeaderLimit) : null;
+            if (headers == null || OfficialShaderCatalog.Hash(headers) != HeaderHash)
             {
-                try
-                {
-                    Directory.Delete(project, true);
-                    return;
-                }
-                catch (DirectoryNotFoundException) { return; }
-                catch (IOException) when (attempt < 40) { }
-                catch (UnauthorizedAccessException) when (attempt < 40) { }
-                await Task.Delay(250).ConfigureAwait(false);
+                using var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+                headers = await OfficialShaderCatalog.Get(client, HeaderUrl, HeaderLimit, TimeSpan.FromMinutes(2), token).ConfigureAwait(false);
+                if (OfficialShaderCatalog.Hash(headers) != HeaderHash)
+                    throw new InvalidDataException("Unity シェーダーヘッダーの SHA-256 が一致しません。");
+                try { AtomicFile.Write(path, temp => File.WriteAllBytes(temp, headers)); }
+                catch (IOException) when (OfficialShaderCatalog.Matches(path, HeaderHash, HeaderLimit)) { }
+            }
+            using var zip = new ZipArchive(new MemoryStream(headers));
+            using var input = zip.GetEntry("build/BuiltinShaders/builtin_shaders.zip").Open();
+            using var stream = new MemoryStream();
+            input.CopyTo(stream);
+            stream.Position = 0;
+            using var inner = new ZipArchive(stream);
+            foreach (var entry in inner.Entries.Where(e => e.FullName.StartsWith("CGIncludes/", StringComparison.Ordinal) && e.Name.Length != 0))
+            {
+                using var body = entry.Open();
+                using var bytes = new MemoryStream();
+                body.CopyTo(bytes);
+                _files.Add(entry.FullName, bytes.ToArray());
             }
         }
 
-        internal static void Prepare(IReadOnlyList<UnityPackageReader.PackageAsset> assets, string trustedBuilder, string project)
+        internal void Add(string path, string guid, byte[] bytes, string meta = null)
         {
-            string root = Path.Combine(project, "Assets");
-            long size = 0;
+            if (!s_sourceExtensions.Contains(Path.GetExtension(path))) return;
+            if (path.Contains("\\") || path.Split('/').Any(part => part is "" or ".." or "." || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) ||
+                !(path.StartsWith("Assets/", StringComparison.Ordinal) || path.StartsWith("Packages/", StringComparison.Ordinal)))
+                throw new InvalidDataException("Invalid ShaderLab source path: " + path);
+            if (path.IndexOf("/Editor/", StringComparison.OrdinalIgnoreCase) >= 0) return;
+            _files.Add(path, bytes);
+            if (!path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase)) return;
+            if (!Regex.IsMatch(guid ?? "", @"\A[0-9a-fA-F]{32}\z")) throw new InvalidDataException("Shader GUID: " + path);
+            _shaders.Add(path, guid);
+            if (meta != null && meta.Contains("Textures:") && meta.Contains("fileID: 2800000"))
+                _files.Add(path + ".meta", System.Text.Encoding.UTF8.GetBytes(meta));
+        }
+
+        public byte[] Build(IEnumerable<UnityPackageReader.PackageAsset> assets, CancellationToken token, ISet<string> targetGuids = null)
+        {
             foreach (var asset in assets)
             {
-                if (!asset.HasAsset || !Extensions.Contains(Path.GetExtension(asset.Path))) continue;
-                if (!asset.Path.StartsWith("Assets/", StringComparison.Ordinal)) continue;
-                if ((size += asset.Data.LongLength) > 256L * 1024 * 1024) throw new InvalidDataException("シェーダー展開サイズが上限を超えました。");
-                string path = BoundedFile.ResolveRelative(root, root, asset.Path.Substring("Assets/".Length));
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                File.WriteAllBytes(path, asset.Data);
-                if (!string.IsNullOrEmpty(asset.Meta)) File.WriteAllText(path + ".meta", asset.Meta, new UTF8Encoding(false));
+                if (!asset.HasAsset) continue;
+                Add(asset.Path, asset.Guid, asset.Data, asset.Meta);
+                if (targetGuids == null && asset.Data.Length <= TextureLimit && ShaderVariantSources.IsTexture(asset.Path))
+                    _textures.Add(asset);
             }
-            string builder = Path.Combine(project, "Assets", "AvaPack", "Editor");
-            Directory.CreateDirectory(builder);
-            File.WriteAllText(Path.Combine(builder, "PackageShaderBuilder.cs"), trustedBuilder, new UTF8Encoding(false));
-            Directory.CreateDirectory(Path.Combine(project, "ProjectSettings"));
-            File.WriteAllText(Path.Combine(project, "ProjectSettings", "ProjectVersion.txt"), "m_EditorVersion: 2022.3.22f1\n");
-            Directory.CreateDirectory(Path.Combine(project, "Packages"));
-            File.WriteAllText(Path.Combine(project, "Packages", "manifest.json"), "{\"dependencies\":{\"com.unity.modules.assetbundle\":\"1.0.0\",\"com.unity.modules.imageconversion\":\"1.0.0\"}}");
+            return BuildCollected(token, targetGuids);
         }
 
-        static string FindEditor()
+        byte[] BuildCollected(CancellationToken token, ISet<string> targetGuids = null)
         {
-            string expected = Path.Combine("2022.3.22f1", "Editor", "Unity.exe");
-            string configured = Environment.GetEnvironmentVariable("AVA_UNITY_EDITOR");
-            var candidates = new[] { configured, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Unity", "Hub", "Editor", expected),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Unity 2022.3.22f1", "Editor", "Unity.exe") };
-            return candidates.FirstOrDefault(p => !string.IsNullOrEmpty(p) && File.Exists(p));
+            var source = ShaderVariantSources.Pack(_files, _shaders, _textures);
+            var digest = OfficialShaderCatalog.Hash(source);
+            var compiler = new ShaderLabCompiler(_files, _shaders);
+            UnsupportedSurfaceShaders = compiler.UnsupportedSurfaceShaders;
+            var compiled = compiler.Build(_schema, token, digest, targetGuids: targetGuids);
+            token.ThrowIfCancellationRequested();
+            ShaderVariantSources.Publish(_variantDirectory, source, digest);
+            return compiled;
+        }
+
+        public byte[] Build(string directory, string packageName, CancellationToken token)
+        {
+            foreach (string path in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal))
+            {
+                token.ThrowIfCancellationRequested();
+                string assetPath = "Packages/" + packageName + "/" + path.Substring(directory.Length + 1).Replace('\\', '/');
+                string metaPath = path + ".meta";
+                if (ShaderVariantSources.IsTexture(path) && File.Exists(metaPath) && new FileInfo(path).Length <= TextureLimit)
+                {
+                    string metadata = File.ReadAllText(metaPath);
+                    var match = s_metaGuid.Match(metadata);
+                    if (match.Success) _textures.Add(new UnityPackageReader.PackageAsset(match.Groups[1].Value, assetPath, File.ReadAllBytes(path), metadata));
+                }
+                else if (s_sourceExtensions.Contains(Path.GetExtension(path)))
+                {
+                    string metadata = path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) ? File.ReadAllText(metaPath) : null;
+                    string guid = metadata == null ? null : s_metaGuid.Match(metadata).Groups[1].Value;
+                    Add(assetPath, guid, File.ReadAllBytes(path), metadata);
+                }
+            }
+            return BuildCollected(token);
         }
     }
 }

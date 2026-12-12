@@ -87,23 +87,34 @@ namespace AvaAvaDance
                     var bones = owner.bones.Take(2).ToArray();
                     Check(bones.Length == 2, "Fixture must contain two selectable bones");
                     var allModelTracks = owner.modelTracks.ToArray();
+                    SelectViewportTrack(bones[0].Track, false, false);
+                    SelectViewportTrack(bones[1].Track, true, false);
+                    Check(selectedRows.Count == 2, "Shift-click extends the viewport selection");
+                    SelectViewportTrack(bones[1].Track, true, true);
+                    Check(selectedRows.Count == 2, "Ctrl+Shift-click keeps a selected target");
+                    SelectViewportTrack(bones[1].Track, true, false);
+                    SelectViewportTrack(bones[1].Track, false, true);
+                    Check(selectedRows.SetEquals(new[] { bones[0].Track }), "Shift toggles and Ctrl only removes");
+                    SelectViewportTrack(bones[0].Track, false, true);
+                    Check(selectedRows.Count == 0 && actor.selectedBone == null, "Ctrl-click clears the last selected bone");
+                    SelectTrack(bones[0].Track);
                     outlinerFilter.value = PoseFilterLabels[(int)PoseTrackFilter.Expressions];
                     Check(ribbonRows.All(r => r.track == null || r.track is MotionTrack<float>) &&
                         owner.modelTracks.SequenceEqual(allModelTracks), "Expression filter changes visible rows only");
                     if (ribbonRows.Count > 0)
                     {
                         SelectTrack(ribbonRows.Last().track);
-                        RibbonShortcut(KeyCode.DownArrow, false, false, false);
+                        RouteWorkspaceKey(new KeyDownEvent { keyCode = KeyCode.DownArrow, target = timeline }, false);
                         Check(selectedTrack is MotionTrack<float> && selectedTrack == ribbonRows.Last().track,
                             "Down arrow stops at the last visible expression");
                         SelectTrack(ribbonRows.First().track);
-                        RibbonShortcut(KeyCode.UpArrow, false, false, false);
+                        RouteWorkspaceKey(new KeyDownEvent { keyCode = KeyCode.UpArrow, target = timeline }, false);
                         Check(selectedTrack is MotionTrack<float> && selectedTrack == ribbonRows.First().track,
                             "Up arrow stops at the first visible expression");
                     }
                     else
                     {
-                        RibbonShortcut(KeyCode.DownArrow, false, false, false);
+                        RouteWorkspaceKey(new KeyDownEvent { keyCode = KeyCode.DownArrow, target = timeline }, false);
                         Check(selectedTrack == null && selectedRows.Count == 0,
                             "An empty expression filter must keep keyboard selection empty");
                     }
@@ -176,6 +187,27 @@ namespace AvaAvaDance
                     ApplyHistory(true);
                     Check(track.KeyAt(17) != null && track.Current.Position.y != original.Position.y, "Channel registration redo");
 
+                    SetFrame(18);
+                    var draft = track.Current;
+                    draft.Position.y += .1f;
+                    draft.Rotation = Quaternion.Euler(10, 20, 30);
+                    track.Preview(draft);
+                    MenuRoot.Q("workspace").Focus();
+                    void SetChannel(KeyCode key) => RouteWorkspaceKey(new KeyDownEvent {
+                        keyCode = key, modifiers = InputModifiers.Shift, target = viewport
+                    }, false);
+                    SetChannel(KeyCode.R);
+                    Check(track.KeyAt(18) == null, "No scale channel on bones");
+                    SetChannel(KeyCode.W);
+                    Check(track.KeyAt(18) is BonePose moved && moved.Position == draft.Position &&
+                        Quaternion.Angle(moved.Rotation, draft.Rotation) > 1 && Quaternion.Angle(track.Current.Rotation, draft.Rotation) < .1f,
+                        "Shift+W preserves draft rotation");
+                    SetChannel(KeyCode.E);
+                    Check(track.KeyAt(18) is BonePose rotated && Quaternion.Angle(rotated.Rotation, draft.Rotation) < .1f,
+                        "Shift+E registers rotation");
+                    ApplyHistory(false);
+                    ApplyHistory(false);
+                    Check(track.KeyAt(18) == null, "Undo transform hotkeys");
                     SetFrame(24);
                     var before = track.Current;
                     toggle.value = true;
@@ -203,6 +235,23 @@ namespace AvaAvaDance
                     FrameDopeSheet(false);
                     Check(firstFrame == 0 && firstFrame + VisibleColumns > 26, "Frame all keys");
                     CheckTimeRulerContext(track);
+
+                    var effect = compositionTracks.First(IsFinishTimelineTrack);
+                    SetFrame(26); RegisterKey(effect);
+                    RouteWorkspaceKey(new KeyDownEvent { keyCode = KeyCode.J, modifiers = InputModifiers.Control | InputModifiers.Alt,
+                        target = timeline }, false);
+                    Check(ribbonRows.Any(row => row.track == effect) && ribbonRows.Any(row => row.track == track) &&
+                        !ribbonRows.Any(row => row.track != effect && IsFinishTimelineTrack(row.track)), "Animated filter reveals keyed effects alongside keyed bones");
+                    selectedKeys.Clear(); selectedKeys.Add((effect, 26)); selectedKeys.Add((track, 26));
+                    MoveSelectedKeys(26, 28);
+                    Check(effect.KeyAt(28) != null && track.KeyAt(28) != null && effect.KeyAt(26) == null && track.KeyAt(26) == null,
+                        "A mixed bone and effect selection moves together");
+                    ApplyHistory(false);
+                    Check(modelMode && effect.KeyAt(26) != null && track.KeyAt(26) != null && effect.KeyAt(28) == null && track.KeyAt(28) == null,
+                        "Undo restores both tracks without leaving model mode");
+                    ApplyHistory(false);
+                    Check(!ribbonRows.Any(row => row.track == effect), "Undoing first effect key removes the row from the animated filter");
+                    ToggleAnimatedRows(); SelectTrack(track);
 
                     var camera = cameraTrack.Current;
                     Check(SceneTriangleHit(new Vector3(.2f, .2f, -1), Vector3.forward, Vector3.zero,
@@ -548,7 +597,7 @@ namespace AvaAvaDance
             var folder=Directory.CreateDirectory(Path.Combine(dir,"source")).FullName;
             var archive=Path.Combine(folder,"test.unitypackage");File.Copy(input,archive,true);
             var package=Import.UnityPackageReader.Read(archive);
-            var model=package.First(a=>a.HasAsset && a.Path.EndsWith(".fbx",StringComparison.OrdinalIgnoreCase));
+            var model=package.First(a=>a.HasFile(".fbx"));
             var effect=Path.Combine(folder,Path.GetFileNameWithoutExtension(model.Path)+".fx");
             const string fx="float4 Paint():COLOR{return float4(1,0,1,1);} technique Main{pass P{PixelShader=compile ps_3_0 Paint();}}";
             File.WriteAllText(effect,fx);
@@ -679,6 +728,22 @@ namespace AvaAvaDance
                 Check(valueChannel.index == 7 && Mathf.Approximately((float)ValueGraphState()["values"][0], cameraB.Sample(5).ViewAngle),
                     "Camera graph opens on field of view in degrees");
                 shotTrack.Write(10,.5f); shotTrack.Write(20,1f);
+                SetKeyframeTab(0);
+                shotLane.Focus();
+                void CutKey(KeyCode code, InputModifiers mods = 0)
+                {
+                    shotLane.SendEvent(new KeyDownEvent { keyCode = code, modifiers = mods });
+                    shotLane.SendEvent(new KeyUpEvent { keyCode = code, modifiers = mods });
+                }
+                SetFrame(5);
+                CutKey(KeyCode.Period);
+                Check(frame == 10 && selectedTrack == cameraB, "Period over Cuts moves to the next shot");
+                CutKey(KeyCode.RightArrow, InputModifiers.Control);
+                Check(frame == 20, "Ctrl+right over Cuts");
+                CutKey(KeyCode.Comma);
+                Check(frame == 10, "Comma over Cuts");
+                CutKey(KeyCode.LeftArrow, InputModifiers.Control);
+                Check(frame == 0, "Ctrl+left over Cuts");
                 var cuts = ShotLaneState(12,12,12)["segments"];
                 Check((int)cuts[0][0] == 12 && (int)cuts[0][1] == 20 && (string)cuts[0][2] == "B" &&
                     (int)cuts[1][0] == 20 && (string)cuts[1][2] == "C", "The visible portion of each cut uses its active camera");
@@ -795,20 +860,20 @@ namespace AvaAvaDance
             int before=frame;
             Press(KeyCode.RightArrow,InputModifiers.None,transformFields[0]);
             if(before!=frame)throw new Exception("Field input leaked to timeline");
-            Press(KeyCode.M,InputModifiers.Control);
+            Press(KeyCode.M, InputModifiers.Control | InputModifiers.Alt);
             if(!bookmarks.Contains(frame))throw new Exception("Bookmark shortcut");
             Press(KeyCode.Z,InputModifiers.Control);
             if(bookmarks.Contains(frame))throw new Exception("Bookmark undo");
-            var scoped=keyOverrides;const string timelineKey="タイムライン|F11",viewKey="ビューポート|F11";
+            var scoped=keyOverrides;const string timelineKey="タイムライン|transform.space.toggle",viewKey="ビューポート|core.ToggleBookmark";
             bool initialAxes=localAxes;
             var oldTimeline=scoped.TryGetValue(timelineKey,out var savedTimeline);var oldView=scoped.TryGetValue(viewKey,out var savedView);
             try{
-                scoped[timelineKey]="transform.space.toggle";scoped[viewKey]="timeline.bookmark.toggleAtCurrent";
+                scoped[timelineKey]="F11";scoped[viewKey]="F11";
                 MenuRoot.Q("workspace").Focus();
                 {
                     var probe = new KeyDownEvent { keyCode=KeyCode.F11};
                     probe.target = timeline;
-                    if (!RouteNamedKey(probe))
+                    if (!RouteWorkspaceKey(probe, false))
                         throw new Exception("Timeline shortcut routing: area="+CurrentKeyArea(timeline)+", key="+Chord(probe)+
                             ", input="+EditingField(timeline,probe.keyCode)+", focus="+MenuRoot.focusController.focusedElement);
                 }
@@ -823,25 +888,24 @@ namespace AvaAvaDance
                 if(oldTimeline)scoped[timelineKey]=savedTimeline;else scoped.Remove(timelineKey);
                 if(oldView)scoped[viewKey]=savedView;else scoped.Remove(viewKey);
             }
-            foreach(var pair in new[]{(0xbb,';',KeyCode.Semicolon),(0xba,':',KeyCode.Colon),(0xbb,'=',KeyCode.Semicolon),(0xba,';',KeyCode.Colon),
-                (0xe2,(char)92,KeyCode.Backslash),(0xdc,(char)92,KeyCode.None)}){
-                symbol=new SymbolKey{vk=pair.Item1,glyph=pair.Item2};
-                var hand=MenuRoot.Q("workspace");hand.Focus();var label=symbol.Label;
-                hand.SendEvent(new KeyDownEvent { keyCode=label});
-                if(transformKey!=pair.Item3)throw new Exception("Symbol routing "+symbol.Id);
-                if(transformKey!=KeyCode.None){
-                    var original=actor.selectedBone.Track.Current;
-                    ApplyHeldDelta(transformKey,new Vector2(10,0));
-                    var after=actor.selectedBone.Track.Current;
-                    if(original.Position!=after.Position || original.Rotation!=after.Rotation)throw new Exception("Horizontal held gesture");
-                }
-                hand.SendEvent(new KeyUpEvent { keyCode=label});
-                if(transformKey!=KeyCode.None)throw new Exception("Symbol release");
-                symbol=default;
+            var hand = MenuRoot.Q("workspace");
+            hand.Focus();
+            foreach (var symbol in new[] { KeyCode.Semicolon, KeyCode.Colon, KeyCode.Backslash, KeyCode.RightBracket, KeyCode.Slash })
+            {
+                Press(symbol, InputModifiers.None);
+                if (transformKey != KeyCode.None) throw new Exception("Bare symbol started a transform");
             }
-            RibbonShortcut(KeyCode.Period,false,false,false);RequestProfile(false);
+            hand.SendEvent(new KeyDownEvent { keyCode = KeyCode.Alpha1, modifiers = InputModifiers.Control | InputModifiers.Alt });
+            if (transformKey != KeyCode.Alpha1) throw new Exception("Held rotation shortcut");
+            var original = actor.selectedBone.Track.Current;
+            ApplyHeldDelta(new Vector2(10, 0));
+            var after = actor.selectedBone.Track.Current;
+            if (original.Position != after.Position || original.Rotation != after.Rotation) throw new Exception("Horizontal held gesture");
+            RequestProfile(false);
             if(!ribbonProfile)throw new Exception("Gesture switch was not deferred");
-            FinishHeldTransform();CompleteProfileSwitch();
+            hand.SendEvent(new KeyUpEvent { keyCode = KeyCode.Alpha1 });
+            if (transformKey != KeyCode.None) throw new Exception("Held rotation release");
+            CompleteProfileSwitch();
             if(ribbonProfile)throw new Exception("Gesture switch did not finish");
             ApplyProfile(false);
         }

@@ -22,11 +22,15 @@ class Smoke:
 
 
 CASES = {
+    "post-effects": Smoke("batch", "triangle", ("-avaPostEffectsSmoke",), "PASS standalone", markers=("AVA_POST_EFFECTS PASS",)),
+    "post-effects-warp": Smoke("batch", "triangle", ("-avaPostEffectsSmoke", "-force-driver-type-warp"), "PASS standalone",
+                               markers=("AVA_POST_EFFECTS PASS WARP",)),
     "video-pose": Smoke("player", "video-pose", (), "PASS video pose", ("pose.avaproject",)),
     "motion": Smoke("player", "triangle", ("-avaMotionSmoke",), "registered bone/morph/camera/light"),
     "sizing": Smoke("player", "triangle", ("-avaFileSizingSmoke",), "PASS AvaMotion file sizing", ("sized.avamotion",)),
+    "vpm-install": Smoke("desktop", "vpm", (), "PASS VPM drop, shader compilation and rendering"),
     "file-io": Smoke("player", "shader", ("-avaFileIoSmoke",), "PASS standalone", ("scene.avamotion", "saved.avaproject"),
-                     ("AVA_FILE_IO PASS", "AVA_SHADER_RESTORE PASS", "AVA_SHADER_VALIDATED lilToon", "AVA_EXTENSIBLE_WAVE PASS")),
+                     ("AVA_FILE_IO PASS", "AVA_SHADER_RESTORE PASS", "AVA_SHADER_VALIDATED AvaAvaDance/GrabFixture", "AVA_EXTENSIBLE_WAVE PASS")),
     "host": Smoke("player", "rig", ("-avaPhysicsBakeSmoke", "-avaProjectTransportSmoke", "-avaExtensionSmoke"),
                   "PASS standalone", ("host.avaproject", "blobs.avaproject"), ("AVA_PHYSICS_BAKING PASS PhysBone", "AVA_PROJECT_TRANSPORT PASS")),
     "vrm-constraints": Smoke("player", "vrm", ("-avaVrmConstraintSmoke",), "PASS VRM node and spring constraints", ("vrm-constraints.avaproject",)),
@@ -35,8 +39,8 @@ CASES = {
     "desktop-batch": Smoke("batch", "triangle", ("-avaMotionSmoke",), "registered bone/morph/camera/light"),
     "workspace-editing": Smoke("desktop", "triangle", ("-avaWorkspaceEditingSmoke",), "PASS workspace editing",
                                ("scaled.avaproject", "editing-workspace.png", "interpolation-curves.png")),
-    "workspace-layout": Smoke("desktop", "triangle", ("-avaWorkspaceLayoutSmoke",), "PASS workspace layout: 130 ",
-                              ("360x640-Channels.png", "1280x900-Materials.png")),
+    "workspace-layout": Smoke("desktop", "triangle", ("-avaWorkspaceLayoutSmoke",), "PASS workspace layout: 156 ",
+                              ("360x640-Channels.png", "1280x900-Materials.png", "1280x900-Post.png")),
     "menu": Smoke("desktop", "rig", ("-avaMenuSmoke",), "MMD menus/keys/AvaMotion/VPD/AVI",
                   ("menu.avi", "mmd-menu.png"), ("AVA_MOTION_PERFORMANCE PASS", "AVA_PRODUCTION_TOOLS PASS")),
     "bone-layers": Smoke("desktop", "rig", ("-avaBoneLayerSmoke",), "PASS standalone",
@@ -77,11 +81,16 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
         run([sys.executable, TESTS / script, exe, out], log,
             env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP"))
         return
-    if name in {"desktop-mcp", "motion-mcp", "motion-mcp-python"}:
+    if name in {"desktop-mcp", "motion-mcp", "motion-mcp-python", "lyric-video"}:
         env = {k: v for k, v in os.environ.items() if k.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
         env.update(AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8")
         bridge = "python" if name == "motion-mcp-python" else "native"
-        script, args = ("test_ava_mcp.py", []) if name == "desktop-mcp" else ("check_motion_mcp.py", [out, bridge])
+        if name == "lyric-video":
+            script, args = "check_lyric_video.py", []
+        elif name == "desktop-mcp":
+            script, args = "test_ava_mcp.py", []
+        else:
+            script, args = "check_motion_mcp.py", [out, bridge]
         run(["uv", "run", "--offline", "--script", TESTS / script, exe, *args], log, env=env, timeout=300)
         return
     if name == "unhosted":
@@ -116,6 +125,11 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
         return
 
     case = CASES[name]
+    if "-avaPostEffectsSmoke" in case.flags:
+        for filename in ("Unity-PostProcessing.txt", "Unity-Companion-License.txt"):
+            notice = Path("ThirdPartyNotices") / filename
+            if (exe.parent / notice).read_bytes() != (ROOT / notice).read_bytes():
+                raise ValueError(f"Packaged post-processing license mismatch: {filename}")
     fixture = out / "inputs"
     fixture.mkdir()
     flags = list(case.flags)
@@ -161,6 +175,22 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
         run([sys.executable, TESTS / "make_inbetween_fixture.py", package], log)
         cache = Path(os.environ["AVA_MOTIONBRICKS_TEST_CACHE"]).resolve() if "AVA_MOTIONBRICKS_TEST_CACHE" in os.environ else fixture / "models"
         flags += ["-avaInbetweenSmoke", cache, vrm, package]
+    elif case.fixture == "vpm":
+        if "AVA_VPM_INSTALLER" in os.environ:
+            package = Path(os.environ["AVA_VPM_INSTALLER"]).resolve(strict=True)
+        else:
+            import io
+            import tarfile
+            package = fixture / "installer.unitypackage"
+            with tarfile.open(package, "w:gz", format=tarfile.USTAR_FORMAT) as archive:
+                for name, data in (("pathname", b"Assets/com.anatawa12.vpm-package-auto-installer/config.json"),
+                                   ("asset", b'{"vpmRepositories":["https://lilxyzw.github.io/vpm-repos/vpm.json"],"vpmDependencies":{"jp.lilxyzw.liltoon":"2.x.x"}}')):
+                    entry = tarfile.TarInfo("1" * 32 + "/" + name)
+                    entry.size = len(data)
+                    archive.addfile(entry, io.BytesIO(data))
+        run([sys.executable, TESTS / "check_vpm_install.py", exe, out, package], log,
+            env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8"), timeout=1200)
+        return
     elif case.fixture == "shader":
         if shader_cases is None:
             import verify_formal as formal
@@ -171,9 +201,9 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
             shader_cases = fixture / "shader-restore.jsonl"
             with shader_cases.open("w", encoding="utf-8") as rows:
                 formal.model_check(fixture / "ShaderRestore.cfg", fixture, rows, verbose=log is sys.stdout)
-        flags += [shader_cases, "-avaSmokePackage", TESTS / "liltoon-lts.unitypackage",
-                  "-avaExpectedShader", "lilToon", "-avaLateShaderPack", "-avaShaderPack",
-                  exe.parent / "ShaderPackages/liltoon/shaders.avadshader"]
+        flags += [shader_cases, "-avaSmokePackage", TESTS / "grab-material.unitypackage",
+                  "-avaExpectedShader", "AvaAvaDance/GrabFixture", "-avaLateShaderPack", "-avaShaderPack",
+                  TESTS / "GrabFixture.avadshader"]
 
     entry = [] if case.route == "desktop" else ["-batchmode"]
     run([exe, *entry, "-logFile", out / "player.log", "-avaSmokeOutput", out, *flags], log, cwd=exe.parent)
@@ -184,6 +214,39 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
     for marker in case.markers:
         if marker not in trace:
             raise ValueError(f"Missing {marker} in player.log")
+    if "-avaPostEffectsSmoke" in flags:
+        def movie_frames(effect):
+            data = subprocess.check_output(["ffmpeg", "-v", "error", "-i", out / (effect + ".avi"),
+                                            "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+            size = 256 * 192
+            if len(data) != 6 * size:
+                raise ValueError(f"Unexpected frame count for {effect}")
+            return [data[i:i + size] for i in range(0, len(data), size)]
+
+        def changed(first, second):
+            return sum(abs(a - b) > 8 for a, b in zip(first, second))
+
+        def cut_pixels(filename):
+            return subprocess.check_output(["ffmpeg", "-v", "error", "-i", out / filename,
+                                            "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+
+        preview = cut_pixels("cut-%02d.png")
+        mp4 = cut_pixels("cuts.mp4")
+        frame_size = 256 * 192 * 3
+        if len(preview) != 12 * frame_size or len(mp4) != len(preview):
+            raise ValueError("Unexpected cut preview or MP4 frame count")
+        for index in range(12):
+            at = slice(index * frame_size, (index + 1) * frame_size)
+            if sum(abs(x - y) for x, y in zip(mp4[at], preview[at])) / frame_size >= 4:
+                raise ValueError(f"Camera or Post differs from the preview at 60 fps frame {index}")
+        neutral = movie_frames("neutral")
+        if changed(neutral[0], neutral[3]) < 100 or changed(neutral[3], neutral[4]) < 100:
+            raise ValueError("The post-processing fixture camera did not move")
+        for effect in ("shutter", "taa"):
+            frames = movie_frames(effect)
+            differences = [changed(a, b) for a, b in zip(neutral, frames)]
+            if max(differences[1:4]) < 40 or (effect == "shutter" and max(differences[0], differences[4]) > 12):
+                raise ValueError(f"Unexpected {effect} frame differences: {differences}")
     for filename in case.files:
         if not (out / filename).stat().st_size:
             raise ValueError(f"Empty {filename}")

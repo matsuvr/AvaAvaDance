@@ -29,6 +29,24 @@ namespace AvaAvaDance
                 ["frame"] = frame, ["keyRuns"] = runs };
         }
 
+        static JArray LyricCaptions(LyricMotionTrack track, int first, int end, float spacing)
+        {
+            var spans = new JArray();
+            var frames = new KeyFrames(track.Frames);
+            for (int i = Math.Max(0, frames.LowerBound(first + 1) - 1); i < frames.Count && frames[i] <= end; ++i)
+            {
+                int at = frames[i], next = i + 1 < frames.Count ? Math.Min(frames[i + 1], end + 1) : end + 1;
+                if ((next - Math.Max(at, first)) * spacing < 20) continue;
+                string text = track.CaptionAt(at);
+                if (string.IsNullOrEmpty(text)) continue;
+                int length = Math.Min(96, text.Length);
+                if (char.IsHighSurrogate(text[length - 1])) length--;
+                string caption = text.Substring(0, length).Replace('\r', ' ').Replace('\n', ' ');
+                spans.Add(new JArray(at, next, caption));
+            }
+            return spans;
+        }
+
         JObject DopeSheetState(int first, int top, int columns, int rows, float spacing, TimeWindow window)
         {
             if (window == null && graphDockTab) return new JObject { ["kind"] = "tracks" };
@@ -37,7 +55,7 @@ namespace AvaAvaDance
             for (int i = top; i < Math.Min(TimelineRows, top + rows); i++)
             {
                 var line = ribbonProfile ? ribbonRows[i] : null;
-                var track = line == null ? VisibleTracks[i] : line.track;
+                var track = line == null ? TrackAtRow(i) : line.track;
                 bool activeLayer = track != null && (line == null || line.layer == track.Target);
                 bool selectedTrackRow = track != null && track == selectedTrack;
                 var keys = new JArray();
@@ -65,6 +83,7 @@ namespace AvaAvaDance
                 }
                 Flush();
                 var row = new JObject { ["active"] = ribbonProfile && selectedTrackRow, ["keys"] = keys };
+                if (track is LyricMotionTrack lyric) row["lyrics"] = LyricCaptions(lyric, first, end, spacing);
                 if (min <= max) row["selectedSpan"] = new JArray(min, max);
                 tracks.Add(row);
             }

@@ -47,19 +47,7 @@ static class ShaderInstallTests
         CheckStalledBody(false).GetAwaiter().GetResult();
         CheckStalledBody(true).GetAwaiter().GetResult();
         Console.WriteLine("PASS shader HTTP partial body: deadline and user cancellation");
-        var lil = OfficialShaderCatalog.LilToon;
-        var file = lil.Downloads[0];
-        string vpm = "{\"packages\":{\"jp.lilxyzw.liltoon\":{\"versions\":{\"2.4.1\":{\"name\":\"jp.lilxyzw.liltoon\",\"version\":\"2.4.1\",\"repo\":\"" + VpmInstaller.OfficialRepository + "\",\"url\":\"" + file.Url + "\",\"zipSHA256\":\"" + file.Sha256 + "\"}}}}}";
         byte[] Bytes(string value) => Encoding.UTF8.GetBytes(value);
-        OfficialShaderCatalog.ValidateVpm(Bytes(vpm));
-        OfficialShaderCatalog.ValidateVpm(new byte[] {239,187,191}.Concat(Bytes(vpm)).ToArray());
-        foreach (string invalid in new[] { vpm.Replace(file.Sha256, new string('0', 64)), vpm.Replace(file.Url, "https://example.invalid/file.zip"), vpm.Replace("2.4.1", "2.4.2"), "{}" })
-        {
-            try { OfficialShaderCatalog.ValidateVpm(Bytes(invalid)); throw new Exception("Untrusted VPM metadata accepted"); }
-            catch (System.Xml.XmlException) { }
-            catch (System.Runtime.Serialization.SerializationException) { }
-            catch (InvalidDataException) { }
-        }
         string root = Path.Combine(Path.GetTempPath(), "AvaShaderTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
@@ -74,23 +62,42 @@ static class ShaderInstallTests
             using var cancel = new CancellationTokenSource(); cancel.Cancel();
             try { OfficialShaderCatalog.Download(release, root, null, cancel.Token).GetAwaiter().GetResult(); throw new Exception("Cancellation ignored"); }
             catch (OperationCanceledException) { }
-            var assets = new List<UnityPackageReader.PackageAsset> {
-                new UnityPackageReader.PackageAsset("1", "Assets/Shader/Test.shader", Bytes("Shader source"), "guid: 1"),
-                new UnityPackageReader.PackageAsset("2", "Assets/Shader/Editor/Untrusted.cs", Bytes("must never execute"), "guid: 2"),
-                new UnityPackageReader.PackageAsset("3", "Assets/Shader/plugin.dll", new byte[] {1,2,3}, "guid: 3"),
-                new UnityPackageReader.PackageAsset("4", "Assets/Shader/Test.cginc", Bytes("include"), "guid: 4")
-            };
-            string project = Path.Combine(root, "Project");
-            PackageShaderCompiler.Prepare(assets, "trusted builder", project);
-            if (!File.Exists(Path.Combine(project, "Assets/Shader/Test.shader.meta")) || !File.Exists(Path.Combine(project, "Assets/Shader/Test.cginc")) ||
-                File.Exists(Path.Combine(project, "Assets/Shader/Editor/Untrusted.cs")) || File.Exists(Path.Combine(project, "Assets/Shader/plugin.dll")) ||
-                File.ReadAllText(Path.Combine(project, "Assets/AvaPack/Editor/PackageShaderBuilder.cs")) != "trusted builder")
-                throw new Exception("UnityPackage extraction isolation failed");
-            assets.Add(new UnityPackageReader.PackageAsset("5", "Assets/../Outside.txt", Bytes("outside assets"), "guid: 5"));
-            try { PackageShaderCompiler.Prepare(assets, "trusted builder", project); throw new Exception("Extraction traversal accepted"); }
-            catch (InvalidDataException) { }
-            if (File.Exists(Path.Combine(project, "Outside.txt"))) throw new Exception("Extraction wrote outside Assets");
-            Console.WriteLine("PASS shader installer: VPM identity/BOM, source integrity, offline cache, cancellation, isolated extraction");
+            var groups = new ShaderKeywordSet("#pragma multi_compile A B\n#pragma shader_feature_local_fragment GLOW\n" +
+                "#pragma multi_compile_vertex _ MOVE\n// #pragma shader_feature UNUSED");
+            var empty = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            var enabled = new System.Collections.Generic.HashSet<string>(new[] {"B","GLOW","MOVE","UNDECLARED"},StringComparer.Ordinal);
+            if (!groups.Select("fragment",empty,"DIRECTIONAL").SequenceEqual(new[]{"A"}) ||
+                !groups.Select("vertex",enabled,"DIRECTIONAL").SequenceEqual(new[]{"B","MOVE"}) ||
+                !groups.Select("fragment",enabled,"DIRECTIONAL").SequenceEqual(new[]{"B","GLOW"}) ||
+                groups.Local["A"] || !groups.Local["GLOW"] || groups.Local.ContainsKey("UNUSED"))
+                throw new Exception("Shader stage, keyword group, or local keyword selection failed.");
+            string textureGuid=new string('b',32);
+            var source=ShaderLabSource.Parse("Assets/Test.shader",new string('a',32),
+                "Shader \"Test/Author\" { properties { _Map(\"map\",2D)=\"white\" {} } SubShader { Tags { \"RenderPipeline\"=\"UniversalPipeline\" } } SubShader { Pass { HLSLPROGRAM\nENDHLSL } } }");
+            source.ReadTextureDefaults("ShaderImporter:\n  defaultTextures:\n  - _Map: {fileID: 2800000, guid: "+new string('c',32)+", type: 3}\n"+
+                "  nonModifiableTextures:\n  - _Map: {fileID: 2800000, guid: "+textureGuid+", type: 3}\n");
+            if (source.Passes.Count != 1 || source.Properties.Count != 1 || (string)source.DefaultTextures[0]["guid"] != textureGuid ||
+                !(bool)source.DefaultTextures[0]["locked"]) throw new Exception("Shader pipeline fallback or importer texture defaults failed");
+            var image=new UnityPackageReader.PackageAsset(textureGuid,"Assets/Lookup.exr",data,"TextureImporter:\n");
+            var sources=ShaderVariantSources.Pack(new Dictionary<string,byte[]>(),new Dictionary<string,string>(),new[]{image});
+            string digest=OfficialShaderCatalog.Hash(sources);
+            ShaderVariantSources.Publish(root,sources,digest);
+            string archivePath = Path.Combine(root, digest + ".zip");
+            if (!OfficialShaderCatalog.Matches(archivePath, digest)) throw new Exception("Shader cache write failed.");
+            File.WriteAllBytes(archivePath, data);
+            ShaderVariantSources.Publish(root, sources, digest);
+            var needed=new HashSet<string>{textureGuid};
+            var restored=new Dictionary<string,UnityPackageReader.PackageAsset>();
+            ShaderVariantSources.ReadTextures(root,digest,needed,restored);
+            if (needed.Count != 0 || restored[textureGuid].Path != image.Path || restored[textureGuid].Meta != image.Meta ||
+                !restored[textureGuid].Data.SequenceEqual(data)) throw new Exception("Installed shader texture round trip failed");
+            var compiler=new PackageShaderCompiler(Array.Empty<byte>());
+            compiler.Add("Assets/Editor/Untrusted.cs",null,Bytes("must never execute"));
+            compiler.Add("Assets/plugin.dll",null,new byte[]{1,2,3});
+            compiler.Add("Assets/Test.shader",new string('1',32),Bytes("Shader source"));
+            try { compiler.Add("Assets/../Test.cginc",null,data); throw new Exception("Traversal accepted"); }
+            catch(InvalidDataException) { }
+            Console.WriteLine("PASS ShaderLab source filtering and shader download integrity");
         }
         finally { Directory.Delete(root, true); }
     }

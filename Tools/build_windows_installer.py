@@ -18,7 +18,7 @@ ROOT_FILES = ("AvaAvaDance.exe", "UnityPlayer.dll", "UnityCrashHandler64.exe", "
 APP_DIRS = ("AvaAvaDance_Data", "MonoBleedingEdge", "Extensions", "ShaderPackages", "ThirdPartyNotices",
             "runtimes", "models", "licenses")
 MOTION_SUGGESTION_DLLS = (
-    "llama.dll", "ggml.dll", "ggml-base.dll", "libomp.dll", "onnxruntime.dll", "onnxruntime_providers_shared.dll",
+    "llama.dll", "ggml.dll", "ggml-base.dll", "libomp.dll",
     *(f"ggml-cpu-{name}.dll" for name in ("alderlake", "cannonlake", "cascadelake", "cooperlake", "haswell",
       "icelake", "ivybridge", "piledriver", "sandybridge", "sapphirerapids", "skylakex", "sse42", "x64", "zen4")),
 )
@@ -30,10 +30,12 @@ MOTION_SUGGESTION_LICENSES = (
 REQUIRED_FILES = (
     "AvaAvaDance_Data/globalgamemanagers", "AvaAvaDance_Data/Managed/AvaAvaDance.Runtime.dll",
     "AvaAvaDance_Data/Plugins/x86_64/AvaWindows.dll", "AvaAvaDance_Data/Plugins/x86_64/AvaRenderBridge.dll",
+    *(f"AvaAvaDance_Data/Plugins/x86_64/{name}" for name in ("onnxruntime.dll", "onnxruntime_providers_shared.dll", "DirectML.dll")),
     "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll",
-    "ShaderPackages/liltoon/shaders.avadshader", "ShaderPackages/vrm/shaders.avadshader",
+    "ShaderPackages/vrm/shaders.avadshader",
     "ThirdPartyNotices/dotnet-runtime-LICENSE.txt", "ThirdPartyNotices/dotnet-runtime-ThirdPartyNotices.txt",
     "ThirdPartyNotices/WPF-LICENSE.txt",
+    "ThirdPartyNotices/Unity-PostProcessing.txt", "ThirdPartyNotices/Unity-Companion-License.txt",
     *(f"runtimes/win-x64/native/{name}" for name in MOTION_SUGGESTION_DLLS + ("LICENSE-llama.cpp", "LICENSE-LLVM-OpenMP")),
     *(f"models/motion_suggestion/{name}" for name in MOTION_SUGGESTION_MODELS),
     *(f"licenses/{name}" for name in MOTION_SUGGESTION_LICENSES),
@@ -85,6 +87,8 @@ def payload_files(app, work):
                 if entry.lstat().st_file_attributes & 0x400:
                     raise ValueError(f"Unexpected link in the build: {entry}")
             dirs[:] = sorted(item for item in dirs if not item.endswith("_DoNotShip"))
+            if Path(folder) == app / "ShaderPackages":
+                dirs[:] = [item for item in dirs if item == "vrm"]
             for item in sorted(names):
                 path = Path(folder) / item
                 if not item.startswith(".") and path.suffix.lower() not in {".log", ".pdb", ".mdb"}:

@@ -53,7 +53,8 @@ foreach (string prompt in new[] { "A small bow", "轻轻地鞠躬" })
 }
 Console.WriteLine("PASS motion suggestion text conditioning");
 
-using var denoiser = new KimodoMotionSuggestion(Path.Combine(models, "kimodo-denoiser.onnx"));
+var modelPath = Path.Combine(models, "kimodo-denoiser.onnx");
+using var denoiser = new KimodoMotionSuggestion(modelPath, useGpu: true);
 const int frames = 31;
 int completed = 0;
 var motion = denoiser.Propose(first, frames, 42, step => completed = step, CancellationToken.None);
@@ -61,7 +62,11 @@ Require(completed == 100 && motion.Length == MotionSuggestionProtocol.ResultValu
     "100 denoising steps and finite SOMA30 motion");
 int rest = MotionSuggestionProtocol.RestValues, stride = MotionSuggestionProtocol.FrameValues;
 Require(!motion.AsSpan(rest, stride).SequenceEqual(motion.AsSpan(rest + (frames - 1) * stride, stride)), "Pose changes across frames");
-var single = denoiser.Propose(first, 1, 17, _ => { }, CancellationToken.None);
+if (Microsoft.ML.OnnxRuntime.OrtEnv.Instance().GetEpDevices().Any(d => d.EpName == "DmlExecutionProvider"))
+    Require(denoiser.UsingGpu, "DirectML ran the full denoising schedule");
+using var cpu = new KimodoMotionSuggestion(modelPath, useGpu: false);
+Require(!cpu.UsingGpu, "Disabling acceleration selects CPU");
+var single = cpu.Propose(first, 1, 17, _ => { }, CancellationToken.None);
 Require(single.Length == MotionSuggestionProtocol.ResultValues(1) && single.All(float.IsFinite),
     "A one-frame gap receives exactly one finite pose");
 Console.WriteLine("PASS Kimodo SOMA30 inference");

@@ -3,7 +3,7 @@ namespace AvaAvaDance
     internal static class MotionSuggestionProtocol
     {
         internal const string Callback = "AVA_DESKTOP_MOTION_SUGGESTION";
-        internal const int Start = 0, Poll = 1, Cancel = 2, CheckPrompt = 3;
+        internal const int Start = 0, Poll = 1, Cancel = 2, CheckPrompt = 3, StartCpu = 4;
         internal const int Unavailable = int.MinValue, Pending = 0, Ready = 1, PromptTooLong = 2;
         internal const int Fps = 30, MinFrames = 1, MaxFrames = 8 * Fps, Steps = 100;
         internal const int RestValues = 30 * 3, FrameValues = 3 + 30 * 6 + 4, MaxPromptBytes = 8192;

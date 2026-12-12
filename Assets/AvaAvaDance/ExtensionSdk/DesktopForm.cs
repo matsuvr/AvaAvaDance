@@ -15,7 +15,7 @@ namespace Ava.Extensions
     {
         public string Name, Title;
         public int Width, Height;
-        public long Revision;
+        public long Revision, Activation;
         public readonly List<DesktopFormControl> Controls = new List<DesktopFormControl>();
         public Action<int, int> Layout;
         public Action<int, string, string, int> Input;

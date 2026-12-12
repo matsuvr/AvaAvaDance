@@ -59,13 +59,8 @@ namespace AvaAvaDance
         {
             char access = char.ToUpperInvariant(entry.Access(englishMenus));
             string hint = access == '\0' ? "" : englishMenus ? $"Press {access} while this menu is open." : $"このメニューを開いて {access} キーを押します。";
-            string shortcut = entry.Id switch {
-                Command.New => "Ctrl+N", Command.Open => "Ctrl+O",
-                Command.Save => Replacement("project.save", "全体") ?? "Ctrl+S",
-                Command.SaveAs => Replacement("project.saveAs", "全体") ?? "Ctrl+Shift+S",
-                _ => null
-            };
-            if (shortcut != null) hint += (englishMenus ? "  Shortcut: " : "　ショートカット　") + shortcut;
+            string shortcut = ActiveShortcut(McpCommandId(entry.Id), mainKeyArea);
+            if (shortcut.Length > 0) hint += (englishMenus ? "  Shortcut: " : "　ショートカット　") + shortcut;
             return hint.Trim();
         }
 
@@ -74,7 +69,7 @@ namespace AvaAvaDance
             var button = menuButtons[group.Id];
             button.text = group.Label(englishMenus);
             char access = group.Access(englishMenus);
-            if (access != '\0') button.tooltip = $"Alt+{char.ToUpperInvariant(access)}";
+            if (access != '\0') button.tooltip = englishMenus ? $"Menu key: {char.ToUpperInvariant(access)}" : $"メニュー内のキー　{char.ToUpperInvariant(access)}";
         }
 
         bool Execute(Command id)
@@ -102,11 +97,11 @@ namespace AvaAvaDance
                 System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(actor.rigProfile, true)))), () => actor.rigProfile != null);
             Bind(Command.AddLight, AddSceneLight, () => additionalLights.Count < MaximumAdditionalLights);
             Bind(Command.AddLayer, () => EditLayer(true), () => selectedTrack?.SupportsLayers == true);
-            Bind(Command.CutKeys, CutKeys, () => EditKeys().Any(k => k.frame > 0));
+            Bind(Command.CutKeys, CutKeys, () => EditKeys().Any(CanRemoveKey));
             Bind(Command.CopyKeys, CopyKey, () => EditKeys().Any());
             Bind(Command.PasteKeys, () => PasteOriginalKeys(false), CanPasteOriginal);
             Bind(Command.PasteMirroredKeys, () => PasteOriginalKeys(true), CanPasteOriginal);
-            Bind(Command.DeleteKeys, DeleteKeys, () => EditKeys().Any(k => k.frame > 0));
+            Bind(Command.DeleteKeys, DeleteKeys, () => EditKeys().Any(CanRemoveKey));
             Bind(Command.InsertTimelineColumn, () => ShiftRibbonColumn(true));
             Bind(Command.DeleteTimelineColumn, () => ShiftRibbonColumn(false));
             Bind(Command.UndoKeys, () => ApplyHistory(false), () => undo.Count > 0);
@@ -164,11 +159,22 @@ namespace AvaAvaDance
             }
         }
 
+        void ToggleMenuBar()
+        {
+            var menu = MenuRoot.Q("menu");
+            menu.EnableInClassList("hidden", !menu.ClassListContains("hidden"));
+        }
+
         void FocusHeading(MmdMenu.Entry group)
         {
             if(focusedHeading!=null)menuButtons[focusedHeading.Id].RemoveFromClassList("open-menu");
             focusedHeading=group;
-            if(group!=null){menuButtons[group.Id].Focus();menuButtons[group.Id].AddToClassList("open-menu");}
+            if (group != null)
+            {
+                MenuRoot.Q("menu").RemoveFromClassList("hidden");
+                menuButtons[group.Id].Focus();
+                menuButtons[group.Id].AddToClassList("open-menu");
+            }
         }
 
         WorkspaceNode MenuRoot => mainPanel.visualTree;
@@ -185,6 +191,7 @@ namespace AvaAvaDance
         {
             CloseMenu();
             FocusHeading(null);
+            MenuRoot.Q("menu").RemoveFromClassList("hidden");
             menuGroup = group;
             menuButtons[group.Id].AddToClassList("open-menu");
             menuLayer = new WorkspaceNode { name = "mmd-menu-overlay", focusable = true };
@@ -290,7 +297,6 @@ namespace AvaAvaDance
         {
             if (importDialog != null) return;
             var key = e.keyCode;
-            bool repeatKey=symbol.Present?!pressedSymbols.Add(symbol.vk):key!=KeyCode.None && !pressedKeys.Add(key);
             if (suppressedKeys.Contains(key)) { e.StopImmediatePropagation(); e.PreventDefault(); return; }
             if (key == KeyCode.None && menuLayer != null && char.IsLetter(e.character)) key = (KeyCode)char.ToLowerInvariant(e.character);
             if (modal != null)
@@ -300,33 +306,6 @@ namespace AvaAvaDance
                 else if (shaderDownloadCancellation != null) shaderDownloadCancellation.Cancel();
                 else if (modal.userData is Action cancelDialog) cancelDialog();
                 else CloseDialog();
-            }
-            else if(ribbonProfile && key==KeyCode.Delete && !repeatKey && !e.ctrlKey && !e.shiftKey && !e.altKey &&
-                menuLayer==null && !importing && !exporting && DeletePanelSelection(e.target as WorkspaceNode)) { }
-            else if(menuLayer==null && focusedHeading==null && RouteNamedKey(e,repeated:repeatKey)) { }
-            else if ((key == KeyCode.LeftAlt || key == KeyCode.RightAlt) &&
-                CurrentKeyArea(e.target as WorkspaceNode) == "ビューポート") return;
-            else if (key==KeyCode.F10 || key==KeyCode.LeftAlt || key==KeyCode.RightAlt)
-            {
-                if(menuLayer!=null)CloseMenu();
-                else if(focusedHeading!=null){FocusHeading(null);MenuRoot.Q("workspace").Focus();}
-                else FocusHeading(combinedMenus[0]);
-            }
-            else if (e.altKey && !e.ctrlKey && !e.shiftKey)
-            {
-                if (key == KeyCode.B)
-                {
-                    var display = combinedMenus.First(g => g.Id == Command.View);
-                    OpenGroup(display);
-                    var background = display.Children.First(g => g.Id == Command.Background);
-                    OpenSubmenu(background);
-                    e.StopImmediatePropagation();
-                    return;
-                }
-                var group = combinedMenus.FirstOrDefault(g => g.Access(englishMenus) == (char)key);
-                if (group != null) OpenGroup(group);
-                else if (key == KeyCode.Return || key == KeyCode.KeypadEnter) { CloseMenu(); Execute(Command.Fullscreen); }
-                else return;
             }
             else if (menuLayer != null) { if (!e.ctrlKey) MenuNavigation(key); }
             else if(focusedHeading!=null){
@@ -340,17 +319,10 @@ namespace AvaAvaDance
                     if(group==null)return;OpenGroup(group);
                 }
             }
-            else if (ribbonProfile)
-            {
-                if (importing || exporting || EditingField(e.target as WorkspaceNode, key)) return;
-                var resolved = symbol.Present && !e.ctrlKey ? symbol.Transform : key;
-                if (!RouteWorkspaceKey(resolved, e, repeatKey)) return;
-            }
             else
             {
-                if (importing || exporting) return;
-                if (EditingField(e.target as WorkspaceNode, key)) return;
-                if (!Shortcut(key, e.ctrlKey, e.shiftKey, e.altKey) && !RouteNamedKey(e,true)) return;
+                bool repeated = key != KeyCode.None && !pressedKeys.Add(key);
+                if (!RouteWorkspaceKey(e, repeated)) return;
             }
             e.PreventDefault(); e.StopImmediatePropagation();
         }

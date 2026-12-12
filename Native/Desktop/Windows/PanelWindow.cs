@@ -9,7 +9,7 @@ namespace AvaAvaDance.Desktop;
 
 internal sealed class PanelWindow : Window
 {
-    private long document;
+    private long document, activation;
     private bool closing;
     private readonly PanelPlacement placement;
     internal int Instance { get; }
@@ -60,6 +60,12 @@ internal sealed class PanelWindow : Window
         Language = View.Locale.Language;
         string title = View.Locale.Message(model.GetProperty("title").GetString() ?? "");
         if (Title != title) Title = title;
+        if (model.TryGetProperty("activation", out var request) && request.GetInt64() != activation)
+        {
+            activation = request.GetInt64();
+            if (WindowState == System.Windows.WindowState.Minimized) WindowState = System.Windows.WindowState.Normal;
+            Activate();
+        }
     }
 
     internal void Dismiss()

@@ -118,12 +118,18 @@ namespace Ava.SurfaceEffects
                 registrar.AddCommand("ava.mme."+id,"プラグイン(&E)/AvaAvaEffect",label,()=>{Synchronize();action();},enabled,check);
             Add("assign","エフェクト割当(&M)",Open,enabled:()=>HasForms);
             Add("enabled","エフェクト使用(&E)",()=>{state.enabled=!state.enabled;Persist();},()=>state.enabled);
-            registrar.AddShortcut("ava.mme.enabled","Ctrl+Shift+E");
             Add("watch","自動更新(&O)",()=>{state.watch=!state.watch;Persist();},()=>state.watch);
             Add("save","割当ファイル自動保存(&S)",()=>{state.autoSave=!state.autoSave;Persist();},()=>state.autoSave);
             Add("reload","全て更新(&R)",()=>Reload(true));
             Add("log","ログ(&L)",()=>OpenLog(diagnostics),enabled:()=>HasForms);
             Add("about","バージョン情報(&A)",()=>context.Report("AvaAvaEffect 1.0"));
+            registrar.AddShortcut("ava.mme.enabled", "Ctrl+Alt+Shift+E");
+            registrar.AddShortcut("ava.mme.assign", "Ctrl+Alt+Shift+Alpha1");
+            registrar.AddShortcut("ava.mme.watch", "Ctrl+Alt+Shift+Alpha2");
+            registrar.AddShortcut("ava.mme.save", "Ctrl+Alt+Shift+Alpha3");
+            registrar.AddShortcut("ava.mme.reload", "Ctrl+Alt+Shift+Alpha4");
+            registrar.AddShortcut("ava.mme.log", "Ctrl+Alt+Shift+Alpha5");
+            registrar.AddShortcut("ava.mme.about", "Ctrl+Alt+Shift+Alpha6");
         }
         public void Activate(IPluginContext host)
         {

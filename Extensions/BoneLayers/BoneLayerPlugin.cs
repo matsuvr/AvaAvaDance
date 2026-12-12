@@ -14,6 +14,7 @@ namespace Ava.BoneLayers
         {
             command = registrar.AddCommand("ava.bone-layers.organize", "プラグイン(&E)", "ボーンをレイヤーに自動分類",
                 Organize, () => editor?.CanOrganizeBoneLayers == true);
+            registrar.AddShortcut("ava.bone-layers.organize", "Ctrl+Alt+Shift+B");
         }
 
         public void Activate(IPluginContext context)

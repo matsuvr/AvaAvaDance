@@ -9,7 +9,7 @@ namespace AvaAvaDance
     public sealed partial class DanceApp
     {
         enum WorkspacePreset { Animation, Rigging, Compact }
-        enum InspectorTab { Channels, Expressions, Scene, Curve, Materials }
+        enum InspectorTab { Channels, Expressions, Scene, Curve, Materials, Post }
         const float CompactWorkspaceWidth = WindowPlacement.CompactWorkspaceWidth;
         const int DefaultInspectorWidth = 270;
         const int DefaultViewportPercent = 58;
@@ -71,7 +71,7 @@ namespace AvaAvaDance
             BuildPlayback(range);
             BuildWaveControls(range);
             ProfileAction(editorTools, "登録", RegisterSelection, () => selectedTrack != null);
-            ProfileAction(editorTools, "切り取り", CutKeys, () => EditKeys().Any(k => k.frame > 0));
+            ProfileAction(editorTools, "切り取り", CutKeys, () => EditKeys().Any(CanRemoveKey));
             ProfileAction(editorTools, "列挿入", () => ShiftRibbonColumn(true));
             ProfileAction(editorTools, "列削除", () => ShiftRibbonColumn(false));
             ProfileAction(editorTools, "時間伸縮", () => Execute(Command.ScaleKeyframes));
@@ -126,8 +126,8 @@ namespace AvaAvaDance
             scroll.AddToClassList("inspector-scroll");
             dockContent.Add(scroll);
             var rail = Box(rightDock, "dock-tabs-rail", "dock-tabs-rail");
-            string[] labels = { "Channel Box", "Expressions", "Scene / Render", "Interpolation Curves", "材質" };
-            string[] ids = { "channel", "expressions", "scene", "curve", "materials" };
+            string[] labels = { "Channel Box", "Expressions", "Scene / Render", "Interpolation Curves", "材質", "Post  ·  撮影の仕上げ" };
+            string[] ids = { "channel", "expressions", "scene", "curve", "materials", "post" };
             inspectorPages = new WorkspaceNode[labels.Length];
             inspectorTabs = new Button[labels.Length];
             for (int i = 0; i < labels.Length; i++)
@@ -219,7 +219,8 @@ namespace AvaAvaDance
         void RefreshInspector()
         {
             if (channelTarget == null) return;
-            channelTarget.text = selectedTrack?.Name ?? "選択対象なし";
+            channelTarget.text = selectedTrack is MotionTrack<CameraPose> or FinishTrack { Channel: < 2 }
+                ? "撮影カメラ " + ShotLetter(EditingCamera) : selectedTrack?.Name ?? "選択対象なし";
             channelTarget.authoredText = selectedTrack != null && IsAuthoredTrackName(selectedTrack);
             PresentChannelTarget();
             layerList.Clear();
@@ -261,7 +262,7 @@ namespace AvaAvaDance
         void PresentChannelTarget()
         {
             WorkspaceNode details = selectedTrack switch {
-                MotionTrack<CameraPose> => cameraPanel,
+                MotionTrack<CameraPose> or FinishTrack { Channel: < 2 } => cameraPanel,
                 MotionTrack<LightPose> => lightPanel,
                 MotionTrack<AccessoryPose> => accessory,
                 _ => null
@@ -282,6 +283,7 @@ namespace AvaAvaDance
                     else parent.Add(section);
                 }
             }
+            MenuRoot.Q("camera-transform").EnableInClassList("hidden", selectedTrack is not MotionTrack<CameraPose>);
             bool showTransform = HasNumericChannels(selectedTrack);
             MenuRoot.Q("transform-bar").EnableInClassList("hidden", !showTransform);
             SyncVrmConstraintToggles();
@@ -294,8 +296,16 @@ namespace AvaAvaDance
         void SelectInspector(InspectorTab tab, bool toggle = false)
         {
             if (KeysCaptured()) return;
+            if (inspectorTab != tab) ClearFinishDrafts();
+            if (tab == InspectorTab.Post && (tab != inspectorTab || inspectorCollapsed))
+            {
+                compareDocument = documentGeneration;
+                compareBaseline = CurrentCameraLook?.Copy();
+                compareLook.SetValueWithoutNotify(false);
+            }
             inspectorCollapsed = toggle && inspectorTab == tab && !inspectorCollapsed;
             inspectorTab = tab;
+            if (cameraTrack != null) SyncFinishInspector();
             SyncMaterialInspector();
             for (int i = 0; i < inspectorPages.Length; i++)
             {
@@ -338,7 +348,7 @@ namespace AvaAvaDance
             ApplyWorkspaceSizing();
         }
 
-        bool KeysCaptured() => transformKey != KeyCode.None || dragging || draggedTrack != null || draftSlider != null;
+        bool KeysCaptured() => movingCut >= 0 || transformKey != KeyCode.None || dragging || draggedTrack != null || draftSlider != null;
 
         void ResetAnimationLayout()
         {
@@ -424,14 +434,14 @@ namespace AvaAvaDance
 
         void ToggleCoordinateSpace() { localAxes = !localAxes; SyncAxes(); }
 
-        string InspectorTabName(int tab) => (englishMenus ? new[]{"Ch.","Expr.","Scene","Curve","Mat."} : new[]{"数値","表情","シーン","補間","材質"})[tab];
+        string InspectorTabName(int tab) => (englishMenus ? new[]{"Ch.","Expr.","Scene","Curve","Mat.","Post"} : new[]{"数値","表情","シーン","補間","材質","Post"})[tab];
         (string, Action)[] ViewChoices() => new (string, Action)[] {
             (englishMenus?"Front":"正面", () => SetViewAngles(0, 0)), (englishMenus?"Back":"背面", () => SetViewAngles(0, 180)),
             (englishMenus?"Top":"上面", () => SetViewAngles(90, 0)), (englishMenus?"Bottom":"下面", () => SetViewAngles(-90, 0)),
             (englishMenus?"Left":"左面", () => SetViewAngles(0, -90)), (englishMenus?"Right":"右面", () => SetViewAngles(0, 90)),
             (englishMenus?"Animation camera":"アニメーションカメラ", ShowAnimatedCamera),
-            (englishMenus?"Frame all (A)":"全体を表示 (A)", () => FrameViewport(false)),
-            (englishMenus?"Frame selection (F)":"選択対象を表示 (F)", FocusSelectedTarget),
+            (WithShortcut(englishMenus ? "Frame all" : "全体を表示", "viewport.frameAll", "ビューポート"), () => FrameViewport(false)),
+            (WithShortcut(englishMenus ? "Frame selection" : "選択対象を表示", "viewport.focus", "ビューポート"), FocusSelectedTarget),
             (englishMenus?"Follow target":"視点追従", () => Execute(Command.ViewTargetFollow)),
             (englishMenus?"Fullscreen":"全画面", () => Execute(Command.Fullscreen))
         };
@@ -476,7 +486,11 @@ namespace AvaAvaDance
             ProfileAction(toolbar, "Bones", ToggleMarkers); ProfileAction(toolbar, "IK", ToggleHandles);
             Tool("Bodies", Command.ShowBodies); Tool("Shadow", Command.SelfShadow);
             Tool("Floor", Command.GroundShadow); Tool("Camera", Command.FollowCamera); Tool("Pop", Command.SeparateWindow);
-            Action(toolbar, "撮影結果を表示", true, ShowOutputCamera).name = "show-output-camera";
+            cameraViewButton = Action(toolbar, "編集ビュー", true, ShowAnimatedCamera);
+            cameraViewButton.name = "show-edit-camera";
+            outputViewButton = Action(toolbar, "撮影プレビュー", true, ShowOutputCamera);
+            outputViewButton.name = "show-output-camera";
+            Action(toolbar, "Post", true, ShowCameraLook).name = "show-camera-post";
             thumbnailToggle = new Toggle("出力小窓") { name = "toggle-shot-thumbnail" };
             toolbar.Add(thumbnailToggle);
             thumbnailToggle.RegisterValueChangedCallback(_ => RefreshShotThumbnail());

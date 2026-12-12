@@ -11,13 +11,12 @@ namespace AvaAvaDance.Editor
         [MenuItem("AvaAvaDance/Shader packs/Stage official shader packages")]
         public static void Stage()
         {
-            StageOne(OfficialShaderCatalog.LilToon, "Builds/LilToonPackProject/Output/liltoon.avadshader");
             StageOne(OfficialShaderCatalog.Vrm, "Builds/VrmShaderPackProject/Output/shaders.avadshader");
         }
 
         static void StageOne(OfficialShaderRelease release, string source)
         {
-            if (!File.Exists(source)) throw new FileNotFoundException("Run Tools/restore_official_shaders.py and compile both official shader projects before building.", source);
+            if (!File.Exists(source)) throw new FileNotFoundException("Run Tools/restore_official_shaders.py and compile the VRM shader project before building.", source);
             string folder = Path.Combine(OfficialShaderStore.PayloadDirectory, release.Id);
             Directory.CreateDirectory(folder);
             string pack = Path.Combine(folder, "shaders.avadshader");
@@ -35,6 +34,13 @@ namespace AvaAvaDance.Editor
 
         public static void CopyTo(string output)
         {
+            string legacy = Path.Combine(output, "ShaderPackages", "liltoon");
+            if (Directory.Exists(legacy))
+            {
+                foreach (var name in new[] { "shaders.avadshader", "install.json", "LICENSE.txt" })
+                    File.Delete(Path.Combine(legacy, name));
+                if (Directory.GetFileSystemEntries(legacy).Length == 0) Directory.Delete(legacy);
+            }
             foreach (var release in OfficialShaderCatalog.All)
             {
                 OfficialShaderStore.ValidatePayload(release);

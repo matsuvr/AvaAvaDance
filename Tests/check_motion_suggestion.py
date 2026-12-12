@@ -65,8 +65,25 @@ def check(application, directory):
             assert ui("motion-suggestion-start")["enabled"] is allowed
             assert ui("motion-suggestion-prompt")["value"] == text
 
+        def advanced():
+            api.call("command", id="core.Preferences")
+            click("preferences-category-advanced")
+
         with launch(application, directory, "motion-suggestion") as hwnd:
             connect(hwnd)
+            advanced()
+            assert ui("preferences-inbetween-gpu")["value"] is True
+            assert ui("preferences-suggestion-gpu")["value"] is True
+            field("preferences-inbetween-gpu", False)
+            click("preferences-cancel")
+            advanced()
+            assert ui("preferences-inbetween-gpu")["value"] is True
+            field("preferences-inbetween-gpu", False)
+            click("preferences-save")
+            advanced()
+            assert ui("preferences-inbetween-gpu")["value"] is False
+            assert ui("preferences-suggestion-gpu")["value"] is True
+            click("preferences-cancel")
             api.call("command", id="core.About")
             click_label("モーション提案のライセンス")
             click_label("THIRD_PARTY_NOTICES.txt")
@@ -143,6 +160,9 @@ def check(application, directory):
             def gap_keys():
                 page = api.call("motion_context", owner=owner, startFrame=100, endFrame=106, bones=["hips"])
                 return {key["frame"]: key["value"] for key in page["keys"][0]["keys"]}
+            advanced()
+            field("preferences-suggestion-gpu", False)
+            click("preferences-save")
             boundaries = gap_keys()
             api.call("transport", action="seek", frame=103)
             api.call("command", id="core.MotionSuggestion")

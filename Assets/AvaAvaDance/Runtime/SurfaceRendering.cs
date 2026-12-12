@@ -158,9 +158,7 @@ namespace AvaAvaDance
                 {
                     bool scene=bind.Plan?.Class=="scene";
                     if(scene && !completedScenes.Add(bind.Instance??e.slot.Id))continue;
-                    Mesh mesh;
-                    if(e.renderer is SkinnedMeshRenderer skin){if(bakedSurface==null)bakedSurface=new Mesh();skin.BakeMesh(bakedSurface,true);mesh=bakedSurface;}
-                    else mesh=e.renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                    Mesh mesh = CurrentSurfaceMesh(e.renderer);
                     if(mesh==null || !mesh.isReadable || e.index>=mesh.subMeshCount)continue;
                     var vertices=SurfaceVertices(mesh);var indices=mesh.GetIndices(e.index);
                     var values=SurfaceConstants(camera,e.renderer.localToWorldMatrix,e.material,mesh);

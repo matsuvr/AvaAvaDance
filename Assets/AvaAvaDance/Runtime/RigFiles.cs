@@ -18,7 +18,7 @@ namespace AvaAvaDance
             if(path.EndsWith(".unitypackage",StringComparison.OrdinalIgnoreCase))
             {
                 var assets=UnityPackageReader.Read(path);
-                var models=assets.Where(a=>a.HasAsset && a.Path.EndsWith(".fbx",StringComparison.OrdinalIgnoreCase)).ToList();
+                var models=assets.Where(a=>a.HasFile(".fbx")).ToList();
                 if(models.Count==0) throw new InvalidDataException("FBXがありません。");
                 return PackageAvatar.Choices(assets,models).Select(item=>{
                     var rig=FbxNative.ReadRig(item.Model,item.Prefab);rig.name=item.Label;

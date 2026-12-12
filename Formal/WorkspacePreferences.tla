@@ -1,7 +1,8 @@
 ----------------------- MODULE WorkspacePreferences -----------------------
 EXTENDS Integers
 
-Pages == {"files", "output"}
+Pages == {"files", "output", "advanced"}
+GpuFeatures == {"inbetween", "suggestion"}
 OutputValues == 0..2
 ValidOutput == 0..1
 
@@ -10,7 +11,8 @@ vars == <<page, saved, draft>>
 
 Init ==
     /\ page = "closed"
-    /\ saved \in [remember : BOOLEAN, output : ValidOutput]
+    /\ saved \in [remember : BOOLEAN, output : ValidOutput, gpu : [GpuFeatures -> BOOLEAN]]
+    /\ saved.gpu = [f \in GpuFeatures |-> TRUE]
     /\ draft = saved
 
 Open(p) == /\ page = "closed"
@@ -25,6 +27,10 @@ Select(p) == /\ page \in Pages
 EditFile == /\ page = "files"
             /\ draft' = [draft EXCEPT !.remember = ~@]
             /\ UNCHANGED <<page, saved>>
+
+EditGpu(f) == /\ page = "advanced"
+              /\ draft' = [draft EXCEPT !.gpu[f] = ~@]
+              /\ UNCHANGED <<page, saved>>
 
 EditOutput(n) == /\ page = "output"
                  /\ draft' = [draft EXCEPT !.output = n]
@@ -44,10 +50,10 @@ Save == /\ page \in Pages
                    /\ UNCHANGED <<saved, draft>>
 
 Next == (\E p \in Pages : Open(p) \/ Select(p))
-         \/ EditFile \/ (\E n \in OutputValues : EditOutput(n)) \/ Cancel \/ Save
+         \/ (\E f \in GpuFeatures : EditGpu(f)) \/ EditFile \/ (\E n \in OutputValues : EditOutput(n)) \/ Cancel \/ Save
 Spec == Init /\ [][Next]_vars
 
-ValidCommit == saved \in [remember : BOOLEAN, output : ValidOutput]
+ValidCommit == saved \in [remember : BOOLEAN, output : ValidOutput, gpu : [GpuFeatures -> BOOLEAN]]
 ClosedHasNoDraft == page = "closed" => saved = draft
 SaveCommitsDraft == [][(saved' # saved) => (saved' = draft /\ page' = "closed")]_vars
 =============================================================================

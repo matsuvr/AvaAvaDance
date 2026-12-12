@@ -255,6 +255,7 @@ namespace AvaAvaDance
                 row["command"] = (int)entry.Id;
                 row["enabled"] = Available(entry.Id);
                 row["checked"] = commands.TryGetValue(entry.Id, out var binding) && binding.Checked?.Invoke() == true;
+                row["shortcut"] = ActiveShortcut(McpCommandId(entry.Id), mainKeyArea);
                 row["tip"] = Available(entry.Id) ? MenuKeyHint(entry) : CommandRequirement(entry.Id);
             }
             return row;
@@ -355,6 +356,14 @@ namespace AvaAvaDance
             var kind = (string)args["kind"];
             bool key = action == "input" && (kind == "keyDown" || kind == "keyUp");
             WorkspaceNode e;
+            if (action == "package.drop" && name == "main" && root == main && active == main && id == 0)
+            {
+                string path = (string)args["path"];
+                if (!exporting && !physicsBaking && importDialog == null && System.IO.Path.IsPathRooted(path) &&
+                    string.Equals(System.IO.Path.GetExtension(path), ".unitypackage", StringComparison.OrdinalIgnoreCase))
+                    ImportPickedPackage(path, windowDrop: true);
+                return;
+            }
             if (key && (id == 0 || active != root))
             {
                 e = root.focusController?.focusedElement as WorkspaceNode;
@@ -396,27 +405,24 @@ namespace AvaAvaDance
             }
             if (action == "drop")
             {
-                if (!AcceptsMotionDrop(e) || importing || exporting || physicsBaking || importDialog != null || active != root) return;
+                if (!AcceptsMotionDrop(e) || importing || shaderInstalling || exporting || physicsBaking || importDialog != null || active != root) return;
                 foreach (string path in args["paths"]?.Values<string>() ?? Enumerable.Empty<string>())
                 {
                     if (string.IsNullOrEmpty(path) || !System.IO.Path.IsPathRooted(path)) continue;
                     bool package = path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase);
-                    if (e == viewport && package && drawOrder.Count > 0)
+                    if (package)
                     {
-                        ShowDialog(System.IO.Path.GetFileName(path), out var body);
-                        Action(body, AnimationLabel("モーション素材として挿入", "Insert motion material"), true, () => { CloseDialog(); OpenMotionMaterial(path); });
-                        Action(body, AnimationLabel("アバターとして読み込む", "Import avatar"), true, () => { CloseDialog(); ImportPickedPackage(path); });
-                        Action(body, AnimationLabel("キャンセル", "Cancel"), true, CloseDialog);
+                        ImportPickedPackage(path, e, windowDrop: true);
                         break;
                     }
-                    if (IsMotionMaterialPath(path) && !(package && e == viewport && drawOrder.Count == 0))
+                    if (IsMotionMaterialPath(path))
                     {
                         OpenMotionMaterial(path);
                         break;
                     }
                     if (e != viewport) continue;
                     if (FindModelEffect(path) != null) { ImportModelEffect(path); continue; }
-                    if (IsVrm(path) || IsController(path) || package)
+                    if (IsVrm(path) || IsController(path))
                     {
                         ImportPickedPackage(path);
                         break;
@@ -444,7 +450,7 @@ namespace AvaAvaDance
                     if (kind == "keyUp" && Enum.TryParse<KeyCode>((string)args["key"], true, out var released))
                     {
                         pressedKeys.Remove(released); suppressedKeys.Remove(released);
-                        if (transformKey != KeyCode.None && heldLabel == released) FinishHeldTransform();
+                        if (transformKey != KeyCode.None && transformKey == released) FinishHeldTransform();
                     }
                 }
                 else McpInput(e, args, active);

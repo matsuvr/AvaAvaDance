@@ -99,7 +99,7 @@ namespace AvaAvaDance
                 windows.Add(new JObject {
                     ["id"] = item.Id, ["name"] = item.Name, ["title"] = f.Title, ["language"] = workspaceLanguage,
                     ["width"] = f.Width, ["height"] = f.Height, ["top"] = false, ["nodes"] = nodes,
-                    ["acceptsFiles"] = f.DropFile != null, ["revision"] = f.Revision,
+                    ["acceptsFiles"] = f.DropFile != null, ["revision"] = f.Revision, ["activation"] = f.Activation,
                     ["placementDirectory"] = item.Owner.SettingsDirectory
                 });
             }

@@ -51,6 +51,8 @@ class UnityMaterialDataTests
         const string keywordHead="Material:\n  m_Name: keywords\n  m_Shader: {fileID: 46}\n";
         var oldKeywords=UnityMaterialData.Parse(keywordHead+"  m_ShaderKeywords: _NORMALMAP  _ALPHATEST_ON _NORMALMAP\n");
         Check(oldKeywords.Keywords.Count==2&&oldKeywords.Keywords[0]=="_NORMALMAP"&&oldKeywords.Keywords[1]=="_ALPHATEST_ON","old keywords deduplicated");
+        var wrapped=UnityMaterialData.Parse(keywordHead+"  m_ShaderKeywords: FIRST SECOND\n    THIRD FOURTH\n  m_CustomRenderQueue: 2450\n");
+        Check(wrapped.Keywords.Count==4 && wrapped.Keywords[3]=="FOURTH" && wrapped.CustomRenderQueue==2450,"wrapped legacy shader keywords");
         var newKeywords=UnityMaterialData.Parse(keywordHead+"  m_ValidKeywords:\n  - _NORMALMAP\n  - _ALPHATEST_ON\n  - _NORMALMAP\n  m_InvalidKeywords:\n  - _OBSOLETE\n  m_CustomRenderQueue: 2000\n");
         Check(newKeywords.Keywords.Count==2&&newKeywords.Keywords[1]=="_ALPHATEST_ON"&&newKeywords.CustomRenderQueue==2000,"new keywords and ignored invalid");
         Check(UnityMaterialData.Parse(keywordHead+"  m_ValidKeywords: []\n  m_InvalidKeywords: []\n").Keywords.Count==0,"empty keywords");

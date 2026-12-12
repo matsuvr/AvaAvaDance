@@ -168,9 +168,25 @@ internal sealed unsafe class EngineBridge
             throw new FileNotFoundException("Unity Player のデータがありません。Windows ホストを build.ps1 でビルドしてください。");
         nint module = NativeLibrary.Load(dll);
         var entry = Marshal.GetDelegateForFunctionPointer<UnityEntry>(NativeLibrary.GetExport(module, "UnityMain"));
-        string forwarded = string.Join(" ", Environment.GetCommandLineArgs().Skip(1).Select(Quote));
+        var arguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
+        if (!arguments.Contains("-force-driver-type-warp", StringComparer.OrdinalIgnoreCase) &&
+            !arguments.Contains("-force-device-index", StringComparer.OrdinalIgnoreCase) && !HardwareRenderingAvailable())
+            prefix += "-force-driver-type-warp ";
+        string forwarded = string.Join(" ", arguments.Select(Quote));
         return entry(GetModuleHandle(null), 0, prefix + forwarded, show);
     }
+
+    private static bool HardwareRenderingAvailable()
+    {
+        const int hardware = 1, sdkVersion = 7;
+        const int level11 = 0xb000, level10_1 = 0xa100, level10 = 0xa000;
+        int* levels = stackalloc int[] { level11, level10_1, level10 };
+        return D3D11CreateDevice(0, hardware, 0, 0, levels, 3, sdkVersion, 0, out _, 0) >= 0;
+    }
+
+    [DllImport("d3d11.dll", ExactSpelling = true)]
+    private static extern int D3D11CreateDevice(nint adapter, int driverType, nint software, uint flags,
+        int* featureLevels, uint count, uint sdkVersion, nint device, out int selectedLevel, nint context);
 
     private static string Quote(string value) => "\"" +
         System.Text.RegularExpressions.Regex.Replace(value, "(\\\\*)(\"|$)", m =>

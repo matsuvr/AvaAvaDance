@@ -177,15 +177,24 @@ try {
                     time.sleep(.025)
                 area = monitor(hwnd).work
                 x = target.x + (80 if target.x + 112 < area.right else -80)
+                assert user.SetWindowPos(HWND(hwnd), HWND(-2), 0, 0, 0, 0, 0x13)
                 assert user.SetWindowPos(HWND(source), HWND(-1), x - 16, target.y - 16, 32, 32, 0)
-                assert user.SetPhysicalCursorPos(x, target.y)
-                time.sleep(.1)
-                assert user.WindowFromPhysicalPoint(POINT(x, target.y)) == source
+                deadline = time.monotonic() + 3
+                while True:
+                    left, top, width, height = window_bounds(source)
+                    start = POINT(left + width // 2, top + height // 2)
+                    if user.WindowFromPhysicalPoint(start) == source:
+                        break
+                    if time.monotonic() >= deadline:
+                        raise AssertionError(("OLE drag source is obscured", window_bounds(source), target.x, target.y))
+                    user.BringWindowToTop(HWND(source))
+                    time.sleep(.05)
+                assert user.SetPhysicalCursorPos(start.x, start.y)
                 user.mouse_event(2, 0, 0, 0, 0)
                 try:
                     time.sleep(.15)
                     for n in range(1, 9):
-                        assert user.SetPhysicalCursorPos(round(x + (target.x - x) * n / 8), target.y)
+                        assert user.SetPhysicalCursorPos(round(start.x + (target.x - start.x) * n / 8), round(start.y + (target.y - start.y) * n / 8))
                         time.sleep(.04)
                     time.sleep(.15)
                 finally:
@@ -199,8 +208,7 @@ try {
         user.SetPhysicalCursorPos(old.x, old.y)
         if moved:
             user.SetWindowPos(HWND(hwnd), None, *original, 0x14)
-        if not topmost:
-            user.SetWindowPos(HWND(hwnd), HWND(-2), 0, 0, 0, 0, 3)
+        user.SetWindowPos(HWND(hwnd), HWND(-1 if topmost else -2), 0, 0, 0, 0, 3)
 
 
 def check(application, directory):

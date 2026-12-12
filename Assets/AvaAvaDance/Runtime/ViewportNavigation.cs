@@ -15,6 +15,7 @@ namespace AvaAvaDance
         void NavigateViewport(CameraPose pose)
         {
             StopPlayback();
+            previewOutput = false;
             navigationView = pose;
             navigationDocument = documentGeneration;
             ApplyView();
@@ -23,6 +24,7 @@ namespace AvaAvaDance
         void ShowAnimatedCamera()
         {
             StopPlayback();
+            previewOutput = false;
             navigationView = null;
             useCameraView = true;
             ApplyView();

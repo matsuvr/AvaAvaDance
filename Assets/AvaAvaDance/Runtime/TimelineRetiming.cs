@@ -34,7 +34,7 @@ namespace AvaAvaDance
             foreach (var group in selection.GroupBy(k => k.track))
             {
                 var track = group.Key;
-                bool baseTrack = track.Target == null;
+                bool baseTrack = track.HasFixedOrigin;
                 bool ReadKey(int at, out object key)
                 {
                     key = track.EditKey(at);

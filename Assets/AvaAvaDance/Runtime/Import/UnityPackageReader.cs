@@ -20,12 +20,13 @@ namespace AvaAvaDance.Import
 
         public sealed class PackageAsset
         {
-            public string Guid { get; private set; }
-            public string Path { get; private set; }
-            internal string ContainerPath {get;set;}
-            public byte[] Data { get; private set; }
-            public string Meta { get; private set; }
-            public bool HasAsset { get { return Data != null; } }
+            public string Guid { get; }
+            public string Path { get; }
+            internal string ContainerPath { get; set; }
+            public byte[] Data { get; }
+            public string Meta { get; }
+            public bool HasAsset => Data != null;
+            internal bool HasFile(string extension) => HasAsset && Path.EndsWith(extension, StringComparison.OrdinalIgnoreCase);
             internal PackageAsset(string guid, string path, byte[] data, string meta)
             { Guid = guid; Path = path; Data = data; Meta = meta; }
         }

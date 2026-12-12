@@ -115,7 +115,7 @@ namespace AvaAvaDance
             }
             var applied = actor.avatar.GetComponentInChildren<Renderer>().sharedMaterial;
             var count = shaderLibrary.Count;
-            Check(MaterialShader() == "lilToon" && shaderLibrary.Load(pack) == 0, "Duplicate shader pack");
+            Check(MaterialShader() == "AvaAvaDance/GrabFixture" && shaderLibrary.Load(pack) == 0, "Duplicate shader pack");
             var broken = PathInRun("broken.avadshader");
             File.WriteAllBytes(broken, new byte[32]);
             ExpectFileError<InvalidDataException>(() => shaderLibrary.Load(broken));
@@ -137,7 +137,7 @@ namespace AvaAvaDance
             }
             var vrm = ReadVrmFile(externalVrm);
             ExpectFileError<InvalidDataException>(() => ImportModel(vrm, new() { vrm }, null));
-            Check(actor == originalActor && drawOrder.SequenceEqual(order) && MaterialShader() == "lilToon", "Rejected model changed actors");
+            Check(actor == originalActor && drawOrder.SequenceEqual(order) && MaterialShader() == "AvaAvaDance/GrabFixture", "Rejected model changed actors");
 
             string unrelated = OfficialShaderStore.ValidatePayload(OfficialShaderCatalog.Vrm);
             Check(shaderLibrary.Load(unrelated) > 0 && ReapplyPackageShaders() == 0 &&
@@ -178,7 +178,7 @@ namespace AvaAvaDance
             shaderLibrary.Dispose();
             shaderLibrary = new ShaderLibrary();
             OpenProject(project);
-            Check(cameraTrack.KeyAt(13) != null && shaderLibrary.Count == count && MaterialShader() == "lilToon",
+            Check(cameraTrack.KeyAt(13) != null && shaderLibrary.Count == count && MaterialShader() == "AvaAvaDance/GrabFixture",
                 "Project did not restore motion, model and embedded shader");
             string badProject = PathInRun("broken.avaproject");
             File.Copy(project, badProject);
@@ -193,7 +193,7 @@ namespace AvaAvaDance
             string actorId = actor.id;
             history = undo.Count;
             ExpectFileError<InvalidDataException>(() => OpenProject(badProject));
-            Check(actor.id == actorId && drawOrder.Count == order.Length && MaterialShader() == "lilToon" &&
+            Check(actor.id == actorId && drawOrder.Count == order.Length && MaterialShader() == "AvaAvaDance/GrabFixture" &&
                 shaderLibrary.Count == count && projectPath == project && ProjectChanged() && undo.Count == history &&
                 cameraTrack.KeyAt(18) != null, "Failed project shader restore lost workspace state");
             ApplyHistory(false);

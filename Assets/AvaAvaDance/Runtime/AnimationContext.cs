@@ -98,6 +98,11 @@ namespace AvaAvaDance
             {
                 Vector2 Position(WorkspaceNode surface) => ctx.element.ChangeCoordinatesTo(surface, ctx.local);
                 var window = floatingTime;
+                if (hit == shotLane)
+                {
+                    AddCutContext(ctx, Position(hit).x);
+                    return;
+                }
                 if (hit.name == "material-summary-row" && hit.userData is Actor summaryOwner && drawOrder.Contains(summaryOwner))
                 {
                     ChooseMode(summaryOwner.label);
@@ -185,7 +190,7 @@ namespace AvaAvaDance
             bool ruler = point.y < RowHeight;
             bool hasRow = !ruler && index >= 0 && index < TimelineRows;
             var row = hasRow && ribbonProfile ? ribbonRows[index] : null;
-            var track = row?.track ?? (hasRow && !ribbonProfile ? VisibleTracks[index] : null);
+            var track = row?.track ?? (hasRow && !ribbonProfile ? TrackAtRow(index) : null);
             var rows = row?.members ?? (track != null ? new[] { track } : CurrentTimelineRows());
             AddVrmConstraintsContext(ctx, modelMode && (!hasRow || rows.Any(actor.modelTracks.Contains)) ? actor : null);
             if (hasRow)
@@ -213,6 +218,11 @@ namespace AvaAvaDance
                         rangeSelected = true;
                     }
                     RefreshTimelineLabels(); RedrawOverlay();
+                }
+                if (compositionTracks.Contains(track))
+                {
+                    int editFrame = name ? frame : at;
+                    ctx.Item(AnimationLabel($"{editFrame} F の値を編集…", $"Edit value at frame {editFrame}…"), () => OpenCompositionKey(track, editFrame));
                 }
                 if (name)
                 {
@@ -242,8 +252,9 @@ namespace AvaAvaDance
             if (window != null || ribbonProfile && !graphDockTab)
             {
                 ctx.Group(AnimationLabel("表示", "View"), () => {
-                    ctx.Item(AnimationLabel("全キーを表示 (A)", "Frame all keys (A)"), () => FrameDopeSheet(false, window));
-                    ctx.Item(AnimationLabel("選択キーを表示 (F)", "Frame selected keys (F)"), () => FrameDopeSheet(true, window), EditKeys().Any());
+                    ctx.Item(WithShortcut(AnimationLabel("アニメーションのある行だけ表示", "Show animated rows only"), "timeline.animated", "タイムライン"), ToggleAnimatedRows, true, animatedRowsOnly);
+                    ctx.Item(WithShortcut(AnimationLabel("全キーを表示", "Frame all keys"), "viewport.frameAll", "タイムライン"), () => FrameDopeSheet(false, window));
+                    ctx.Item(WithShortcut(AnimationLabel("選択キーを表示", "Frame selected keys"), "viewport.focus", "タイムライン"), () => FrameDopeSheet(true, window), EditKeys().Any());
                 });
             }
             GuardAnimationContext(ctx);
@@ -289,7 +300,7 @@ namespace AvaAvaDance
             bool canClean = CanCleanMotion();
             var motionRange = canPlant || canClean ? FootPlantRange(at) : (at, at);
             SelectContextKeys(keys.ToArray(), insideSpan);
-            bool canRemove = selectedKeys.Any(k => k.frame > 0 || k.track.Target != null);
+            bool canRemove = selectedKeys.Any(CanRemoveKey);
             bool canRegister = rows.Any(t => t.Target?.muted != true && t.LocalTime(at, out _));
             void AtClick(Action action) { if (frame != at) SetFrame(at); action(); }
             AddMotionWorkflowContext(ctx, at);
@@ -312,10 +323,10 @@ namespace AvaAvaDance
                 ctx.Item(AnimationLabel("選択キーの時間伸縮…", "Scale selected keys…"), ShowTimeScaleDialog, selectedKeys.Count > 0 && CanScaleKeyframes());
                 ctx.Item(AnimationLabel("選択行のキーをすべて選択", "Select all keys on selected tracks"), () => SelectAllRowKeys(rows), rows.Length > 0);
                 ctx.Item(AnimationLabel("この位置に1列挿入", "Insert frame here"), () => AtClick(() => ShiftColumn(false, true, rows)), rows.Length > 0);
-                ctx.Item(AnimationLabel("この位置の1列を削除", "Delete frame here"), () => AtClick(() => ShiftColumn(false, false, rows)), rows.Length > 0 && at > 0);
+                ctx.Item(AnimationLabel("この位置の1列を削除", "Delete frame here"), () => AtClick(() => ShiftColumn(false, false, rows)),
+                    rows.Length > 0 && (at > 0 || rows.All(t => !t.HasFixedOrigin)));
             });
-            if (keys.Count > 0 && selectedTrack != null &&
-                (selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<float> || selectedTrack is MotionTrack<CameraPose>))
+            if (keys.Count > 0 && SupportsCurve(selectedTrack))
             {
                 var hit = keys.Where(k => k.track == selectedTrack).Select(k => k.frame).DefaultIfEmpty(-1).First();
                 if (hit >= 0) ctx.Group(AnimationLabel("補間曲線", "Interpolation"), () => AddCurveContext(ctx, hit));
@@ -345,8 +356,7 @@ namespace AvaAvaDance
 
         void AddCurveContext(DesktopContext ctx, int local)
         {
-            bool editable = local >= 0 && selectedTrack?.EditKey(local) != null &&
-                (selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<float> || selectedTrack is MotionTrack<CameraPose>);
+            bool editable = local >= 0 && SupportsCurve(selectedTrack) && selectedTrack.EditKey(local) != null;
             var keys = rangeSelected && selectedKeys.Count > 0 ? selectedKeys.ToArray() : new[] { (selectedTrack, local) };
             void Apply(EaseCurve curve, bool all = false) => WriteCurveToKeys(curve, all, keys);
             ctx.Item(AnimationLabel("線形補間", "Linear"), () => Apply(default), editable);
@@ -357,7 +367,7 @@ namespace AvaAvaDance
             ctx.Item(AnimationLabel("補間曲線をコピー", "Copy interpolation"), () => { copiedCurve = CurveAtFrame(local); SyncCurve(); }, editable);
             var copied = copiedCurve;
             ctx.Item(AnimationLabel("補間曲線を貼り付け", "Paste interpolation"), () => Apply(copied.Value), editable && copied.HasValue);
-            ctx.Item(AnimationLabel("移動XYZと回転に適用", "Apply to translation and rotation"), () => Apply(CurveAtFrame(local), true), editable && !(selectedTrack is MotionTrack<float>));
+            ctx.Item(AnimationLabel("移動XYZと回転に適用", "Apply to translation and rotation"), () => Apply(CurveAtFrame(local), true), editable && HasTransformCurves(selectedTrack));
             ctx.Group(AnimationLabel("補間パレット", "Interpolation presets"), () => {
                 for (int slot = 1; slot < curveSlots.Length; slot++)
                 {

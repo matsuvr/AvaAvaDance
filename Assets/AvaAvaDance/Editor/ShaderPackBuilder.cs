@@ -47,7 +47,7 @@ namespace AvaAvaDance.Editor
             Build(paths, output);
         }
 
-        public static void Build(IReadOnlyList<string> shaderPaths, string output, VpmPackageIdentity package = null)
+        public static void Build(IReadOnlyList<string> shaderPaths, string output)
         {
             RequireVersion();
             if (shaderPaths == null || shaderPaths.Count < 1 || shaderPaths.Count > 64)
@@ -59,7 +59,7 @@ namespace AvaAvaDance.Editor
                 if (shader == null) throw new InvalidOperationException("Shader asset missing: " + path);
                 entries.Add(new ShaderPackEntry { guid = AssetDatabase.AssetPathToGUID(path), name = shader.name, assetPath = path, grabPasses=ReadGrabPasses(path) });
             }
-            var manifest = new ShaderPackManifest { schema = 1, target = ShaderLibrary.Target, unity = ShaderLibrary.UnityVersion, pipeline = ShaderLibrary.Pipeline, graphicsApi = ShaderLibrary.GraphicsApi, shaders = entries.ToArray(), vpmPackage = package };
+            var manifest = new ShaderPackManifest { schema = 1, target = ShaderLibrary.Target, unity = ShaderLibrary.UnityVersion, pipeline = ShaderLibrary.Pipeline, graphicsApi = ShaderLibrary.GraphicsApi, shaders = entries.ToArray() };
             ShaderLibrary.ValidateManifest(manifest);
             string destination = Path.GetFullPath(output);
             if (!string.Equals(Path.GetExtension(destination), ".avadshader", StringComparison.OrdinalIgnoreCase))
@@ -110,7 +110,7 @@ namespace AvaAvaDance.Editor
             reject("absolute path", m => m.shaders[0].assetPath = "C:/Test.shader");
             reject("invalid GUID", m => m.shaders[0].guid = "not-a-guid");
             reject("duplicate", m => m.shaders = new[] {m.shaders[0], m.shaders[0]});
-            reject("too many", m => m.shaders = Enumerable.Range(0, 65).Select(i => new ShaderPackEntry {
+            reject("too many", m => m.shaders = Enumerable.Range(0, 257).Select(i => new ShaderPackEntry {
                 guid = i.ToString("x32"), name = "Test/" + i, assetPath = "Assets/Test" + i + ".shader"
             }).ToArray());
             reject("empty", m => m.shaders = new ShaderPackEntry[0]);

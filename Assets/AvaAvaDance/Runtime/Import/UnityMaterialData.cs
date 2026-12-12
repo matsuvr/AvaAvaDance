@@ -42,7 +42,15 @@ namespace AvaAvaDance.Import
             var result = new UnityMaterialData();
             bool root=false, saved=false, document=false, tags=false;
             string section=null, keywordSection=null;
-            int propertyCount=0, lines=0;
+            int propertyCount=0, lines=0, legacyKeywordCount=0;
+            void ReadLegacyKeywords(string value)
+            {
+                foreach (string token in value.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (++legacyKeywordCount > 64) throw Bad("Too many shader keyword tokens.");
+                    result.AddKeyword(token);
+                }
+            }
             TextureReference texture=null;
             var fields = new HashSet<string>(StringComparer.Ordinal);
             var properties = new HashSet<string>(StringComparer.Ordinal);
@@ -87,6 +95,11 @@ namespace AvaAvaDance.Import
                         else throw Bad("Unexpected material sequence.");
                         continue;
                     }
+                    if(keywordSection=="m_ShaderKeywords" && indent==4)
+                    {
+                        ReadLegacyKeywords(t);
+                        continue;
+                    }
                     if(keywordSection!=null && indent>2) throw Bad("Unsupported keyword indentation.");
                     if(indent==2)
                     {
@@ -103,10 +116,8 @@ namespace AvaAvaDance.Import
                         else if(key=="m_ShaderKeywords")
                         {
                             if(!fields.Add(key)) throw Bad("Duplicate keyword field.");
-                            string raw=Scalar(value);
-                            string[] tokens=raw.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
-                            if(tokens.Length>64) throw Bad("Too many shader keyword tokens.");
-                            foreach(string token in tokens) result.AddKeyword(token);
+                            ReadLegacyKeywords(Scalar(value));
+                            if (!value.StartsWith("\"") && !value.StartsWith("'")) keywordSection=key;
                         }
                         else if(key=="m_ValidKeywords" || key=="m_InvalidKeywords" || key=="disabledShaderPasses")
                         {

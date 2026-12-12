@@ -1,19 +1,28 @@
 -------------------------- MODULE DesktopStartup --------------------------
 VARIABLES mode, phase, workspace, allowMcp, mcpForcedOff, mcpState, bridge, screen, animating,
-          player, surface, snapshot
-vars == <<mode, phase, workspace, allowMcp, mcpForcedOff, mcpState, bridge, screen, animating,
-          player, surface, snapshot>>
+          player, surface, snapshot, hardware, requested, driver
+appVars == <<mode, phase, workspace, allowMcp, mcpForcedOff, mcpState, bridge, screen, animating,
+             player, surface, snapshot>>
+vars == <<appVars, hardware, requested, driver>>
 host == mode = "host"
 starting == host /\ screen = "splash"
 
 Init == /\ mode \in {"host", "batch", "player", "editor"}
+        /\ hardware \in BOOLEAN /\ requested \in {"auto", "warp", "adapter"}
+        /\ driver = IF mode \in {"host","batch"} THEN "pending" ELSE "external"
         /\ phase = "loading" /\ workspace = "none"
         /\ allowMcp \in BOOLEAN /\ mcpForcedOff \in BOOLEAN /\ mcpState = "off" /\ bridge = FALSE
         /\ screen = IF host THEN "splash" ELSE "none"
         /\ animating \in (IF host THEN BOOLEAN ELSE {FALSE})
         /\ player = "cold" /\ surface = (IF host THEN "pending" ELSE "private") /\ snapshot = FALSE
 
-Initialize == /\ phase = "loading" /\ mode \in {"host", "batch"}
+SelectDriver == /\ phase = "loading" /\ driver = "pending"
+                /\ driver' = IF requested = "adapter" THEN "adapter"
+                             ELSE IF requested = "warp" \/ ~hardware THEN "warp" ELSE "hardware"
+                /\ UNCHANGED <<mode, phase, workspace, allowMcp, mcpForcedOff, mcpState, bridge, screen,
+                               animating, player, surface, snapshot, hardware, requested>>
+
+Initialize == /\ phase = "loading" /\ mode \in {"host", "batch"} /\ driver # "pending"
               /\ phase' = "bindings" /\ workspace' = "model"
               /\ UNCHANGED <<mode, allowMcp, mcpForcedOff, mcpState, bridge, screen, animating, player, surface, snapshot>>
 
@@ -29,7 +38,7 @@ Decline == /\ phase = "loading" /\ mode \in {"player", "editor"}
 Settle == /\ starting /\ animating /\ animating' = FALSE
           /\ UNCHANGED <<mode, phase, workspace, allowMcp, mcpForcedOff, mcpState, bridge, screen, player, surface, snapshot>>
 
-AdvancePlayer == /\ starting /\ player \in {"cold", "drawing"}
+AdvancePlayer == /\ starting /\ driver # "pending" /\ player \in {"cold", "drawing"}
                  /\ player' = IF player = "cold" THEN "drawing" ELSE "done"
                  /\ UNCHANGED <<mode, phase, workspace, allowMcp, mcpForcedOff, mcpState, bridge, screen, animating, surface, snapshot>>
 
@@ -76,18 +85,23 @@ SetMcp(enabled) == /\ host /\ phase = "ready"
 Advance == Initialize \/ StartServices \/ Decline
 BindMcpOutcome == BindMcp("bound") \/ BindMcp("failed")
 PublishMcpOutcome == PublishMcp("available") \/ PublishMcp("failed")
-Next == Advance \/ Settle \/ AdvancePlayer \/ ShowPlayer \/ ParkPlayer \/ ReceiveSnapshot \/ Present
+AppStep == Advance \/ Settle \/ AdvancePlayer \/ ShowPlayer \/ ParkPlayer \/ ReceiveSnapshot \/ Present
         \/ DataError \/ Finish("failed") \/ Finish("closed") \/ CloseError
         \/ BindMcpOutcome \/ PublishMcpOutcome
         \/ SetMcp(TRUE) \/ SetMcp(FALSE)
         \/ (phase \in {"ready", "quitting", "ignored", "failed", "closed"} /\ UNCHANGED vars)
-Spec == Init /\ [][Next]_vars /\ WF_vars(Advance) /\ WF_vars(AdvancePlayer)
-        /\ WF_vars(ParkPlayer) /\ WF_vars(ReceiveSnapshot) /\ WF_vars(Present)
-        /\ WF_vars(BindMcpOutcome) /\ WF_vars(PublishMcpOutcome)
+Next == SelectDriver \/ (AppStep /\ UNCHANGED <<hardware, requested, driver>>)
+Spec == Init /\ [][Next]_vars /\ WF_vars(SelectDriver) /\ WF_appVars(Advance) /\ WF_appVars(AdvancePlayer)
+        /\ WF_appVars(ParkPlayer) /\ WF_appVars(ReceiveSnapshot) /\ WF_appVars(Present)
+        /\ WF_appVars(BindMcpOutcome) /\ WF_appVars(PublishMcpOutcome)
 
 WorkspaceIsModelOnly == /\ workspace \in {"none", "model"}
                         /\ (mode \in {"player", "editor"} => workspace = "none")
                         /\ (phase = "ready" => workspace = "model")
+GraphicsDriver == /\ (phase = "ready" => driver \in {"adapter","warp","hardware"})
+                  /\ (driver = "hardware" => hardware /\ requested = "auto")
+                  /\ (driver = "warp" => requested = "warp" \/ (~hardware /\ requested = "auto"))
+                  /\ (driver = "adapter" => requested = "adapter")
 CanForward == host /\ phase = "ready" /\ allowMcp /\ ~mcpForcedOff /\ mcpState = "available"
 HostedServices == /\ (mcpState # "off" => host /\ allowMcp /\ ~mcpForcedOff /\ bridge)
                   /\ (bridge = (host /\ phase = "ready"))

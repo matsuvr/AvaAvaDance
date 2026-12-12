@@ -165,6 +165,22 @@ namespace AvaAvaDance
             else { SyncControls(); RedrawOverlay(); }
         }
 
+        void SelectViewportTrack(MotionTrack track, bool shift, bool control)
+        {
+            if (!shift && !control)
+            {
+                SelectSceneTracks(track);
+                return;
+            }
+            var selection = SelectedRegistrationTracks().ToList();
+            if (shift && (control || !selection.Contains(track)))
+            {
+                SelectSceneTracks(track, selection);
+                return;
+            }
+            if (selection.Remove(track)) SelectSceneTracks(selection.LastOrDefault(), selection);
+        }
+
         void SetupViewportInput(WorkspaceNode target)
         {
             target.focusable=true;
@@ -196,14 +212,7 @@ namespace AvaAvaDance
                 {
                     var hit = PickBone(e.localPosition);
                     if (hit != null) {
-                        if(ribbonProfile ? e.ctrlKey : e.shiftKey){
-                            var prior=new List<BoneBinding>(boneSelection);
-                            if(prior.Count==0 && actor.selectedBone!=null)prior.Add(actor.selectedBone);
-                            if(prior.Contains(hit))prior.Remove(hit);else prior.Add(hit);
-                            var lead=prior.LastOrDefault();
-                            SelectTrack(lead?.Track);
-                            boneSelection.Clear();boneSelection.AddRange(prior);RedrawOverlay();
-                        }else SelectTrack(hit.Track);
+                        SelectViewportTrack(hit.Track, e.shiftKey, e.ctrlKey);
                         e.StopPropagation();return;
                     }
                 }
@@ -234,7 +243,7 @@ namespace AvaAvaDance
                 if (pick)
                 {
                     var track = PickSceneTrack(e.localPosition, out var owner, out _, includeRig: false);
-                    if (owner != null) SelectSceneTracks(track);
+                    if (owner != null) SelectViewportTrack(track, e.shiftKey, e.ctrlKey);
                 }
             });
             target.RegisterCallback<PointerCaptureOutEvent>(_ => { pickModelOnRelease = false; dragging = false; EndRigHandle(); });

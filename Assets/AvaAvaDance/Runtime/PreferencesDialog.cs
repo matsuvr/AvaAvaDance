@@ -64,6 +64,7 @@ namespace AvaAvaDance
             });
             if (NativeDesktopActive)
                 AddCategory("integrations", "外部連携", BuildMcpPreferences);
+            AddCategory("advanced", "詳細設定", BuildInferencePreferences);
             Select(initial);
 
             var footer = Box(body, "preferences-actions", "row");
@@ -81,6 +82,28 @@ namespace AvaAvaDance
                 CloseDialog();
             }).name = "preferences-save";
             Action(footer, "キャンセル", true, CloseDialog).name = "preferences-cancel";
+        }
+
+        const string InbetweenGpuPreference = "Inference.InbetweenGpu";
+        const string SuggestionGpuPreference = "Inference.SuggestionGpu";
+        static bool GpuEnabled(string key) => WorkspacePreferences.GetInt(key, 1) != 0;
+
+        Action BuildInferencePreferences(WorkspaceNode body)
+        {
+            body.Add(new Label("GPU アクセラレーション") { name = "preferences-section-title" });
+            var inbetween = new Toggle("AI中割りにGPUを使う") {
+                name = "preferences-inbetween-gpu", value = GpuEnabled(InbetweenGpuPreference)
+            };
+            var suggestion = new Toggle("モーション提案にGPUを使う") {
+                name = "preferences-suggestion-gpu", value = GpuEnabled(SuggestionGpuPreference)
+            };
+            body.Add(inbetween);
+            if (NativeDesktopActive) body.Add(suggestion);
+            return () =>
+            {
+                WorkspacePreferences.SetInt(InbetweenGpuPreference, inbetween.value ? 1 : 0);
+                if (NativeDesktopActive) WorkspacePreferences.SetInt(SuggestionGpuPreference, suggestion.value ? 1 : 0);
+            };
         }
 
         Action BuildUnitPreferences(WorkspaceNode body)

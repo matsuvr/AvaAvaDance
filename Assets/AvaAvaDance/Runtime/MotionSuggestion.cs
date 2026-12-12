@@ -240,7 +240,8 @@ namespace AvaAvaDance
                     return;
                 }
                 long request = ++motionSuggestionRequest;
-                if (Call(callback, MotionSuggestionProtocol.Start, Encoding.UTF8.GetBytes(prompt.value), frames, request,
+                int operation = GpuEnabled(SuggestionGpuPreference) ? MotionSuggestionProtocol.Start : MotionSuggestionProtocol.StartCpu;
+                if (Call(callback, operation, Encoding.UTF8.GetBytes(prompt.value), frames, request,
                     japaneseContext, out _) != MotionSuggestionProtocol.Ready)
                 {
                     info.text = AnimationLabel("前の処理が終わってから、もう一度実行してください。", "Try again when the previous request has finished.");

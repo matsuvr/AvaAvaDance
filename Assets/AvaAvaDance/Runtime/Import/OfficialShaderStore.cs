@@ -43,13 +43,14 @@ namespace AvaAvaDance.Import
                 return Path.GetFullPath(Path.Combine(Application.dataPath, "../ShaderPackages"));
             }
         }
-        public static string CacheDirectory(OfficialShaderRelease release) => Path.Combine(VerificationCacheRoot ?? Path.Combine(Application.persistentDataPath, "ShaderPackages"), release.Id, release.Version);
+        static string CacheRoot => VerificationCacheRoot ?? Path.Combine(Application.persistentDataPath, "ShaderPackages");
+        public static string CacheDirectory(OfficialShaderRelease release) => Path.Combine(CacheRoot, release.Id, release.Version);
 
         internal static void BeginPreload()
         {
             if (preloadTask != null) return;
             string payloadDir = PayloadDirectory;
-            string cacheRoot = VerificationCacheRoot ?? Path.Combine(Application.persistentDataPath, "ShaderPackages");
+            string cacheRoot = CacheRoot;
             preloadedPayloadDir = payloadDir;
             preloadedCacheRoot = cacheRoot;
             preloadTask = Task.Run(() =>
@@ -86,23 +87,16 @@ namespace AvaAvaDance.Import
 
         internal static bool PreloadCompleted => preloadTask == null || preloadTask.IsCompleted;
 
+        static Dictionary<string, PreloadedPack> CurrentPreload() =>
+            preloadTask != null &&
+            string.Equals(preloadedCacheRoot, CacheRoot, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(preloadedPayloadDir, PayloadDirectory, StringComparison.OrdinalIgnoreCase)
+                ? preloadTask.GetAwaiter().GetResult() : null;
+
         internal static int CountPreloadedPacks(ISet<string> alreadyRestored)
         {
-            string currentCache = VerificationCacheRoot ?? Path.Combine(Application.persistentDataPath, "ShaderPackages");
-            if (preloadTask != null &&
-                string.Equals(preloadedCacheRoot, currentCache, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(preloadedPayloadDir, PayloadDirectory, StringComparison.OrdinalIgnoreCase))
-            {
-                var results = preloadTask.GetAwaiter().GetResult();
-                int count = 0;
-                foreach (var release in OfficialShaderCatalog.All)
-                    if (!alreadyRestored.Contains(release.Id) &&
-                        results.TryGetValue(release.Id, out var pack) &&
-                        pack.Error == null && pack.Bytes != null)
-                        count++;
-                return count;
-            }
-            return -1;
+            return CurrentPreload()?.Count(pair => !alreadyRestored.Contains(pair.Key) &&
+                pair.Value.Error == null && pair.Value.Bytes != null) ?? -1;
         }
 
         static OfficialShaderPayload ReadPayloadMetadata(OfficialShaderRelease release, string payloadDir, out string pack, bool managedJson = false)
@@ -170,26 +164,19 @@ namespace AvaAvaDance.Import
 
         internal static void Restore(OfficialShaderRelease release, ShaderLibrary library)
         {
-            string currentCache = VerificationCacheRoot ?? Path.Combine(Application.persistentDataPath, "ShaderPackages");
-            if (preloadTask != null &&
-                string.Equals(preloadedCacheRoot, currentCache, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(preloadedPayloadDir, PayloadDirectory, StringComparison.OrdinalIgnoreCase))
+            var results = CurrentPreload();
+            if (results != null && results.Remove(release.Id, out var preloaded))
             {
-                var results = preloadTask.GetAwaiter().GetResult();
-                if (results.TryGetValue(release.Id, out var preloaded))
-                {
-                    results.Remove(release.Id);
-                    if (preloaded.Error != null) throw preloaded.Error;
-                    if (preloaded.Bytes != null) library.LoadVerifiedPack(release, preloaded.Bytes, preloaded.Digest, preloaded.ParsedPasses);
-                    return;
-                }
+                if (preloaded.Error != null) throw preloaded.Error;
+                if (preloaded.Bytes != null) library.LoadVerifiedPack(release, preloaded.Bytes, preloaded.Digest, preloaded.ParsedPasses);
+                return;
             }
             var bytes = ReadConsentedPack(release, out string digest);
             if (bytes != null) library.LoadVerifiedPack(release, bytes, digest);
         }
 
         static byte[] ReadConsentedPack(OfficialShaderRelease release, out string digest) =>
-            ReadConsentedPack(release, PayloadDirectory, VerificationCacheRoot ?? Path.Combine(Application.persistentDataPath, "ShaderPackages"), out digest);
+            ReadConsentedPack(release, PayloadDirectory, CacheRoot, out digest);
 
         internal static byte[] ReadConsentedPack(OfficialShaderRelease release, string payloadDir, string cacheRoot, out string digest, bool managedJson = false)
         {

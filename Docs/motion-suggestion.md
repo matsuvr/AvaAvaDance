@@ -16,7 +16,7 @@ python Tools/restore_motion_suggestion.py
 
 推論のC#実装は `Native/Desktop/Windows/KimodoConditionEncoder.cs`、`LlamaNative.cs`、`KimodoMotionSuggestion.cs` にあります。旧学習フォルダーや別プロセス、Pythonランタイムに依存しません。
 
-発行時に3つのモデルを `models/motion_suggestion`、Windows DLL を `runtimes/win-x64/native`、ライセンスを `licenses` に配置します。ライセンス文書の原本は [ThirdPartyNotices/MotionSuggestion](../ThirdPartyNotices/MotionSuggestion) と ONNX Runtime NuGet パッケージにあります。テキスト条件付けと Kimodo 推論は、配布版のプロセス内で実行します。
+発行時に3つのモデルを `models/motion_suggestion`、Windows DLL を `runtimes/win-x64/native`、ライセンスを `licenses` に配置します。ライセンス文書の原本は [ThirdPartyNotices/MotionSuggestion](../ThirdPartyNotices/MotionSuggestion) と ONNX Runtime NuGet パッケージにあります。テキスト条件付けはCPUで、Kimodoの反復推論は既定でGPUを使って、配布版のプロセス内で実行します。GPUにはUnityと共有のDirectML対応ランタイム（`AvaAvaDance_Data/Plugins/x86_64`）を使います。GPUが利用できない場合と、「プリファレンス」の「詳細設定」でモーション提案のGPUをオフにした場合はCPUを使います。
 
 ## ローカルで確認する
 

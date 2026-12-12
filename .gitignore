@@ -27,6 +27,8 @@
 !/Assets/Scenes.meta
 !/Assets/Plugins/x86_64.meta
 !/Assets/Plugins/AssetsTools.NET.dll.meta
+!/Assets/Plugins/TinyEXR.NET.dll.meta
+!/Assets/Plugins/ICSharpCode.SharpZipLib.dll.meta
 !/Assets/Plugins/x86_64/*.dll.meta
 !/Assets/Scenes/*.unity
 !/Assets/Scenes/*.unity.meta
@@ -67,17 +69,15 @@
 !/Assets/AvaAvaDance/Resources/*.tss
 !/Assets/AvaAvaDance/Resources/*.tss.meta
 !/Assets/AvaAvaDance/Resources/MPLUS1p-Regular.ttf.meta
-# Embedded compiler source, shader lookup data and license notices.
-!/Assets/AvaAvaDance/Resources/PackageShaderBuilder.txt
-!/Assets/AvaAvaDance/Resources/PackageShaderBuilder.txt.meta
+# Runtime shader asset schema, lookup data and license notices.
+!/Assets/AvaAvaDance/Resources/ShaderAssetSchema.bytes
+!/Assets/AvaAvaDance/Resources/ShaderAssetSchema.bytes.meta
 !/Assets/AvaAvaDance/Resources/MotionBricksSoma.json
 !/Assets/AvaAvaDance/Resources/MotionBricksSoma.json.meta
 !/Assets/AvaAvaDance/Resources/ShaderLicenses/ShaderNames.txt
 !/Assets/AvaAvaDance/Resources/ShaderLicenses/ShaderNames.txt.meta
 !/Assets/AvaAvaDance/Resources/ShaderLicenses/vrm.txt
 !/Assets/AvaAvaDance/Resources/ShaderLicenses/vrm.txt.meta
-!/Assets/AvaAvaDance/Resources/ShaderLicenses/liltoon.txt
-!/Assets/AvaAvaDance/Resources/ShaderLicenses/liltoon.txt.meta
 
 !/Packages/
 !/Packages/manifest.json
@@ -132,9 +132,7 @@
 !/Tools/export_kimodo.py
 !/Tools/restore_inputs.py
 !/Tools/restore_motion_suggestion.py
-!/Tools/restore_liltoon.py
 !/Tools/restore_official_shaders.py
-!/Tools/LilToonPackBuilder.cs
 
 # Reproducible local verification inputs.
 !/AGENTS.md
@@ -178,6 +176,10 @@
 !/Tests/check_motion_suggestion.py
 !/Tests/check_motion_materials.py
 !/Tests/check_motion_cleanup.py
+!/Tests/check_vpm_install.py
+!/Tests/check_poiyomi.py
+!/Tests/check_avatar_shader_parity.py
+!/Tests/AvatarShaderReference.cs
 !/Tests/check_vmc_capture.py
 !/Tests/check_foot_ik.py
 !/Tests/check_movie_output.py
@@ -188,11 +190,15 @@
 !/Tests/make_inbetween_fixture.py
 !/Tests/make_smoke_package.py
 !/Tests/make_spring_bone_fixture.py
-!/Tests/liltoon-lts.unitypackage
+!/Tests/grab-material.unitypackage
+!/Tests/GrabFixture.avadshader
+!/Tools/PackageShaderBuilder.cs
 
 # Third-party license notices included with the application.
 !/ThirdPartyNotices/
 !/ThirdPartyNotices/AssetsTools.NET-LICENSE.txt
+!/ThirdPartyNotices/TinyEXR.NET-LICENSE.txt
+!/ThirdPartyNotices/SharpZipLib-LICENSE.txt
 !/ThirdPartyNotices/Effekseer.txt
 !/ThirdPartyNotices/LibreSVIP-MIT.txt
 !/ThirdPartyNotices/MPLUS1p-OFL.txt
@@ -209,6 +215,7 @@
 !/ThirdPartyNotices/UniGLTF-LICENSE.txt
 !/ThirdPartyNotices/UniVRM-LICENSE.txt
 !/ThirdPartyNotices/Unity-Companion-License.txt
+!/ThirdPartyNotices/Unity-PostProcessing.txt
 !/ThirdPartyNotices/Unity-Trademarks.txt
 !/ThirdPartyNotices/Unity-Mathematics-LICENSE.txt
 !/ThirdPartyNotices/Unity-Mathematics-Noise-LICENSE.txt

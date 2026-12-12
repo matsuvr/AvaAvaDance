@@ -30,7 +30,8 @@
     <Compile Include="../../Native/Desktop/Windows/Kimodo*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../../Native/Desktop/Windows/LlamaNative.cs" Link="LlamaNative.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/MotionSuggestionProtocol.cs" Link="MotionSuggestionProtocol.cs" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.32.0" />
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/InferenceGpu.cs" Link="InferenceGpu.cs" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.24.4" />
     <Compile Include="../../Native/Desktop/Windows/Mcp*.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

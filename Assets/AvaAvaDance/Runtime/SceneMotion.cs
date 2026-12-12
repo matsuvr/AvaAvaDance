@@ -24,6 +24,7 @@ namespace AvaAvaDance
 
         void BuildTransformBar(WorkspaceNode parent)
         {
+            parent.Add(new Label("Transform") { name = "camera-transform" });
             var bar = Box(parent, "transform-bar", "row", "transform-bar");
             channelStatus = Box(parent, "", "row", "channel-legend");
             foreach (var item in new[] { ("登録済み", "channel-key"), ("未登録変更", "channel-draft"), ("編集不可", "channel-locked") })
@@ -47,22 +48,27 @@ namespace AvaAvaDance
         {
             Action(bar,"現在位置を記憶",true,()=>bookmark.value=frame).tooltip="現在フレームを右の移動先欄にコピーします。";
             bookmark=new IntegerField {tooltip="移動先フレーム",isDelayed=true}; bar.Add(bookmark);
-            Action(bar,"移動",true,()=>SetFrame(bookmark.value)).tooltip="移動先欄のフレームを表示します（G）。";
+            Action(bar,"移動",true,()=>SetFrame(bookmark.value)).tooltip="移動先欄のフレームを表示します。";
         }
 
         void BuildSceneControls(WorkspaceNode bottom)
         {
             cameraPanel = Panel(bottom, "camera", "カメラ操作");
-            var options = Box(cameraPanel, "camera-options", "row");
+            var lens = AttributeGroup(cameraPanel, "画角");
+            var options = Box(lens, "camera-options", "row");
             Action(options, "初期化", true, () => EditCameraPose(CameraPose.Initial));
             perspective = new Toggle("パース"); options.Add(perspective);
             perspective.RegisterValueChangedCallback(e =>
             {
                 var pose = EditingCamera.Current; pose.Perspective = e.newValue; EditCameraPose(pose);
             });
-            cameraPanel.Add(new Label("視野角"));
-            fov = new SliderInt(1, 135) { showInputField = true };
-            cameraPanel.Add(fov);
+            lens.Add(new Label("FOV (°)"));
+            var fieldRow = Box(lens, "field-of-view", "row", "camera-attribute");
+            fov = new SliderInt(1, 135) { showInputField = true, name = "camera-fov" };
+            fieldRow.Add(fov);
+            fieldOfViewMark = Action(fieldRow, "◇", true, () => RegisterKey(EditingCamera));
+            fieldOfViewMark.name = "key-camera-pose";
+            fieldOfViewMark.AddToClassList("attribute-key");
             BindDraftSlider(fov, () => EditingCamera, () => EditingCamera.Target == null);
             fov.RegisterValueChangedCallback(e =>
             {
@@ -70,7 +76,6 @@ namespace AvaAvaDance
                 navigationView = null;
                 EditDraftSlider(fov, EditingCamera, pose, EditingCamera.Target == null);
             });
-            Action(cameraPanel, "登録", true, () => RegisterKey(EditingCamera));
             BuildCameraFinishInspector(cameraPanel);
 
             lightPanel = Panel(bottom, "light", "照明操作");
@@ -125,6 +130,7 @@ namespace AvaAvaDance
             cameraTrack = new MotionTrack<CameraPose>("カメラ", CameraPose.Initial, CameraPose.Blend, _ => ApplyView());
             lightTrack = new MotionTrack<LightPose>("照明", LightPose.Initial, LightPose.Blend, ApplyLight);
             sceneTracks.Add(cameraTrack); sceneTracks.Add(lightTrack); sceneSelection = cameraTrack;
+            BuildFinishTracks();
             cameraTrack.Seek(0); lightTrack.Seek(0);
         }
 
@@ -145,7 +151,7 @@ namespace AvaAvaDance
                     Mathf.Abs(direction.normalized.y) > .999f ? Vector3.forward : Vector3.up);
         }
 
-        CameraPose ActiveView => modelMode && !playing && !exporting && !useCameraView && !viewOptions.follow ? modelView : EditingCamera.Current;
+        CameraPose ActiveView => modelMode && !playing && !exporting && !useCameraView && !viewOptions.follow ? modelView : ViewCamera.Current;
 
         void ApplyView()
         {
@@ -169,6 +175,7 @@ namespace AvaAvaDance
                     previewCamera.orthographicSize /= fraction;
                 }
             }
+            PreparePostEffects();
             if (!exporting) RefreshViewportTitle();
             RedrawOverlay();
         }

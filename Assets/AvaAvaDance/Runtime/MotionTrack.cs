@@ -11,6 +11,8 @@ namespace AvaAvaDance
         internal readonly HashSet<int> MaterialGuards = new();
         protected MotionTrack(string name) { Name = name; }
         public abstract IList<int> Frames { get; }
+        internal virtual bool ProtectFirstKey => true;
+        internal bool HasFixedOrigin => ProtectFirstKey && Target == null;
         internal virtual bool EnabledKey(int frame)=>true;
         internal bool SamplesKey(int frame) => EnabledKey(frame) || KeyAt(frame) is CameraPose pose && pose.HasBoundary;
         public abstract void Seek(float frame);
@@ -61,7 +63,7 @@ namespace AvaAvaDance
         public abstract void Restore(object value);
         public abstract object CurrentValue { get; }
         public abstract void Write(int frame, object value);
-        public int LastFrame => Layers.Count==0 ? Frames[Frames.Count - 1] : CompositionEnd;
+        public int LastFrame => Layers.Count != 0 ? CompositionEnd : Frames.Count == 0 ? 0 : Frames[Frames.Count - 1];
     }
 
     internal sealed class MotionTrack<T> : MotionTrack where T : struct

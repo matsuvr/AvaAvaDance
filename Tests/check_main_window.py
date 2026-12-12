@@ -115,9 +115,9 @@ def check_initial_ui(hwnd):
 
 
 @contextmanager
-def launch(application, directory, case, *, env=None):
+def launch(application, directory, case, *, env=None, args=()):
     log = directory / (case + ".log")
-    process = subprocess.Popen([application, "-logFile", log, "-avaSmokeOutput", directory], env=env)
+    process = subprocess.Popen([application, "-logFile", log, "-avaSmokeOutput", directory, *args], env=env)
     try:
         deadline = time.monotonic() + 50
         while time.monotonic() < deadline and process.poll() is None:

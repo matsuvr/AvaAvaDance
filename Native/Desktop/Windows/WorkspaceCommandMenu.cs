@@ -45,7 +45,7 @@ internal sealed partial class WorkspaceView
                     if (at >= 0) header = header.Insert(at, "_");
                 }
                 var entry = new MenuItem { Header = header, IsEnabled = Flag(row, "enabled", true),
-                    IsChecked = Flag(row, "checked") };
+                    IsChecked = Flag(row, "checked"), InputGestureText = String(row, "shortcut") };
                 AutomationProperties.SetName(entry, label);
                 AutomationProperties.SetAutomationId(entry, String(row, "name"));
                 var tip = Locale.Message(String(row, "tip"));

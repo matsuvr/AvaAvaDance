@@ -26,11 +26,13 @@ namespace AvaAvaDance
             return null;
         }
 
-        bool HasSceneFieldContext(WorkspaceNode e) => ContextChannel(e) >= 0 || InspectorContextTrack(e) != null;
+        bool HasSceneFieldContext(WorkspaceNode e) => ContextChannel(e) >= 0 || FinishField(e) >= 0 || InspectorContextTrack(e) != null;
 
         void AddSceneContext(DesktopContext ctx)
         {
             var e = ctx.element;
+            int channel = FinishField(e);
+            if (channel >= 0) { AddFinishContext(ctx, channel); return; }
             int axis = ContextChannel(e);
             if (axis >= 0) { AddChannelContext(ctx, axis); return; }
             if (InScenePanel(outliner, e) && !InScenePanel(outlinerSearch, e))

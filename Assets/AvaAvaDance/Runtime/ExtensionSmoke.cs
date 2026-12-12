@@ -97,7 +97,7 @@ namespace AvaAvaDance
                     return;
                 }
                 var assets=Import.UnityPackageReader.Read(pathName);
-                var avatar=assets.First(a=>a.HasAsset && a.Path.EndsWith(".fbx",StringComparison.OrdinalIgnoreCase));
+                var avatar=assets.First(a=>a.HasFile(".fbx"));
                 ImportModel(avatar,assets,Import.PackageAvatar.LegacyPrefab(assets,avatar));
             }
             LoadSource(spec.package);var material=scope.Materials().First();

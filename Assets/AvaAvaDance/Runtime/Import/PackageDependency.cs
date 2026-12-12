@@ -41,7 +41,7 @@ namespace AvaAvaDance.Import
             else if (source != null)
             {
                 item.Name=Path.GetFileNameWithoutExtension(source.Path);
-                if (source.HasAsset && source.Path.EndsWith(".shader",StringComparison.OrdinalIgnoreCase))
+                if (source.HasFile(".shader"))
                 {
                     string header=Encoding.UTF8.GetString(source.Data,0,Math.Min(source.Data.Length,65536));
                     var match=Regex.Match(header,@"(?m)^[ \t\uFEFF]*Shader\s+""([^""\r\n]{1,256})""");

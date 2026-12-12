@@ -70,9 +70,10 @@ python Tools/verify_local.py desktop-workflow desktop-host --desktop 'C:\検査�
 | 文書 | 差分を読み、変更したリンク先やコマンド名を確認する。 |
 | 画面の文言、余白、色 | 対象画面で表示を確認する。幅や配置を変えた場合は狭い画面でも確認する。 |
 | キー編集、再生、Undo | 時間伸縮なら `retiming`、再生範囲の計算なら `playback`。Unity 上の姿勢や履歴まで変わる場合は、対象操作を含む Player 検査を選ぶ。 |
+| 演出タイムライン | `workspace-editing` でボーンと仕上げの同時編集、`post-effects` で仕上げの評価、`lyric-video` で歌詞の編集・再読込・書き出しを確認する。 |
 | 保存、インポート、物理 | ファイル置換は `file-io`、VRM の制約は `vrm-constraints`。保存失敗を直したときは、失敗後の元ファイルも照合する。 |
 | WPF の入力、ウィンドウ | 入力キューは `wpf-rendering`、配置の復元は `desktop-placement`。IME や右から左に書く言語の入力に影響するときは該当言語を確認する。 |
-| 描画、動画・音声 | 描画は固定フレームの表示、動画出力は `movie` で変更した画素や音声の同期を確認する。 |
+| 描画、動画・音声 | `post-effects` と `post-effects-warp` で GPU と CPU それぞれの静止画と、カメラが動く動画のモーションブラー・TAA を画素で検査する。`movie` で動画と音声の同期を確認する。 |
 | メモリ、応答性 | 再読込のメモリは `repeated-open`、起動時間は `startup` で変更前後を同じ条件で測る。 |
 | 起動、DLL、インストーラー | WPF の通常起動は `desktop-host`、バッチ起動は `desktop-batch`。配布候補はインストール後に受入手順を実行する。 |
 

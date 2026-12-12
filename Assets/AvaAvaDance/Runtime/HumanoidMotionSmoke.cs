@@ -22,7 +22,7 @@ namespace AvaAvaDance
             else
             {
                 var assets=UnityPackageReader.Read(avatarPath);
-                var models=assets.Where(a=>a.HasAsset && a.Path.EndsWith(".fbx",StringComparison.OrdinalIgnoreCase)).ToArray();
+                var models=assets.Where(a=>a.HasFile(".fbx")).ToArray();
                 var selected=PackageAvatar.Choices(assets,models).Single();
                 ImportModel(selected.Model,assets,selected.Prefab);
             }
@@ -137,7 +137,7 @@ namespace AvaAvaDance
             bone.Track.Write(12, BonePose.Rest);
 
             var package = UnityPackageReader.Read(packagePath);
-            var model = package.First(a => a.HasAsset && a.Path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase));
+            var model = package.First(a => a.HasFile(".fbx"));
             ImportModel(model, package, PackageAvatar.LegacyPrefab(package, model));
             var target = actor;
             var outputBone = target.bones.Single(b => b.RigJointIndex == bone.RigJointIndex);

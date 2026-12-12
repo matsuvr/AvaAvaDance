@@ -81,14 +81,15 @@ namespace AvaAvaDance
         WorkspaceNode graphCanvas;
 
         IEnumerable<(int end,Rect bounds)> CurveSegments(WorkspaceNode graph, TimeWindow window){
-            if(!(selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<CameraPose> || selectedTrack is MotionTrack<float>))yield break;
+            if(!SupportsCurve(selectedTrack))yield break;
             int first=window?.First??firstFrame;
             float spacing=window?.Spacing??FrameWidth;
             if(selectedTrack.Target?.clips.Count>0 && selectedTrack.LocalTime(frame,out int sourceTime))first+=sourceTime-frame;
             float width=graph.contentRect.width,height=Mathf.Max(1,graph.contentRect.height-12);
             var keys = selectedTrack.EditFrames;
-            for (int i = Math.Max(1, keys.LowerBound(first)); i < keys.Count; i++) {
-                int previous = keys[i - 1], end = keys[i];
+            int start = selectedTrack is FinishTrack { FromBaseline: true } && keys.Count > 0 && keys[0] > 0 ? 0 : 1;
+            for (int i = Math.Max(start, keys.LowerBound(first)); i < keys.Count; i++) {
+                int previous = i == 0 ? 0 : keys[i - 1], end = keys[i];
                 float right=(end-first+.5f)*spacing;
                 float left=(previous-first+.5f)*spacing;
                 if(left>=width)yield break;
@@ -148,9 +149,9 @@ namespace AvaAvaDance
                     int previous = keys.LowerBound(to) - 1;
                     if (previous >= 0) from = keys[previous];
                 }
-                var choice=box.Q<DropdownField>("curve-axis");if(choice.choices.Count!=curveChannel.choices.Count)choice.choices=curveChannel.choices.ToList();
+                var choice=box.Q<DropdownField>("curve-axis");if(!choice.choices.SequenceEqual(curveChannel.choices))choice.choices=curveChannel.choices.ToList();
                 choice.style.width = box == inlineCurve ? 105 : NameWidth;
-                choice.SetValueWithoutNotify(curveChannel.value);choice.SetEnabled(selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<CameraPose> || selectedTrack is MotionTrack<float>);
+                choice.SetValueWithoutNotify(curveChannel.value);choice.SetEnabled(SupportsCurve(selectedTrack));
                 box.Q<Label>("curve-interval").text=editable?selectedTrack.Name+"　"+(selectedTrack.Target?.clips.Count>0?"ソース ":"")+from+" ～ "+to:"補間を編集するキーを選択";
                 box.Q("segment").MarkDirtyRepaint();
             }

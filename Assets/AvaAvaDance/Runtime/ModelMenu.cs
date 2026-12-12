@@ -149,7 +149,8 @@ namespace AvaAvaDance
             Action(body,"閉じる",true,CloseDialog);
         }
         string EnglishName(string name)=>actor.modelOverrides.names.Find(n=>n.name==name)?.english??name;
-        string DisplayName(MotionTrack track)=>englishMenus && actor.modelTracks.Contains(track)?EnglishName(track.Name):track.Name;
+        string DisplayName(MotionTrack track) => track == cameraTrack ? "撮影カメラ A" :
+            englishMenus && actor.modelTracks.Contains(track) ? EnglishName(track.Name) : track.Name;
         void EditModelNames()
         {
             ShowDialog("英語名編集",out var body);

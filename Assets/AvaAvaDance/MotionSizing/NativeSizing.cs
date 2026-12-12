@@ -96,7 +96,7 @@ namespace Ava.MotionSizing
             for (int i = 0; i < a.Joints.Length; i++) {
                 if (a.Tracks[i] == null) continue;
                 int dest = sameIndices ? i : b.Match(a, i);
-                if (dest >= 0 && b.Tracks[dest] != null && !mapping.ContainsKey(dest)) mapping.Add(dest, i);
+                if (dest >= 0 && b.Tracks[dest] != null) mapping.TryAdd(dest, i);
             }
             if(mapping.Count==0)throw new ArgumentException("対応する編集可能ボーンがありません。");
             var ordered=mapping.OrderBy(pair=>Depth(b,pair.Key)).ToArray();

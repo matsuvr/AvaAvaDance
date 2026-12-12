@@ -71,6 +71,8 @@ namespace AvaAvaDance
             public CameraPose editorView;
             public MovieSettings output;
             public ViewOptions display;
+            public int finishVersion;
+            public FinishChannelData[] finishChannels;
             public List<AccessoryData> accessories;
             public BoneLink[] constraints;
             public int screenMode;
@@ -126,6 +128,7 @@ namespace AvaAvaDance
             var p=new Project {
                 bookmarkNotes=bookmarkMemos.OrderBy(p=>p.Key).Select(p=>new BookmarkNote{frame=p.Key,memo=p.Value}).ToArray(),bookmarks=bookmarks.ToArray(),selected=selectedState, extensionPayload=new Dictionary<string,byte[]>(extraEntries),
                 mainLight=mainLamp,materialLooks=CaptureMaterialLooks(),
+                finishVersion=1, finishChannels=includeKeys ? CaptureFinishChannels() : null,
                 lamps=additionalLights.Select(l => l.Settings).ToArray(),additionalLights=CaptureAdditionalLights(),accessories=props.Select(a=>a.Data).ToList(),constraints=externalParents.ToArray(),screenMode=screenMode,
                 display=JsonUtility.FromJson<ViewOptions>(JsonUtility.ToJson(viewOptions)), image=imageBytes, video=videoBytes,
                 shaderCount=shaderLibrary.ProjectPackCount, frame=frame, selection=selectedTrack?.Name,
@@ -176,6 +179,9 @@ namespace AvaAvaDance
             {
                 foreach (var track in owner == null ? sceneTracks : owner.modelTracks)
                 {
+                    if (track.Layers.Count == 0 && track.Frames.Count == 1 &&
+                        (track == shotTrack && Equals(track.KeyAt(0), 0f) ||
+                        (track == cameraB || track == cameraC) && Equals(track.KeyAt(0), CameraPose.Initial))) continue;
                     var stamp = trackFingerprints.GetValue(track, _ => new TrackFingerprint());
                     long sources = track is MotionTrack<AccessoryPose> ? sourceRevision : 0;
                     if (stamp.digest == null || stamp.revision != track.Revision || stamp.id != track.Id || stamp.sources != sources)
@@ -191,6 +197,7 @@ namespace AvaAvaDance
                 }
             }
             await AppendTracks(null);
+            foreach (var track in finishTracks) if (track.Frames.Count > 0) signature.Append('|').Append(track.Fingerprint(hash));
             foreach (var model in drawOrder) await AppendTracks(model);
             return signature.ToString();
         }
@@ -348,6 +355,8 @@ namespace AvaAvaDance
             status.text="保存 1/4　シーンと編集内容を取得中…";
             await caller.NextFrame();
             cancellation.ThrowIfCancellationRequested();
+            ClearFinishDrafts();
+            CancelCutDrag();
             var project = await CaptureProjectAsync(false, caller);
             await WriteProjectFileAsync(path, project, caller, cancellation);
             status.text="保存 4/4　保存内容を確認中…";
@@ -510,6 +519,8 @@ namespace AvaAvaDance
                 !float.IsFinite(p.groundBrightness) || p.groundBrightness<0 || p.groundBrightness>2 || !float.IsFinite(p.volume) || p.volume<0 || p.volume>1)throw new InvalidDataException("プロジェクト設定が不正です。");
             if (p.mainLight != null && (!ValidLamp(p.mainLight) || p.mainLight.type != 0)) throw new InvalidDataException("主照明の設定が不正です。");
             ValidateMaterialLooks(p.materialLooks);
+            if (p.finishVersion < 0 || p.finishVersion > 1) throw new InvalidDataException("撮影の仕上げのバージョンが不正です。");
+            ValidateFinishChannels(p.finishChannels);
             if (p.mix != null) {
                 if (p.mix.Length > MaxMixTracks || p.mix.Any(t => t == null || !Guid.TryParseExact(t.id, "N", out _) ||
                     t.start < 0 || t.start > MaxFrame || !float.IsFinite(t.gain) || t.gain < 0 || t.gain > 1) ||
@@ -576,7 +587,9 @@ namespace AvaAvaDance
                 try { await ApplyProjectAsync(p,packs,clip,amplitudes,caller,shaderDigests); }
                 catch when (!cancellation.IsCancellationRequested) {
                     await ApplyProjectAsync(before,priorPacks,oldClip,oldPeaks,caller);
-                    MotionTrack Map(MotionTrack track) => (priorModelTracks.TryGetValue(track,out string id)?drawOrder.First(a=>a.id==id).modelTracks:sceneTracks.Concat(retainedLights.Select(l=>l.Track)))
+                    RestoreSessionSelection(before);
+                    MotionTrack Map(MotionTrack track) => IsFinishTimelineTrack(track) || IsLyricTimelineTrack(track) ? track :
+                        (priorModelTracks.TryGetValue(track,out string id)?drawOrder.First(a=>a.id==id).modelTracks:sceneTracks.Concat(retainedLights.Select(l=>l.Track)))
                         .First(t=>t.Name==track.Name && t.GetType()==track.GetType());
                     KeyChange Remap(KeyChange change) { if (change.Track!=null) change.Track=Map(change.Track); return change; }
                     foreach(var group in undoBefore.Reverse())undo.Push(group.Select(Remap).ToArray());
@@ -586,7 +599,8 @@ namespace AvaAvaDance
                     RefreshKeyButtons(); throw;
                 }
                 ReleaseInactiveSceneLights();
-                if(oldClip!=null)Destroy(oldClip);clip=null;projectPath=path;NotifyProject(projectOpened,path);await MarkSavedAsync(caller);
+                if(oldClip!=null)Destroy(oldClip);clip=null;projectPath=path;NotifyProject(projectOpened,path);
+                RestoreSessionSelection(p); await MarkSavedAsync(caller);
                 status.text="プロジェクト読込　"+Path.GetFileName(path);
             } finally {
                 if(clip!=null)Destroy(clip);
@@ -605,7 +619,11 @@ namespace AvaAvaDance
 
         void RestoreView(Project p)
         {
+            CancelCutDrag();
+            selectedCut = -1;
+            previewOutput = false;
             viewOptions = p.display ?? new ViewOptions();
+            RestoreFinishChannels(p.finishChannels, p.finishVersion == 0);
             RestoreTargetFollow();
             SetBackdrop(viewOptions.imageName,p.image,false); SetBackdrop(viewOptions.videoName,p.video,true);
             if(viewOptions.shadowTint.a<=0)viewOptions.shadowTint=Color.white;
@@ -668,7 +686,7 @@ namespace AvaAvaDance
             soundtrack.Stop(); soundtrack.clip=clip; soundtrack.volume=p.volume;soundVolume.SetValueWithoutNotify(p.volume);muteWave=p.mute;scrubSound=p.scrub;
             peaks=amplitudes;waveform.MarkDirtyRepaint();
             movie=p.output;RestoreTransportSettings(p.start,p.end,p.repeat);gridToggle.value=p.grid;
-            ChangeMode(p.modelMode);SelectTrack(VisibleTracks.Find(t=>t.Name==p.selection)??VisibleTracks.FirstOrDefault());
+            ChangeMode(p.modelMode);SelectTrack(MotionRows.Find(t=>t.Name==p.selection)??MotionRows.FirstOrDefault());
             BindLinks(p.constraints??Array.Empty<BoneLink>());ResetHistory();InvalidateDynamics();SetFrame(p.frame);
             RestoreMotion(p.sceneDraft,false,true);
             var current=actor;
@@ -676,6 +694,11 @@ namespace AvaAvaDance
                 if(p.others!=null)foreach(var m in p.others){actor=drawOrder.First(a=>a.id==m.id);RestoreMotion(m.modelDraft,true,true);RefreshRigPreview();}
             } finally {actor=current;}
             if(actor.avatar!=null)RestoreMotion(p.modelDraft,true,true);
+            RefreshRigPreview(); RestoreSolvedPose(); ApplyView(); SyncControls(); RefreshKeyButtons(); RefreshTimelineLabels(); RedrawOverlay();
+        }
+
+        void RestoreSessionSelection(Project p)
+        {
             if(p.selected?.active!=null)
             {
                 var tracks=VisibleTracks.ToDictionary(t=>t.Id);
@@ -688,7 +711,7 @@ namespace AvaAvaDance
                 rangeSelected=p.selected.range;
                 foreach(var key in p.selected.keys??Array.Empty<SelectedKeyState>())if(key?.track!=null && tracks.TryGetValue(key.track,out var track) && track.EditKey(key.frame)!=null)selectedKeys.Add((track,key.frame));
             }
-            RefreshRigPreview(); RestoreSolvedPose(); ApplyView(); SyncControls();RefreshKeyButtons();RefreshTimelineLabels();RedrawOverlay();
+            RefreshKeyButtons(); RefreshTimelineLabels(); RedrawOverlay();
         }
     }
 }

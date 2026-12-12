@@ -81,7 +81,12 @@ namespace AvaAvaDance
             ChangeMode(true);
             var owner = actor;
             var hip = owner.bones.Single(b => b.Joint == owner.humanBones[HumanBodyBones.Hips]).Track;
-            if (!prefab) await CheckInsertedPoseGap(owner, hip);
+            if (!prefab)
+            {
+                WorkspacePreferences.SetInt(InbetweenGpuPreference, 0);
+                await CheckInsertedPoseGap(owner, hip);
+            }
+            WorkspacePreferences.SetInt(InbetweenGpuPreference, prefab ? 0 : 1);
             var arm = owner.bones.Single(b => b.Joint == owner.humanBones[HumanBodyBones.LeftUpperArm]).Track;
             var knee = owner.bones.Single(b => b.Joint == owner.humanBones[HumanBodyBones.LeftLowerLeg]).Track;
             int[] authored = { 12, 35, 39, 42, 112, 138, 158 };
@@ -106,13 +111,13 @@ namespace AvaAvaDance
             var before = protectedTimes.Select(hip.Sample).ToArray();
             var previousArm = arm.Sample(25);
             int previous = undo.Count;
-            StartCoroutine(RunInbetween(owner, anchors, prefab, true, true, prefab, false, prefab));
+            StartCoroutine(RunInbetween(owner, anchors, prefab, true, true, prefab));
             inbetweenCancel?.Cancel();
             while (inbetweenCancel != null) await Task.Yield();
             InbetweenCheck(undo.Count == previous && hip.Layers.Count == 0, "Cancelled generation modified the project.");
 
             var clock = Stopwatch.StartNew();
-            StartCoroutine(RunInbetween(owner, anchors, prefab, true, true, prefab, false, prefab,
+            StartCoroutine(RunInbetween(owner, anchors, prefab, true, true, prefab,
                 (stage, ms) => Debug.Log($"AVA_INBETWEEN_STAGE {(prefab ? "prefab" : "VRM")} {stage}_ms={ms:F2}")));
             while (inbetweenCancel != null) await Task.Yield();
             InbetweenCheck(undo.Count == previous + 1 && hip.Layers.Count == 0 && arm.Layers.Count == 0,
@@ -159,7 +164,7 @@ namespace AvaAvaDance
                 "A modified guard was not treated as an authored pose.");
             ApplyHistory(false);
             int history = undo.Count;
-            StartCoroutine(RunInbetween(owner, bounds, false, true, true, true, false, true, gap: true));
+            StartCoroutine(RunInbetween(owner, bounds, false, true, true, true, gap: true));
             while (inbetweenCancel != null) await Task.Yield();
             InbetweenCheck(undo.Count == history + 1 && !hip.MaterialGuards.Contains(9) && !hip.MaterialGuards.Contains(17) &&
                 SameInbetweenPose(hip.Sample(8), left) && SameInbetweenPose(hip.Sample(18), right),

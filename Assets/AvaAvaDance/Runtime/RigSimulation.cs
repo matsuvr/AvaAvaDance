@@ -242,6 +242,7 @@ namespace AvaAvaDance
             ForEachActor(calculationOrder,()=>EvaluateActor(time,running));
             ApplyLinks();
             foreach (var owner in calculationOrder) ApplyVrmNodeConstraints(owner);
+            foreach(var track in compositionTracks)track.Seek(time);
             foreach(var track in sceneTracks)track.Seek(time);
             EmitEvaluation(EvaluationStage.AfterSceneAndAccessories,time);
             visibilityToggle.SetValueWithoutNotify(actor.avatar!=null && actor.avatar.activeSelf);

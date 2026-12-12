@@ -36,7 +36,9 @@ namespace AvaAvaDance
 
         void RegisterSelection()
         {
-            if (RegistersSelectedSet) CommitKeys(SelectedRegistrationTracks().SelectMany(RegistrationEdits));
+            if (channelOwner == selectedTrack && channelSelection.Count > 0 && selectedRows.Count == 1 && boneSelection.Count <= 1)
+                RegisterChannels(selectedTrack, channelSelection.ToArray());
+            else if (RegistersSelectedSet) CommitKeys(SelectedRegistrationTracks().SelectMany(RegistrationEdits));
             else RegisterKey(selectedTrack);
         }
 

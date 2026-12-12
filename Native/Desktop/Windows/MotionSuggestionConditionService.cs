@@ -18,7 +18,8 @@ internal sealed class MotionSuggestionConditionService : IDisposable
     {
         NativeLibrary.SetDllImportResolver(typeof(InferenceSession).Assembly, (name, _, _) =>
             name == "onnxruntime" ? NativeLibrary.Load(Path.Combine(
-                AppContext.BaseDirectory, "runtimes", "win-x64", "native", "onnxruntime.dll")) : 0);
+                AppContext.BaseDirectory, "AvaAvaDance_Data", "Plugins", "x86_64", "onnxruntime.dll"),
+                typeof(InferenceSession).Assembly, DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.SafeDirectories) : 0);
     }
 
     internal MotionSuggestionConditionService(string modelsDirectory) => this.modelsDirectory = modelsDirectory;

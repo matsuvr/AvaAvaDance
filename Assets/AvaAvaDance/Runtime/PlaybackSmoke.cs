@@ -16,8 +16,7 @@ namespace AvaAvaDance
             StopPlayback();
             var previous = (ribbonProfile, frame, transportStart, transportEnd, transportRepeat, physicsMode, forceOnPlayback);
             var oldBookmarks = bookmarks.ToArray();
-            const string shortcut = "タイムライン|F11";
-            bool hadShortcut = keyOverrides.TryGetValue(shortcut, out string oldShortcut);
+            var savedKeys = keyOverrides.ToArray();
             var oldKeys = selectedKeys.ToArray(); bool oldRange = rangeSelected;
             var tracks = sceneTracks.Concat(drawOrder.SelectMany(a => a.modelTracks)).ToArray();
             var drafts = tracks.Select(t => t.CurrentValue).ToArray();
@@ -27,6 +26,11 @@ namespace AvaAvaDance
             {
                 physicsMode = PhysicsMode.None; forceOnPlayback = false;
                 ApplyProfile(false); playFrom.value = "8"; playTo.value = "15"; repeat.value = false;
+                MenuRoot.Q("workspace").Focus();
+                SetFrame(12);
+                RouteWorkspaceKey(new KeyDownEvent { target = timeline, keyCode = KeyCode.V,
+                    modifiers = InputModifiers.Alt | InputModifiers.Shift }, false);
+                Check(frame == 8 && !playing, "Alt+Shift+V seeks the range start without playing");
                 SetFrame(12); TogglePlayback();
                 Check(playing && frame == 8 && playEnd == 15, "MMD explicit range");
                 AdvancePlayback(startedAt + 7.1 / 30); Check(frame == 15 && playing, "inclusive final frame");
@@ -61,18 +65,16 @@ namespace AvaAvaDance
                 Check(frame == 0 && playEnd == end, "no bookmarks uses whole motion");
                 PlayBetweenBookmarks(); Check(!playing, "bookmark button stops playback");
 
-                Check(!ribbonById["transport.playFromBeginning"].HasDefault &&
-                    !ribbonById["transport.playBetweenBookmarks"].HasDefault, "new actions have no invented default key");
                 {
-                    var key = new KeyDownEvent { keyCode = KeyCode.F11 };
-                    key.target = timeline;
-                    keyOverrides[shortcut] = "transport.playFromBeginning";
-                    SetFrame(30); Check(RouteNamedKey(key) && playing && frame == 0, "custom key starts from beginning");
-                    Check(RouteNamedKey(key, repeated: true) && playing, "held custom key does not stop playback");
-                    Check(RouteNamedKey(key) && !playing, "custom key toggles stop");
-                    keyOverrides[shortcut] = "transport.playBetweenBookmarks";
+                    var key = new KeyDownEvent { keyCode = KeyCode.F11, target = timeline };
+                    keyOverrides["タイムライン|core.PlayBeginning"] = "F11";
+                    SetFrame(30); Check(RouteWorkspaceKey(key, false) && playing && frame == 0, "custom key starts from beginning");
+                    Check(RouteWorkspaceKey(key, true) && playing, "held custom key does not stop playback");
+                    Check(RouteWorkspaceKey(key, false) && !playing, "custom key toggles stop");
+                    keyOverrides.Remove("タイムライン|core.PlayBeginning");
+                    keyOverrides["タイムライン|core.PlayBookmarks"] = "F11";
                     bookmarks.UnionWith(new[] { 20, 40 }); SetFrame(30);
-                    Check(RouteNamedKey(key) && playing && frame == 20 && playEnd == 39, "custom key starts bookmark range");
+                    Check(RouteWorkspaceKey(key, false) && playing && frame == 20 && playEnd == 39, "custom key starts bookmark range");
                     StopPlayback();
                 }
                 Debug.Log("AVA_PLAYBACK_MODES PASS MMD range, MMM current/start/bookmarks, loop cycles, stop, custom keys and profile switching");
@@ -80,7 +82,8 @@ namespace AvaAvaDance
             finally
             {
                 StopPlayback(); sceneTracks.Remove(test);
-                if (hadShortcut) keyOverrides[shortcut] = oldShortcut; else keyOverrides.Remove(shortcut);
+                keyOverrides.Clear();
+                foreach (var pair in savedKeys) keyOverrides.Add(pair.Key, pair.Value);
                 bookmarks.Clear(); bookmarks.UnionWith(oldBookmarks);
                 physicsMode = previous.physicsMode; forceOnPlayback = previous.forceOnPlayback;
                 playFrom.value = previous.transportStart; playTo.value = previous.transportEnd; repeat.value = previous.transportRepeat;

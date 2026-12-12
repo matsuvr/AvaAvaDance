@@ -12,6 +12,7 @@ namespace AvaAvaDance
         {
             public string Name;
             public MotionTrack Track;
+            public int CameraSlot;
             public Actor Owner;
             public PoseTrackFilter Part = PoseTrackFilter.All;
             public readonly List<OutlinerItem> Children = new List<OutlinerItem>();
@@ -97,7 +98,9 @@ namespace AvaAvaDance
             ApplyWorkspaceSizing();
         }
 
-        void RefreshOutliner()
+        void RefreshOutliner() => RefreshOutliner(false);
+
+        void RefreshOutliner(bool forNavigation)
         {
             if (outlinerDocument != documentGeneration)
             {
@@ -105,7 +108,7 @@ namespace AvaAvaDance
                 outlinerDocument = documentGeneration;
             }
             timelineFilter?.EnableInClassList("hidden", !modelMode || outlinerOpen);
-            if (!outlinerOpen || cameraTrack == null) return;
+            if ((!outlinerOpen && !forNavigation) || cameraTrack == null) return;
             outlinerFilter.EnableInClassList("hidden", !modelMode);
             var tracks = drawOrder.SelectMany(owner => owner.modelTracks).Concat(sceneTracks).ToArray();
             var parents = props.Select(prop => (prop, ResolvePropParent(prop.Track.Current))).ToArray();
@@ -146,8 +149,13 @@ namespace AvaAvaDance
                 outlinerRoots.Add(scene); outlinerExpanded.Add(scene);
                 foreach (var track in sceneTracks.Where(t => !(t is MotionTrack<AccessoryPose>)))
                 {
-                    var item = new OutlinerItem { Name = track.Name, Track = track };
-                    scene.Children.Add(item);
+                    if (track == cameraB || track == cameraC) continue;
+                    if (track == cameraTrack)
+                    {
+                        for (int i = 0; i < 3; i++)
+                            scene.Children.Add(new OutlinerItem { Name = "撮影カメラ " + "ABC"[i], Track = CameraAtIndex(i), CameraSlot = i + 1 });
+                    }
+                    else scene.Children.Add(new OutlinerItem { Name = track.Name, Track = track });
                 }
                 foreach (var (prop, parent) in parents)
                 {
@@ -205,7 +213,14 @@ namespace AvaAvaDance
                 var name = Action(row, item.Name, true);
                 name.authoredText = IsAuthoredTrackName(item.Track);
                 name.AddToClassList("outliner-name");
-                if (item.Track == null) name.clicked += () => {
+                if (item.CameraSlot > 0)
+                {
+                    name.name = "outliner-camera-" + "ABC"[item.CameraSlot - 1];
+                    name.RegisterCallback<ClickEvent>(e => {
+                        if (CanEditCuts) SelectOutlinerItem(item, e.ctrlKey, e.shiftKey);
+                    });
+                }
+                else if (item.Track == null) name.clicked += () => {
                     if (!outlinerExpanded.Add(item)) outlinerExpanded.Remove(item);
                     DrawOutlinerRows(); RefreshOutliner();
                 };
@@ -230,16 +245,55 @@ namespace AvaAvaDance
         }
 
         bool IsAuthoredTrackName(MotionTrack track) =>
-            track != null && (track is MotionTrack<AccessoryPose> || actor.modelTracks.Contains(track) ||
+            track != null && (IsLyricTimelineTrack(track) || track is MotionTrack<AccessoryPose> || actor.modelTracks.Contains(track) ||
                 drawOrder.Any(owner => owner.modelTracks.Contains(track) || owner.modelSwitch == track) ||
                 additionalLights.Any(light => light.Track == track));
 
         static IEnumerable<OutlinerItem> AllOutlinerItems(OutlinerItem item) =>
             item.Children.SelectMany(AllOutlinerItems).Prepend(item);
 
+        void NavigateSelection(KeyDownEvent e, KeyCode direction)
+        {
+            string area = CurrentKeyArea(e.target);
+            if (area == "タイムライン")
+            {
+                if (direction != KeyCode.UpArrow && direction != KeyCode.DownArrow) return;
+                bool next = direction == KeyCode.DownArrow;
+                if (ribbonProfile) StepRibbonRow(next);
+                else if (TrackRowCount > 0)
+                {
+                    int row = TrackRowIndex(selectedTrack) + (next ? 1 : -1);
+                    SelectTrack(TrackAtRow(Mathf.Clamp(row, 0, TrackRowCount - 1)));
+                }
+                return;
+            }
+            if (area != "ビューポート" && area != "アウトライナー" || selectedTrack == null || KeysCaptured()) return;
+            RefreshOutliner(true);
+            var nodes = outlinerRoots.SelectMany(AllOutlinerItems).ToArray();
+            var item = nodes.FirstOrDefault(n => n.Track == selectedTrack);
+            if (item == null) return;
+            var parent = nodes.FirstOrDefault(n => n.Children.Contains(item));
+            var siblings = parent?.Children ?? outlinerRoots;
+            int index = siblings.IndexOf(item);
+            var target = direction switch {
+                KeyCode.UpArrow => parent,
+                KeyCode.DownArrow => item.Children.FirstOrDefault(),
+                KeyCode.LeftArrow => siblings.ElementAtOrDefault(index - 1),
+                _ => siblings.ElementAtOrDefault(index + 1)
+            };
+            if (target?.Track != null) SelectOutlinerItem(target, false, false);
+        }
+
         void SelectOutlinerItem(OutlinerItem item, bool toggle, bool extend)
         {
             if (importing || exporting || KeysCaptured() || modal != null) return;
+            if (item.CameraSlot > 0 && (item.Track == null || !toggle && !extend))
+            {
+                selectedCut = -1;
+                SelectCameraAttributes(item.CameraSlot - 1, false);
+                outlinerAnchor = selectedTrack;
+                return;
+            }
             var current = new HashSet<MotionTrack>(toggle || extend ? selectedRows : Enumerable.Empty<MotionTrack>());
             var flat = outlinerRows.Select(row => row.item).Where(row => row.Track != null).ToList();
             int anchor = flat.FindIndex(row => row.Track == outlinerAnchor);

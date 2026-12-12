@@ -275,14 +275,16 @@ internal static class Program
         var sheet = Draw(new {
             kind = "sheet", first = 10, frame = 14, columns = 10, rows = 2, availableRows = 2,
             nameWidth = 50, spacing = 20, rowHeight = 20, frameLimit = 600000, move = 0,
-            bookmarks = new[] { 12 }, tracks = new[] {
+            bookmarks = new[] { 12 }, tracks = new object[] {
                 new { active = false, keys = new[] { 11,11,0, 12,12,1, 13,13,8 } },
-                new { active = true, keys = Array.Empty<int>() }
+                new { active = true, keys = Array.Empty<int>(), lyrics = new[] { new object[] { 8, 13, "ひかり" } } }
             }
         });
         Check(Pixel(sheet,80,30,222,117,96) && Pixel(sheet,100,30,255,215,124) && Pixel(sheet,120,30,143,151,164),
             "Dope sheet must place ordinary, selected and disabled keys at their frame and row");
-        Check(Pixel(sheet,140,53,238,100,107) && Pixel(sheet,82,51,51,68,83),
+        Check(Pixel(sheet,52,55,70,105,89) && Pixel(sheet,119,55,70,105,89) && Pixel(sheet,122,55,51,68,83),
+            "A lyric starting before the visible frames must extend from the gutter to its end, not beyond it");
+        Check(Pixel(sheet,140,53,238,100,107) && Pixel(sheet,132,51,51,68,83),
             "The playhead and active row must use the WPF-arranged time axis");
         static IEnumerable<TextBlock> Labels(DependencyObject owner)
         {
@@ -303,10 +305,18 @@ internal static class Program
         Check(!Labels(stage).Any(), "Removed time-axis captions must leave the WPF visual tree");
         var shots = Draw(new {
             kind = "shots", first = 10, frame = 14, nameWidth = 50, spacing = 20,
-            segments = new[] { new object[] { 10, 13, "A", "A  Intro" }, new object[] { 13, 21, "B", "B" } }
+            output = "B", drag = -1,
+            segments = new[] { new object[] { 10, 13, "A", "A  Intro", 0, true, false }, new object[] { 13, 21, "B", "B", 13, false, true } }
         });
         Check(Pixel(shots,65,30,54,87,112) && Pixel(shots,120,30,103,80,117) &&
             Pixel(shots,140,53,238,100,107), "Shot cuts and the sheet share a frame axis");
+        Check(Pixel(shots, 75, 1, 255, 215, 124), "Offscreen origins retain the selection outline");
+        var trim = Draw(new {
+            kind = "shots", first = 10, frame = 14, nameWidth = 50, spacing = 20, output = "B", drag = 15,
+            segments = new[] { new object[] { 10, 15, "A", "A", 0, false, true }, new object[] { 15, 21, "B", "B", 15, true, false } }
+        });
+        Check(Pixel(trim, 120, 30, 54, 87, 112) && Pixel(trim, 150, 30, 255, 215, 124) &&
+              Pixel(trim, 160, 30, 103, 80, 117), "Dragged boundary follows the shared frame axis");
         var graph = Draw(new { kind = "values", first = 10, frame = 14, spacing = 20,
             values = new[] { 0, 1, 1, 0, 0, 1 } });
         Check(Pixel(graph,40,6,117,212,188) && Pixel(graph,90,53,238,100,107),

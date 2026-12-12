@@ -39,7 +39,9 @@ namespace AvaAvaDance
         void OpenMotionMaterial() =>
             FileAction("モーション・ポーズを挿入", string.Join(";", MaterialExtensions), false, OpenMotionMaterial);
 
-        void OpenMotionMaterial(string path)
+        void OpenMotionMaterial(string path) => OpenMotionMaterial(path, null);
+
+        void OpenMotionMaterial(string path, List<UnityPackageReader.PackageAsset> assets)
         {
             if (!drawOrder.Any(MaterialTarget))
             {
@@ -48,20 +50,22 @@ namespace AvaAvaDance
             }
             StopPlayback();
             if (Path.GetExtension(path).Equals(".unitypackage", StringComparison.OrdinalIgnoreCase))
-                RunProjectAction(OpenMaterialPackage(path));
+                RunProjectAction(OpenMaterialPackage(path, assets));
             else ShowMaterialForm(path, Array.Empty<UnityPackageReader.PackageAsset>());
         }
 
-        async Task OpenMaterialPackage(string path)
+        async Task OpenMaterialPackage(string path, List<UnityPackageReader.PackageAsset> assets)
         {
             try
             {
-                using var operation = BeginProjectOperation();
+                using var operation = assets == null ? BeginProjectOperation() : null;
                 var document = documentGeneration;
                 status.text = "パッケージ内のモーション素材を探しています。";
-                var sources = await Task.Run(() => UnityPackageReader.Read(path).Where(a => a.HasAsset &&
-                    (a.Path.EndsWith(".anim", StringComparison.OrdinalIgnoreCase) || a.Path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)))
-                    .OrderBy(a => a.Path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)).ThenBy(a => a.Path, StringComparer.Ordinal).ToArray());
+                UnityPackageReader.PackageAsset[] Sources(List<UnityPackageReader.PackageAsset> package) => package
+                    .Where(a => a.HasFile(".anim") || a.HasFile(".fbx"))
+                    .OrderBy(a => a.Path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase))
+                    .ThenBy(a => a.Path, StringComparer.Ordinal).ToArray();
+                var sources = assets != null ? Sources(assets) : await Task.Run(() => Sources(UnityPackageReader.Read(path)));
                 if (this == null || document != documentGeneration) return;
                 if (sources.Length == 0) throw new InvalidDataException("パッケージに .anim または .fbx の素材がありません。");
                 ShowMaterialForm(path, sources);

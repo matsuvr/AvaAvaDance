@@ -23,8 +23,25 @@ namespace Ava.LyricVideo
     [DataContract]
     internal sealed class LyricLayer
     {
+        [DataMember] public string Id = Guid.NewGuid().ToString("N");
         [DataMember] public string Name;
         [DataMember] public List<LyricKey> Keys = new List<LyricKey>();
+        int[] frames;
+        public int[] Frames => frames ??= Keys.Select(k => k.Frame).ToArray();
+
+        public LyricKey? KeyAt(int frame)
+        {
+            int i = Next(frame) - 1;
+            return i >= 0 && Keys[i].Frame == frame ? Keys[i] : (LyricKey?)null;
+        }
+
+        public void Remove(int frame)
+        {
+            int i = Next(frame) - 1;
+            if (i < 0 || Keys[i].Frame != frame) return;
+            Keys.RemoveAt(i);
+            frames = null;
+        }
 
         int Next(float frame)
         {
@@ -41,7 +58,7 @@ namespace Ava.LyricVideo
         {
             int next = Next(key.Frame);
             if (next > 0 && Keys[next - 1].Frame == key.Frame) Keys[next - 1] = key;
-            else Keys.Insert(next, key);
+            else { Keys.Insert(next, key); frames = null; }
         }
 
         public LyricKey Sample(float frame, out float x, out float y, out float size, out float opacity)
@@ -59,10 +76,10 @@ namespace Ava.LyricVideo
             return key;
         }
 
-        public LyricKey EditValue(int frame)
+        public LyricKey EditValue(float frame)
         {
             var key = Sample(frame, out var x, out var y, out var size, out var opacity);
-            key.Frame = frame;
+            key.Frame = (int)Math.Round(frame);
             key.X = (int)Math.Round(x); key.Y = (int)Math.Round(y);
             key.Size = (int)Math.Round(size); key.Opacity = (int)Math.Round(opacity);
             return key;
@@ -73,7 +90,7 @@ namespace Ava.LyricVideo
     internal sealed class Lyrics
     {
         [DataMember] public int Version = 1;
-        [DataMember] public List<LyricLayer> Layers = new List<LyricLayer> { new LyricLayer { Name = "歌詞 1" } };
+        [DataMember] public List<LyricLayer> Layers = new List<LyricLayer> { new LyricLayer { Id = "legacy-0", Name = "歌詞 1" } };
         static readonly DataContractJsonSerializer serializer = new DataContractJsonSerializer(typeof(Lyrics));
 
         public byte[] Encode()
@@ -90,9 +107,13 @@ namespace Ava.LyricVideo
             var result = (Lyrics)serializer.ReadObject(stream);
             if (result?.Version != 1 || result.Layers == null || result.Layers.Count == 0)
                 throw new InvalidDataException("歌詞レイヤーの保存形式を読み取れません。");
-            foreach (var layer in result.Layers)
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < result.Layers.Count; i++)
             {
+                var layer = result.Layers[i];
                 if (layer?.Name == null || layer.Keys == null) throw new InvalidDataException("歌詞レイヤーが不正です。");
+                layer.Id ??= "legacy-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (layer.Id.Length == 0 || !ids.Add(layer.Id)) throw new InvalidDataException("歌詞レイヤーのIDが不正です。");
                 int prior = -1;
                 foreach (var key in layer.Keys)
                 {

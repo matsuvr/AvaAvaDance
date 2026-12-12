@@ -28,6 +28,7 @@ namespace AvaAvaDance
             internal SlotLook Look;
             internal bool Avatar;
             internal Material Copy;
+            internal Shader SourceShader, PreviewShader;
         }
 
         readonly Dictionary<string, SlotLook> slotLooks = new(StringComparer.Ordinal);
@@ -90,9 +91,7 @@ namespace AvaAvaDance
         {
             if (m == null || m.shader == null) return null;
             if ((p == LookProperty.OutlineWidth || p == LookProperty.OutlineColor) &&
-                (m.HasProperty("_OutlineWidthMode") && m.GetInt("_OutlineWidthMode") == 0 ||
-                 m.shader.name.IndexOf("lilToon", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                 m.shader.name.IndexOf("Outline", StringComparison.OrdinalIgnoreCase) < 0)) return null;
+                m.HasProperty("_OutlineWidthMode") && m.GetInt("_OutlineWidthMode") == 0) return null;
             if (p == LookProperty.Shade && m.HasProperty("_UseShadow") && m.GetFloat("_UseShadow") == 0) return null;
             string key = p switch {
                 LookProperty.OutlineWidth => "_OutlineWidth",
@@ -191,7 +190,21 @@ namespace AvaAvaDance
                     if (m == null) continue;
                     if (slot.Copy == null) slot.Copy = new Material(m) { hideFlags = HideFlags.DontSave };
                     var copy = slot.Copy;
-                    if (copy.shader != m.shader) copy.shader = m.shader;
+                    if (slot.SourceShader != m.shader)
+                    {
+                        var preview = m.shader;
+                        if (slot.Look?.Has(LookProperty.Emission) == true && ShaderLookProperty(m,LookProperty.Emission) != null &&
+                            preview.keywordSpace.FindKeyword("_EMISSION").isValid)
+                        {
+                            var keys = new HashSet<string>(m.shaderKeywords,StringComparer.Ordinal);
+                            if (slot.Look.emission > 0) keys.Add("_EMISSION");
+                            else keys.Remove("_EMISSION");
+                            preview = shaderLibrary.ForKeywords(m.shader,keys.ToArray());
+                        }
+                        slot.PreviewShader = preview;
+                        slot.SourceShader = m.shader;
+                    }
+                    if (copy.shader != slot.PreviewShader) copy.shader = slot.PreviewShader;
                     copy.CopyPropertiesFromMaterial(m);
                     copy.name = m.name;
                     if (slot.Avatar && boundGlobalOutline) {

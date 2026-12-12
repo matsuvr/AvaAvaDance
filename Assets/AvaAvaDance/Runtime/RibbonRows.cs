@@ -28,6 +28,14 @@ namespace AvaAvaDance
         }
         readonly List<RibbonRow> ribbonRows=new List<RibbonRow>();
         bool ribbonHasLayerGroups;
+        bool animatedRowsOnly;
+        void ToggleAnimatedRows()
+        {
+            animatedRowsOnly = !animatedRowsOnly;
+            firstRow = 0;
+            RefreshTimelineLabels();
+            floatingTime?.ScrollTo(floatingTime.First, 0);
+        }
         enum PoseTrackFilter { MainBones, Fingers, Expressions, All }
         static readonly string[] PoseFilterLabels = { "主要ボーン", "手指", "表情", "すべて" };
         PoseTrackFilter poseTrackFilter;
@@ -74,8 +82,21 @@ namespace AvaAvaDance
                 foreach(var l in t.Layers)
                     if(l!=grouped)ribbonRows.Add(new RibbonRow{track=t,layer=l,label=(grouped==null?"  ":"    ")+l.name});
             }
+            if (animatedRowsOnly)
+            {
+                ribbonHasLayerGroups = false;
+                foreach (var track in VisibleTracks)
+                {
+                    if (track.Frames.Count > (track.ProtectFirstKey ? 1 : 0))
+                        ribbonRows.Add(new RibbonRow { track = track, label = DisplayName(track) });
+                    foreach (var layer in track.Layers)
+                        if (layer.keys.Count > 0 || layer.clips.Count > 0)
+                            ribbonRows.Add(new RibbonRow { track = track, layer = layer, label = DisplayName(track) + " / " + layer.name });
+                }
+                return;
+            }
             var parts = modelMode ? PoseTracks(actor) : null;
-            var tracks=VisibleTracks.Where(t => parts == null || poseTrackFilter == PoseTrackFilter.All ||
+            var tracks=MotionRows.Where(t => parts == null || poseTrackFilter == PoseTrackFilter.All ||
                 parts.TryGetValue(t, out var part) && part.part == poseTrackFilter).Select(t=>(track:t,layer:t.GroupedLayer)).ToArray();
             var groups=tracks.Where(t=>t.layer!=null).GroupBy(t=>t.layer.GroupId).OrderBy(g=>g.Key,StringComparer.Ordinal).ToArray();
             ribbonHasLayerGroups=groups.Length>0;
@@ -96,8 +117,15 @@ namespace AvaAvaDance
                 ribbonRows.Add(new RibbonRow{group=family.Key,label=(open?"− ":"+ ")+family.Key,members=family.ToArray()});
                 if(open)foreach(var t in family)Track(t);
             }
+            if (modelMode && (poseTrackFilter == PoseTrackFilter.Expressions || poseTrackFilter == PoseTrackFilter.Fingers)) return;
+            foreach (var group in compositionTracks.GroupBy(t => IsFinishTimelineTrack(t) ? "撮影の仕上げ" : "リリック"))
+            {
+                bool open = WorkspacePreferences.GetInt(RibbonGroupPreference(group.Key)) == 1;
+                ribbonRows.Add(new RibbonRow { group = group.Key, label = (open ? "− " : "+ ") + group.Key, members = group.ToArray() });
+                if (open) foreach (var track in group) Track(track);
+            }
         }
-        int TimelineRows => ribbonProfile?ribbonRows.Count:VisibleTracks.Count;
+        int TimelineRows => ribbonProfile?ribbonRows.Count:TrackRowCount;
         string selectedRibbonGroup;
 
         void StepRibbonRow(bool forward)

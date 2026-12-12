@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using AvaAvaDance.Import;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -15,9 +17,11 @@ namespace AvaAvaDance
         private string materialReport = "";
         private readonly HashSet<string> restoredOfficialShaders = new HashSet<string>(StringComparer.Ordinal);
         private bool deferredShaderRestoreScheduled;
+        private bool triedLocalShaders;
         private void SetupShaders()
         {
             shaderLibrary = new ShaderLibrary();
+            triedLocalShaders = false;
             restoredOfficialShaders.Clear();
             deferredShaderRestoreScheduled = false;
             shaderNames = PackageDependency.ReadNames(Resources.Load<TextAsset>("ShaderLicenses/ShaderNames")?.text ?? "");
@@ -40,8 +44,36 @@ namespace AvaAvaDance
 
         private void RestoreRemainingOfficialShaders(ShaderLibrary target)
         {
+            RestoreLocalShaders(target);
             foreach (var release in OfficialShaderCatalog.All)
                 RestoreOfficialRelease(release, target);
+        }
+
+        void RestoreLocalShaders(ShaderLibrary target)
+        {
+            if (triedLocalShaders) return;
+            triedLocalShaders=true;
+            string path=Path.Combine(WorkspacePreferences.VpmDirectory,VpmInstaller.LilToon,PackageShaderCompiler.OutputFile);
+            if (!File.Exists(path)) return;
+            var compiled=new ShaderLibrary();
+            try
+            {
+                compiled.LoadLocalBytes(Ava.Extensions.BoundedFile.Read(path,(int)ShaderLibrary.MaxBytes));
+                if (!compiled.HasVariantSources)
+                {
+                    var compiler = CreateShaderCompiler();
+                    compiler.PrepareHeaders(Path.Combine(WorkspacePreferences.VpmDirectory, "CompilerHeaders"), destroyCancellationToken).GetAwaiter().GetResult();
+                    var bytes = compiler.Build(Path.GetDirectoryName(path), VpmInstaller.LilToon, destroyCancellationToken);
+                    compiled.Dispose();
+                    compiled = new ShaderLibrary();
+                    compiled.LoadLocalBytes(bytes);
+                    string temporary = path + "." + Guid.NewGuid().ToString("N");
+                    try { File.WriteAllBytes(temporary, bytes); File.Replace(temporary, path, null); }
+                    finally { if (File.Exists(temporary)) File.Delete(temporary); }
+                }
+                target.ReplaceLocalSource(VpmInstaller.LilToon,compiled)?.Dispose();
+            }
+            catch(Exception ex){compiled.Dispose();Debug.LogWarning("保存済みシェーダーの復元に失敗しました。"+ex.Message);}
         }
 
         private void ScheduleDeferredOfficialShaderRestore()
@@ -63,17 +95,75 @@ namespace AvaAvaDance
                 RestoreOfficialRelease(release, target);
                 yield return null;
             }
-            if (target == shaderLibrary) target.SetDeferredRestore(null);
+            if (target == shaderLibrary) { RestoreLocalShaders(target); target.SetDeferredRestore(null); }
         }
 
-        private string ResolveInstaller(UnityPackageReader.PackageAsset config)
+        private async Task<string> InstallVpm(UnityPackageReader.PackageAsset config)
         {
-            var message = VpmInstaller.Resolve(config.Data, shaderLibrary.LoadedLilToon, Application.unityVersion);
-            Debug.Log("AVA_VPM " + message);
-            return message;
+            status.text = "公式 VPM から取得し、シェーダーをコンパイル中…";
+            string root = WorkspacePreferences.VpmDirectory;
+            var token=destroyCancellationToken;
+            shaderLibrary.EnsureRestored();
+            var compiler=CreateShaderCompiler();
+            var context = SynchronizationContext.Current;
+            ShaderLibrary candidate=null;
+            var updates = new Dictionary<Material,Shader>();
+            try
+            {
+                string version=await VpmInstaller.Install(config.Data,Application.unityVersion,root,token,async stage=>{
+                    await compiler.PrepareHeaders(Path.Combine(root,"CompilerHeaders"),token).ConfigureAwait(false);
+                    byte[] bytes=compiler.Build(stage,VpmInstaller.LilToon,token);
+                    using(var stream=new FileStream(Path.Combine(stage,PackageShaderCompiler.OutputFile),FileMode.CreateNew))
+                        stream.Write(bytes,0,bytes.Length);
+                    var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    using var cancelled=token.Register(()=>ready.TrySetCanceled());
+                    context.Post(_=>{
+                        try{token.ThrowIfCancellationRequested();candidate=new ShaderLibrary();candidate.LoadLocalBytes(bytes);
+                            var previous = shaderLibrary.LocalSource(VpmInstaller.LilToon);
+                            if (previous != null)
+                                foreach (var m in ActiveShaderMaterials())
+                                    if (previous.BaseOf(m.shader) == previous.Resolve(null,m.shader.name))
+                                        updates[m] = candidate.ResolveMaterial(null,0,m.shader.name,ShaderLibrary.KeywordsOf(m))
+                                            ?? throw new InvalidDataException("更新したパッケージにシェーダーがありません: " + m.shader.name);
+                            foreach (var request in drawOrder.SelectMany(a => a.missingShaders))
+                                request.Resolve(candidate);
+                            ready.TrySetResult(true);}
+                        catch(Exception ex){ready.TrySetException(ex);}
+                    },null);
+                    await ready.Task.ConfigureAwait(false);
+                });
+                int count=candidate.Count;
+                var prior=shaderLibrary.ReplaceLocalSource(VpmInstaller.LilToon,candidate);
+                candidate=null;
+                if(prior!=null){
+                    try {
+                        ApplyShaderUpdates(updates);
+                        BindShadowRenderers();
+                    } finally { prior.Retire(); }
+                }
+                return ShaderInstallResult("lilToon "+version+" のシェーダー "+count+" 件をコンパイルしました。",ReapplyPackageShaders());
+            }
+            finally { candidate?.Dispose(); }
         }
 
-        private async System.Threading.Tasks.Task<string> LoadShaderFile(string path, Action<OfficialShaderRelease> requestLicense=null)
+        Material[] ActiveShaderMaterials() => drawOrder.SelectMany(a => a.avatar == null ? Enumerable.Empty<Material>() :
+            a.avatar.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials))
+            .Where(m => m != null && m.shader != null).Distinct().ToArray();
+
+        static void ApplyShaderUpdates(Dictionary<Material, Shader> updates)
+        {
+            foreach (var pair in updates)
+            {
+                if (pair.Key == null) continue;
+                var keys = ShaderLibrary.KeywordsOf(pair.Key);
+                pair.Key.shader = pair.Value;
+                pair.Key.shaderKeywords = keys.Where(k => pair.Value.keywordSpace.FindKeyword(k).isValid).ToArray();
+            }
+        }
+
+        static PackageShaderCompiler CreateShaderCompiler() => new PackageShaderCompiler(Resources.Load<TextAsset>("ShaderAssetSchema").bytes);
+
+        private async Task<string> LoadShaderFile(string path)
         {
             if (!string.Equals(Path.GetExtension(path), ".unitypackage", StringComparison.OrdinalIgnoreCase))
             {
@@ -81,24 +171,37 @@ namespace AvaAvaDance
                 int applied = ReapplyPackageShaders();
                 return ShaderInstallResult(count + " 個のシェーダーを読み込みました。", applied);
             }
-            var assets = await System.Threading.Tasks.Task.Run(() => UnityPackageReader.Read(path));
+            var assets = await Task.Run(() => UnityPackageReader.Read(path));
+            return await LoadShaderAssets(assets);
+        }
+
+        private async Task<string> LoadShaderAssets(List<UnityPackageReader.PackageAsset> assets)
+        {
             var config = assets.FirstOrDefault(a => a.Path == VpmInstaller.ConfigPath);
-            bool hasShaders = assets.Any(a => a.HasAsset && a.Path.EndsWith(".shader",StringComparison.OrdinalIgnoreCase));
-            bool needsLicense = config!=null && shaderLibrary.LoadedLilToon==null;
-            string message = null;
-            if (config!=null)
-                message = needsLicense ? "lilToon のライセンスを確認して導入してください。" : ResolveInstaller(config);
-            else if (hasShaders)
-            {
-                string compiler = Resources.Load<TextAsset>("PackageShaderBuilder")?.text;
-                var output = await PackageShaderCompiler.Compile(assets,compiler,progress => status.text=progress);
-                int count = shaderLibrary.LoadSelectedPack(output);
-                message = ShaderInstallResult(count + " 個のシェーダーを読み込みました。", ReapplyPackageShaders());
-            }
+            if (config != null) return await InstallVpm(config);
+            string message = assets.Any(asset => asset.HasFile(".shader")) ? await CompilePackageShaders(assets, null) : null;
             int added = ApplyDependencyAssets(assets);
-            if (needsLicense) (requestLicense ?? ShowShaderLicense)(OfficialShaderCatalog.LilToon);
             if (added > 0) return (message == null ? "" : message+" ") + "不足していた素材 "+added+" 件をモデルに追加しました。";
-            return message ?? "このパッケージには、読込中のモデルが必要とするマテリアル・PNG、または ShaderLab シェーダーがありません。";
+            return message ?? "このパッケージには、読込中のモデルが必要とするマテリアル・テクスチャ、または ShaderLab シェーダーがありません。";
+        }
+
+        private async Task<string> CompilePackageShaders(List<UnityPackageReader.PackageAsset> assets, ISet<string> targetGuids)
+        {
+            status.text="ShaderLab をコンパイル中…";
+            var compiler=CreateShaderCompiler();
+            var token=destroyCancellationToken;
+            await compiler.PrepareHeaders(Path.Combine(WorkspacePreferences.VpmDirectory,"CompilerHeaders"),token);
+            var output = await Task.Run(() => compiler.Build(assets, token, targetGuids), token);
+            var replacements=new Dictionary<Material,Shader>();
+            int count=shaderLibrary.LoadCompiledPackage(output,replacements,ActiveShaderMaterials(),drawOrder.SelectMany(a => a.missingShaders).ToArray());
+            if(replacements.Count>0){
+                ApplyShaderUpdates(replacements);
+                BindShadowRenderers();
+            }
+            string report = count + " 個のシェーダーを読み込みました。";
+            if (compiler.UnsupportedSurfaceShaders.Count != 0)
+                report += " Surface Shader 未対応: " + string.Join("、",compiler.UnsupportedSurfaceShaders) + "。";
+            return ShaderInstallResult(report,ReapplyPackageShaders());
         }
 
         private int ApplyDependencyAssets(List<UnityPackageReader.PackageAsset> package)
@@ -113,8 +216,8 @@ namespace AvaAvaDance
                 void AddTexture(string guid)
                 {
                     if (!PackageDependency.External(guid) || known.Contains(guid) || !incoming.TryGetValue(guid,out var texture)) return;
-                    if (!texture.Path.EndsWith(".png",StringComparison.OrdinalIgnoreCase) || !PreviewTextures.SupportedPng(texture.Data))
-                        throw new InvalidDataException("追加テクスチャには 4096×4096 以下・32 MiB 以下の PNG が必要です: "+texture.Path);
+                    if (!PreviewTextures.TryDimensions(texture,out _,out _))
+                        throw new InvalidDataException("追加テクスチャには 4096×4096 以下・32 MiB 以下の PNG・JPEG・EXR が必要です: "+texture.Path);
                     additions[guid]=texture;
                 }
                 foreach (var request in target.missingAssets)
@@ -124,7 +227,7 @@ namespace AvaAvaDance
                         !material.Path.EndsWith(".mat",StringComparison.OrdinalIgnoreCase)) continue;
                     var parsed = ParsePackageMaterial(material);
                     additions.Add(request.Guid,material);
-                    var shader = shaderLibrary.ResolveMaterial(parsed.ShaderGuid,parsed.ShaderFileId,null);
+                    var shader = shaderLibrary.ResolveMaterial(parsed.ShaderGuid,parsed.ShaderFileId,null,parsed.Keywords);
                     foreach (var texture in parsed.Textures)
                         if (texture.Value.FileId!=0 && (shader==null || TextureProperty(shader,texture.Key)))
                             AddTexture(texture.Value.Guid);
@@ -173,7 +276,7 @@ namespace AvaAvaDance
             var bindings = AvatarMaterialBindings.Read(model, prefab);
             var materialsByGuid = new Dictionary<string,UnityMaterialData>(StringComparer.OrdinalIgnoreCase);
             var materialsByName = new Dictionary<string,UnityMaterialData>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in assets.Where(a => a.HasAsset && a.Path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)))
+            foreach (var entry in assets.Where(a => a.HasFile(".mat")))
             {
                 try
                 {
@@ -186,6 +289,8 @@ namespace AvaAvaDance
                 catch (Exception ex) { Debug.LogWarning("Material skipped " + entry.Path + ": " + ex.Message); }
             }
 
+            shaderLibrary.ResolveTextures(materialsByGuid.Values.SelectMany(m => m.Textures.Values)
+                .Where(t => t.FileId != 0).Select(t => t.Guid),byGuid);
             int restored = 0, unsupported = 0;
             var owner = candidate.GetComponent<FbxOwnedResources>();
             var textureCache = owner.PackageTextures;
@@ -241,7 +346,7 @@ namespace AvaAvaDance
                         continue;
                     }
                     string usedBy = data.Name ?? name ?? renderer.name;
-                    var shader = shaderLibrary.ResolveMaterial(data.ShaderGuid,data.ShaderFileId,null);
+                    var shader = shaderLibrary.ResolveMaterial(data.ShaderGuid,data.ShaderFileId,null,data.Keywords);
                     var textureRequests = new List<(string property,PackageDependency dependency)>();
                     foreach (var property in data.Textures)
                         if (property.Value.FileId!=0 && Absent(property.Value.Guid) &&
@@ -274,7 +379,7 @@ namespace AvaAvaDance
                                 !string.IsNullOrWhiteSpace(declared) && declared.Length<=256) dependency.Name=declared;
                             string identity = dependency.Name ?? data.ShaderGuid ?? ("fileID " + data.ShaderFileId);
                             int slot = i;
-                            missing.Add(new MissingMaterialShader { Guid=data.ShaderGuid, FileId=data.ShaderFileId, Material=material,
+                            missing.Add(new MissingMaterialShader { Guid=data.ShaderGuid, FileId=data.ShaderFileId, Material=material, Keywords=data.Keywords,
                                 Label=usedBy + " → " + identity, Dependency=dependency,
                                 Apply=(resolved,owned) =>
                                 {
@@ -311,8 +416,9 @@ namespace AvaAvaDance
             return index >= 0 && shader.GetPropertyType(index) == ShaderPropertyType.Texture;
         }
 
-        private static void ApplyProperties(Material material, UnityMaterialData data, PreviewTextures textures)
+        private void ApplyProperties(Material material, UnityMaterialData data, PreviewTextures textures)
         {
+            ShaderLibrary.RememberKeywords(material,data.Keywords);
             material.shaderKeywords = Array.Empty<string>();
             foreach (var name in data.Keywords)
                 if (material.shader.keywordSpace.FindKeyword(name).isValid) material.EnableKeyword(name);
@@ -332,12 +438,24 @@ namespace AvaAvaDance
             foreach (string pass in data.DisabledPasses) material.SetShaderPassEnabled(pass, false);
             foreach (var tag in data.Tags) material.SetOverrideTag(tag.Key, tag.Value);
             material.renderQueue = data.CustomRenderQueue >= 0 && data.CustomRenderQueue <= 5000 ? data.CustomRenderQueue : -1;
+            var defaults = shaderLibrary.GetEntry(material.shader.name)?.textureDefaults;
+            if (defaults != null)
+            {
+                shaderLibrary.ResolveTextures(defaults.Select(t => t.guid),textures.Assets);
+                foreach (var value in defaults)
+                {
+                    if (!TextureProperty(material.shader,value.property) ||
+                        !value.locked && data.Textures.TryGetValue(value.property,out var authored) && authored.FileId != 0) continue;
+                    var image = textures.Get(value.guid,false);
+                    if (image != null) material.SetTexture(value.property,image);
+                }
+            }
             foreach (var item in data.Textures)
             {
                 if (!TextureProperty(material.shader,item.Key)) continue;
                 material.SetTextureScale(item.Key, new Vector2(item.Value.Scale.X, item.Value.Scale.Y));
                 material.SetTextureOffset(item.Key, new Vector2(item.Value.Offset.X, item.Value.Offset.Y));
-                if (item.Value.Guid == null || item.Value.FileId == 0) continue;
+                if (item.Value.Guid == null || item.Value.FileId == 0 || defaults != null && defaults.Any(t => t.locked && t.property == item.Key)) continue;
                 bool linear = item.Key.IndexOf("Bump", StringComparison.OrdinalIgnoreCase) >= 0 ||
                               item.Key.IndexOf("Mask", StringComparison.OrdinalIgnoreCase) >= 0;
                 var texture = textures.Get(item.Value.Guid, linear);
@@ -355,12 +473,13 @@ namespace AvaAvaDance
             private Texture2D linearScratch, colorScratch;
             private long remaining = 512L * 1024 * 1024;
             internal int Count => cache.Count;
+            internal Dictionary<string,UnityPackageReader.PackageAsset> Assets => assets;
 
             internal PreviewTextures(Dictionary<string,UnityPackageReader.PackageAsset> assets, List<UnityEngine.Object> owned,
                 Dictionary<(string guid, bool linear), Texture2D> cache)
             {
                 this.assets = assets; this.owned = owned; this.cache = cache;
-                foreach (var t in cache.Values) remaining -= ByteSize(t.width,t.height,t.mipmapCount > 1);
+                foreach (var t in cache.Values) remaining -= ByteSize(t.width,t.height,t.mipmapCount > 1) * (t.format == TextureFormat.RGBAFloat ? 4 : 1);
             }
             static long ByteSize(int w,int h,bool mips)
             {
@@ -379,6 +498,74 @@ namespace AvaAvaDance
                 return w >= 1 && h >= 1 && w <= 4096 && h <= 4096;
             }
 
+            internal static bool TryDimensions(UnityPackageReader.PackageAsset asset,out int w,out int h)
+            {
+                w = h = 0;
+                byte[] bytes = asset.Data;
+                if (bytes == null || bytes.Length < 12 || bytes.Length > 32*1024*1024) return false;
+                if (SupportedPng(bytes)) { w=PngDimension(bytes,16); h=PngDimension(bytes,20); return true; }
+                if (bytes[0] == 0xff && bytes[1] == 0xd8)
+                {
+                    int pos=2;
+                    while (pos+4 <= bytes.Length && bytes[pos++] == 0xff)
+                    {
+                        while (pos < bytes.Length && bytes[pos] == 0xff) pos++;
+                        if (pos+3 > bytes.Length) return false;
+                        int marker = bytes[pos++];
+                        if (marker == 0xda || marker == 0xd9) return false;
+                        int size = bytes[pos]*256 + bytes[pos+1];
+                        if (size < 2 || size > bytes.Length-pos) return false;
+                        if (marker == 0xc0 || marker == 0xc1 || marker == 0xc2)
+                        {
+                            if (size < 8) return false;
+                            h = bytes[pos+3]*256 + bytes[pos+4];
+                            w = bytes[pos+5]*256 + bytes[pos+6];
+                            break;
+                        }
+                        pos += size;
+                    }
+                }
+                else if (IsExr(bytes))
+                {
+                    if (TinyEXR.Exr.ParseEXRHeaderFromMemory(bytes,out _,out var header) != TinyEXR.ResultCode.Success ||
+                        header.IsDeep || header.IsMultipart || header.Channels.Count > 8) return false;
+                    w = header.DataWindow.Width; h = header.DataWindow.Height;
+                }
+                return w > 0 && w <= 4096 && h > 0 && h <= 4096;
+            }
+
+            private static bool IsExr(byte[] bytes) => bytes.Length >= 8 && bytes[0]==0x76 && bytes[1]==0x2f && bytes[2]==0x31 && bytes[3]==1;
+
+            private static Texture2D DecodeExr(byte[] bytes,int w,int h,int width,int height,bool mipmaps)
+            {
+                if (TinyEXR.Exr.LoadEXRFromMemory(bytes,out var rgba,out int actualWidth,out int actualHeight) != TinyEXR.ResultCode.Success ||
+                    actualWidth != w || actualHeight != h) throw new InvalidDataException("EXR texture decode failed.");
+                var full = new Texture2D(w,h,TextureFormat.RGBAFloat,mipmaps,true);
+                RenderTexture target = null;
+                var previous = RenderTexture.active;
+                try
+                {
+                    var pixels = full.GetPixelData<float>(0);
+                    for (int y=0;y<h;y++)
+                        Unity.Collections.NativeArray<float>.Copy(rgba,(h-y-1)*w*4,pixels,y*w*4,w*4);
+                    full.Apply(mipmaps,true);
+                    if (w == width && h == height) { var result=full; full=null; return result; }
+                    target = RenderTexture.GetTemporary(width,height,0,RenderTextureFormat.ARGBFloat,RenderTextureReadWrite.Linear);
+                    Graphics.Blit(full,target);
+                    RenderTexture.active=target;
+                    var resized = new Texture2D(width,height,TextureFormat.RGBAFloat,mipmaps,true);
+                    resized.ReadPixels(new Rect(0,0,width,height),0,0,false);
+                    resized.Apply(mipmaps,true);
+                    return resized;
+                }
+                finally
+                {
+                    RenderTexture.active=previous;
+                    if (target != null) RenderTexture.ReleaseTemporary(target);
+                    if (full != null) Destroy(full);
+                }
+            }
+
             internal Texture2D Get(string guid, bool linear)
             {
                 if (!assets.TryGetValue(guid, out var entry) || !entry.HasAsset) return null;
@@ -387,17 +574,19 @@ namespace AvaAvaDance
                 if (cache.TryGetValue((guid, linear), out var texture)) return texture;
                 if (Count >= 128) { Debug.LogWarning("Texture count limit: " + entry.Path); return null; }
                 byte[] bytes = entry.Data;
-                if (!SupportedPng(bytes)) return null;
-                int w = PngDimension(bytes, 16), h = PngDimension(bytes, 20);
+                if (!TryDimensions(entry,out int w,out int h)) return null;
+                bool hdr = IsExr(bytes);
+                int factor = hdr ? 4 : 1;
                 int width = w, height = h;
-                while (Math.Max(width, height) > settings.MaxSize || ByteSize(width,height,settings.Mipmaps) > remaining)
+                while (Math.Max(width, height) > settings.MaxSize || ByteSize(width,height,settings.Mipmaps) * factor > remaining)
                 {
                     if (width == 1 && height == 1) { Debug.LogWarning("Texture memory limit: " + entry.Path); return null; }
                     width = Math.Max(1,width/2); height = Math.Max(1,height/2);
                 }
-                long size = ByteSize(width,height,settings.Mipmaps);
+                long size = ByteSize(width,height,settings.Mipmaps) * factor;
 
-                if (width == w && height == h && !settings.NormalMap && !settings.IgnoreAlpha)
+                if (hdr) texture = DecodeExr(bytes,w,h,width,height,settings.Mipmaps);
+                else if (width == w && height == h && !settings.NormalMap && !settings.IgnoreAlpha)
                 {
                     texture = new Texture2D(2, 2, TextureFormat.RGBA32, settings.Mipmaps, linear);
                     if (!ImageConversion.LoadImage(texture, bytes, true)) { Destroy(texture); return null; }

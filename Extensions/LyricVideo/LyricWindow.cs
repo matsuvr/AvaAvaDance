@@ -52,7 +52,7 @@ namespace Ava.LyricVideo
         public void Open(string title, int width, int height)
         {
             var forms = (IDesktopFormHost)context;
-            if (openForm != null) return;
+            if (openForm != null) { desktop.Activation++; return; }
             desktop = new DesktopForm { Name = "editor", Title = title, Width = width, Height = height,
                 Layout = Layout, Input = DesktopInput, Closed = () => openForm = null };
             fields.Clear();

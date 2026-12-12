@@ -1,11 +1,11 @@
 --------------------------- MODULE MotionSuggestion ---------------------------
-VARIABLES form, worker, encoder, denoiser, current, history, base, stopped, request
-vars == <<form, worker, encoder, denoiser, current, history, base, stopped, request>>
+VARIABLES form, worker, encoder, denoiser, current, history, base, stopped, request, gpuRequested
+vars == <<form, worker, encoder, denoiser, current, history, base, stopped, request, gpuRequested>>
 Loading == {"encoder", "denoiser", "infer"}
 RequestIds == {1, 2}
 
 Init == /\ form = "closed" /\ worker = "idle"
-        /\ encoder = FALSE /\ denoiser = FALSE /\ current = FALSE
+        /\ encoder = FALSE /\ denoiser = "none" /\ gpuRequested = TRUE /\ current = FALSE
         /\ history = "none" /\ base = "original" /\ stopped = FALSE /\ request = 0
 
 Open == /\ form = "closed" /\ ~stopped /\ form' = "input" /\ current' = TRUE
@@ -13,13 +13,16 @@ Open == /\ form = "closed" /\ ~stopped /\ form' = "input" /\ current' = TRUE
 
 Start == /\ form \in {"input", "preview"} /\ current /\ worker = "idle"
          /\ form' = "waiting"
-         /\ worker' = IF ~encoder THEN "encoder" ELSE IF ~denoiser THEN "denoiser" ELSE "infer"
+         /\ gpuRequested' \in BOOLEAN
+         /\ worker' = IF ~encoder THEN "encoder"
+                       ELSE IF gpuRequested' # gpuRequested \/ denoiser = "none" THEN "denoiser" ELSE "infer"
          /\ request' \in RequestIds \ {request}
-         /\ UNCHANGED <<encoder, denoiser, current, history, base, stopped>>
+         /\ denoiser' = IF gpuRequested' # gpuRequested THEN "none" ELSE denoiser
+         /\ UNCHANGED <<encoder, current, history, base, stopped>>
 
 LoadEncoder == /\ worker = "encoder" /\ worker' = "denoiser" /\ encoder' = TRUE
                /\ UNCHANGED <<form, denoiser, current, history, base, stopped, request>>
-LoadDenoiser == /\ worker = "denoiser" /\ worker' = "infer" /\ denoiser' = TRUE
+LoadDenoiser == /\ worker = "denoiser" /\ worker' = "infer" /\ denoiser' \in (IF gpuRequested THEN {"gpu", "cpu"} ELSE {"cpu"})
                 /\ UNCHANGED <<form, encoder, current, history, base, stopped, request>>
 Infer == /\ worker = "infer" /\ worker' = "result"
          /\ UNCHANGED <<form, encoder, denoiser, current, history, base, stopped, request>>
@@ -39,7 +42,7 @@ Close == /\ form # "closed" /\ form' = "closed" /\ current' = FALSE
          /\ worker' = IF worker \in Loading THEN "cancelled" ELSE IF worker = "cancelled" THEN worker ELSE "idle"
          /\ UNCHANGED <<encoder, denoiser, history, base, stopped, request>>
 Cancel(id) == IF id = request THEN Close ELSE UNCHANGED vars
-Retire == /\ worker = "cancelled" /\ worker' = "idle"
+Retire == /\ UNCHANGED gpuRequested /\ worker = "cancelled" /\ worker' = "idle"
           /\ UNCHANGED <<form, encoder, denoiser, current, history, base, stopped, request>>
 
 Apply == /\ form = "preview" /\ current /\ history = "none"
@@ -53,24 +56,29 @@ Redo == /\ form = "closed" /\ history = "undone" /\ history' = "done" /\ base' =
 Shutdown == /\ ~stopped /\ stopped' = TRUE /\ form' = "closed" /\ current' = FALSE
             /\ worker' = IF worker \in Loading \cup {"cancelled"} THEN "cancelled" ELSE "idle"
             /\ UNCHANGED <<encoder, denoiser, history, base, request>>
-Dispose == /\ stopped /\ worker = "idle" /\ (encoder \/ denoiser)
-           /\ encoder' = FALSE /\ denoiser' = FALSE
+Dispose == /\ UNCHANGED gpuRequested /\ stopped /\ worker = "idle" /\ (encoder \/ denoiser # "none")
+           /\ encoder' = FALSE /\ denoiser' = "none"
            /\ UNCHANGED <<form, worker, current, history, base, stopped, request>>
 
-Next == Open \/ Start \/ LoadEncoder \/ LoadDenoiser \/ Infer \/ Fail \/ Receive
+Fallback == /\ worker = "infer" /\ denoiser = "gpu"
+            /\ denoiser' = "cpu"
+            /\ UNCHANGED <<worker, form, encoder, current, history, base, stopped, request>>
+
+Advance == Open \/ Fallback \/ LoadEncoder \/ LoadDenoiser \/ Infer \/ Fail \/ Receive
         \/ Retarget("preview") \/ Retarget("input") \/ EditInput \/ Close \/ Retire
         \/ (\E id \in RequestIds : Cancel(id))
         \/ Apply \/ Undo \/ Redo \/ Shutdown \/ Dispose
         \/ (form \in {"closed", "input", "preview"} /\ UNCHANGED vars)
+Next == Start \/ (Advance /\ UNCHANGED gpuRequested)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Retire) /\ WF_vars(Dispose)
 
 NoEditsBeforeApply == base = IF history = "done" THEN "generated" ELSE "original"
 Exclusive == /\ (worker \in Loading \cup {"result"} => form = "waiting" /\ current)
              /\ (form \in {"retarget", "preview"} => worker = "idle" /\ current)
              /\ (form = "closed" => ~current)
-ModelOrder == /\ (denoiser => encoder)
-              /\ (worker = "infer" => encoder /\ denoiser)
+ModelOrder == /\ (denoiser # "none" => encoder)
+              /\ (worker = "infer" => encoder /\ denoiser # "none" /\ (denoiser = "gpu" => gpuRequested))
 StaleCancelDoesNotInterrupt == \A id \in RequestIds : (id # request /\ Cancel(id)) => worker' = worker
 IgnoreStaleCancel == [][StaleCancelDoesNotInterrupt]_vars
-ShutdownDrains == stopped ~> (worker = "idle" /\ ~encoder /\ ~denoiser)
+ShutdownDrains == stopped ~> (worker = "idle" /\ ~encoder /\ denoiser = "none")
 =============================================================================

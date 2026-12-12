@@ -69,7 +69,8 @@ internal sealed partial class WorkspaceView
             {
                 rightPress = null;
                 EndSlider();
-                Pointer("up", stage, e.GetPosition(stage));
+                if (capture?.Element is WorkspaceCanvas { IsShotLane: true }) Blur();
+                else Pointer("up", stage, e.GetPosition(stage));
             }
             else if (sliderGesture != null && Target(e.OriginalSource) == sliderGesture) EndSlider();
         }), true);
@@ -83,6 +84,8 @@ internal sealed partial class WorkspaceView
             (e.OldSource as HwndSource)?.RemoveHook(HorizontalWheel);
             (e.NewSource as HwndSource)?.AddHook(HorizontalWheel);
         });
+        stage.PreviewKeyDown += PreviewContextKey;
+        stage.PreviewKeyUp += PreviewContextKey;
         stage.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) => Key("keyDown", e)), true);
         stage.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, e) => Key("keyUp", e)), true);
         stage.Focusable = true;
@@ -90,9 +93,11 @@ internal sealed partial class WorkspaceView
         stage.Unloaded += (_, _) => CancelContext();
         stage.Loaded += (_, _) => stage.Focus();
         stage.AllowDrop = true;
+        bool Package(string path) => string.Equals(Path.GetExtension(path), ".unitypackage", StringComparison.OrdinalIgnoreCase);
         void SetDropEffect(object _, DragEventArgs e)
         {
-            bool accepts = e.Data.GetDataPresent(DataFormats.FileDrop) && (dropRevision.HasValue || DropTarget(e) != null);
+            bool accepts = e.Data.GetDataPresent(DataFormats.FileDrop) && (dropRevision.HasValue || DropTarget(e) != null ||
+                window == "main" && e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Any(Package));
             e.Effects = accepts ? DragDropEffects.Copy : DragDropEffects.None;
             e.Handled = true;
         }
@@ -106,7 +111,6 @@ internal sealed partial class WorkspaceView
             var item = DropTarget(e);
             long? revision = dropRevision;
             long generation = document;
-            if (item == null && !revision.HasValue) return;
             try
             {
                 if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
@@ -116,6 +120,8 @@ internal sealed partial class WorkspaceView
                     bridge.Send(new { document = generation, window, windowId, id = windowId, action = "window.drop", revision, path = paths[0] });
                 else if (item != null && item.Document == document)
                     bridge.Send(new { document = item.Document, window, windowId, id = item.Id, action = "drop", paths });
+                else if (window == "main" && paths.FirstOrDefault(Package) is string package)
+                    bridge.Send(new { document = generation, window, windowId, id = 0, action = "package.drop", path = package });
                 else return;
                 e.Effects = DragDropEffects.Copy;
             }
@@ -296,22 +302,27 @@ internal sealed partial class WorkspaceView
         if (sliderToolTip != null) sliderToolTip.Content = slider.Value.ToString("0.######");
     }
 
+    private static bool IsContextKey(KeyEventArgs e)
+    {
+        var key = e.Key == WpfKey.System ? e.SystemKey : e.Key;
+        return key == WpfKey.Apps || key == WpfKey.F10 && Keyboard.Modifiers == ModifierKeys.Shift;
+    }
+
+    private void PreviewContextKey(object sender, KeyEventArgs e)
+    {
+        if (!IsContextKey(e)) return;
+        var target = Target(e.OriginalSource) ?? keyboardTarget;
+        if (target == null || target.Element is TextBox && (!target.ChannelMenu || target.Composing)) return;
+        e.Handled = true;
+        if (e.RoutedEvent != Keyboard.PreviewKeyDownEvent || e.IsRepeat) return;
+        var position = target.Layout.TranslatePoint(new Point(target.Layout.ActualWidth / 2, target.Layout.ActualHeight / 2), stage);
+        RequestContext(target, position, target.Element is WorkspaceCanvas { IsShotLane: true } ? new Point() : null);
+    }
+
     private void Key(string kind, KeyEventArgs e)
     {
+        if (IsContextKey(e)) return;
         var target = Target(e.OriginalSource);
-        bool contextKey = e.Key == WpfKey.Apps || e.Key == WpfKey.F10 && Keyboard.Modifiers == ModifierKeys.Shift;
-        if (contextKey)
-        {
-            target ??= keyboardTarget;
-            if (target == null || target.Element is TextBox && !target.ChannelMenu) return;
-            if (kind == "keyDown" && !e.IsRepeat)
-            {
-                var position = target.Layout.TranslatePoint(new Point(target.Layout.ActualWidth / 2, target.Layout.ActualHeight / 2), stage);
-                RequestContext(target, position);
-            }
-            e.Handled = true;
-            return;
-        }
         if (kind == "keyDown" && contextRequest != 0)
         {
             bool wasOpen = popup?.IsOpen == true;

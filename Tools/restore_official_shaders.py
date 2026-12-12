@@ -7,8 +7,6 @@ from pathlib import Path
 from shutil import copyfile
 from urllib.request import Request, urlopen
 
-import restore_liltoon
-
 REPO = Path(__file__).resolve().parents[1]
 VRM_VERSION = "0.131.4"
 VRM_FILES = {
@@ -31,7 +29,6 @@ def download(url, path, checksum):
 
 
 def restore():
-    restore_liltoon.restore()
     project = REPO / "Builds/VrmShaderPackProject"
     for name, checksum in VRM_FILES.items():
         url = f"https://github.com/vrm-c/UniVRM/releases/download/v{VRM_VERSION}/{name}"
@@ -56,7 +53,7 @@ def restore():
                             destination.write_bytes(content)
     editor = project / "Assets/AvaPack/Editor"
     editor.mkdir(parents=True, exist_ok=True)
-    copyfile(REPO / "Assets/AvaAvaDance/Resources/PackageShaderBuilder.txt", editor / "PackageShaderBuilder.cs")
+    copyfile(REPO / "Tools/PackageShaderBuilder.cs", editor / "PackageShaderBuilder.cs")
     settings = project / "ProjectSettings"
     settings.mkdir(exist_ok=True)
     copyfile(REPO / "ProjectSettings/ProjectVersion.txt", settings / "ProjectVersion.txt")
@@ -65,9 +62,6 @@ def restore():
     (packages / "manifest.json").write_text('{"dependencies":{"com.unity.modules.assetbundle":"1.0.0","com.unity.modules.imageconversion":"1.0.0"}}', encoding="utf-8")
     licenses = REPO / "Assets/AvaAvaDance/Resources/ShaderLicenses"
     licenses.mkdir(parents=True, exist_ok=True)
-    lil = REPO / "Builds/LilToonPackProject/Assets/lilToon"
-    notices = [lil / "LICENSE", lil / "Third Party Notices.md", lil / "Shader/Includes/VRC Light Volumes/license.txt"]
-    (licenses / "liltoon.txt").write_text("\n\n".join(p.read_text(encoding="utf-8-sig") for p in notices), encoding="utf-8")
     vrm_licenses = sorted(p for p in (project / "Assets").rglob("*") if p.is_file() and p.suffix in (".txt", ".md") and ("license" in p.name.lower() or "notice" in p.name.lower()))
     if not vrm_licenses:
         raise ValueError("UniVRM license files missing")

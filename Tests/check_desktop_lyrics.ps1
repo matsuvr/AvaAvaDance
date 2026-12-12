@@ -26,7 +26,7 @@ function Confirm-LyricWindow {
     $stored = (Find-Control $lyrics 'lyric-31').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
     if ($stored.Replace("`r`n","`n").Replace("`r","`n") -ne $value) { throw 'Multiline lyrics changed during registration.' }
     Invoke-Control $undo
-    $null = Wait-For 'local lyric undo' {
+    $null = Wait-For 'shared lyric undo' {
         $button = Find-Control $lyrics 'lyric-14'
         $button -and $button.Current.IsEnabled
     }

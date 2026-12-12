@@ -106,6 +106,7 @@ namespace AvaAvaDance
         {
             if(!track.LocalTime(frame,out int local) || track.Target?.muted==true) yield break;
             var value=track.RegistrationValue(frame, draft);
+            if (track is FinishTrack finish && value is FinishValue number) value = finish.WithNumber(local, number.Number);
             if(value==null){status.text="現在位置では選択中のクリップに登録できません。";yield break;}
             if(local>0 && track.EditKey(local)==null && (ribbonProfile || customDefault))value=ApplyDefaultCurve(value);
             if(track.Layers.Count>0)
@@ -155,6 +156,9 @@ namespace AvaAvaDance
                 return closest>=0?closest:at;
             }
         }
+        static bool SupportsCurve(MotionTrack track) => track is MotionTrack<CameraPose> || track is MotionTrack<BonePose> ||
+            track is MotionTrack<float> || track is FinishTrack effect && !IsFinishAA(effect.Channel);
+        static bool HasTransformCurves(MotionTrack track) => track is MotionTrack<CameraPose> || track is MotionTrack<BonePose>;
         bool CanEditCurve => TryGetEditableCurveFrame(out _);
         bool TryGetEditableCurveFrame(out int local)
         {
@@ -162,7 +166,7 @@ namespace AvaAvaDance
             if (playing || exporting || importing) return false;
             local = CurveFrame;
             return (local > 0 || ribbonProfile && local == 0) &&
-                (selectedTrack is MotionTrack<CameraPose> || selectedTrack is MotionTrack<BonePose> || selectedTrack is MotionTrack<float>) &&
+                SupportsCurve(selectedTrack) &&
                 selectedTrack.EditKey(local) != null;
         }
 
@@ -174,14 +178,16 @@ namespace AvaAvaDance
         {
             if (selectedTrack is MotionTrack<float>) return selectedTrack.CurveAt(local);
             object value = selectedTrack?.EditKey(local);
+            if (value is FinishValue effect) return effect.Curve;
             var set = value is CameraPose cam ? cam.Curves : value is BonePose pose ? pose.Curves : null;
             return CurveSet.Get(set, Mathf.Max(0, curveChannel.index));
         }
 
         void SyncCurve()
         {
-            var choices = selectedTrack is MotionTrack<CameraPose> ? CameraChannels : selectedTrack is MotionTrack<float> ? MorphChannels : BoneChannels;
-            if (curveChannel.choices.Count != choices.Count)
+            var choices = selectedTrack is MotionTrack<CameraPose> ? CameraChannels : selectedTrack is MotionTrack<float> ? MorphChannels :
+                selectedTrack is FinishTrack ? EffectGraphChannels : BoneChannels;
+            if (!curveChannel.choices.SequenceEqual(choices))
             {
                 int index = Mathf.Clamp(curveChannel.index, 0, choices.Count - 1);
                 curveChannel.choices = choices; curveChannel.SetValueWithoutNotify(choices[index]);
@@ -189,13 +195,13 @@ namespace AvaAvaDance
             bool editable = CanEditCurve;
             curveChannel.SetEnabled(editable); copyCurveButton.SetEnabled(editable);
             pasteCurveButton.SetEnabled(editable && copiedCurve.HasValue); linearButton.SetEnabled(editable);
-            if(ribbonPalette!=null){foreach(var b in presetButtons)b.SetEnabled(editable);allCurves.SetEnabled(editable && !(selectedTrack is MotionTrack<float>));}
+            if(ribbonPalette!=null){foreach(var b in presetButtons)b.SetEnabled(editable);allCurves.SetEnabled(editable && HasTransformCurves(selectedTrack));}
             RefreshCurveViews();
         }
 
         void WriteCurve(EaseCurve curve,bool all=false)
         {
-            if(!CanEditCurve || all && selectedTrack is MotionTrack<float>)return;
+            if(!CanEditCurve || all && !HasTransformCurves(selectedTrack))return;
             var keys=selectedKeys.ToArray();bool multi=ribbonProfile && rangeSelected && keys.Length>0;
             var targets=multi?keys:new[]{(track:selectedTrack,frame:CurveFrame)};
             WriteCurveToKeys(curve, all, targets, multi);
@@ -209,10 +215,12 @@ namespace AvaAvaDance
             foreach(var target in targets){
                 var track=target.track;int local=target.frame;
                 var value=track.EditKey(local);
-                if(morph && track is MotionTrack<float> && track.KeyAt(local) is float weight)
+                if(selectedTrack is FinishTrack && track is FinishTrack f && !IsFinishAA(f.Channel) && value is FinishValue effect)
+                    value = new FinishValue(effect.Number, curve);
+                else if(morph && track is MotionTrack<float> && track.KeyAt(local) is float weight)
                     value=new MorphKey{Weight=weight,Curve=curve};
-                else if(!morph && value is CameraPose cam){cam.Curves=Edited(cam.Curves);value=cam;}
-                else if(!morph && value is BonePose pose && (axis<4 || all)){pose.Curves=Edited(pose.Curves);value=pose;}
+                else if(HasTransformCurves(selectedTrack) && value is CameraPose cam){cam.Curves=Edited(cam.Curves);value=cam;}
+                else if(HasTransformCurves(selectedTrack) && value is BonePose pose && (axis<4 || all)){pose.Curves=Edited(pose.Curves);value=pose;}
                 else continue;
                 edits.Add(new KeyChange{Track=track,Layer=track.ActiveLayer,Frame=local,DocumentFrame=frame,After=value});
             }

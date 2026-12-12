@@ -280,6 +280,7 @@ namespace AvaAvaDance
             var progress=new Label(); body.Add(progress); cancelExport=false;
             Action(body,"キャンセル",true,()=>cancelExport=true);
             var priorClock=(previousClock,previousSample,renderSeconds,renderDelta,syncedSeconds,syncedDelta,outputDelta);
+            CancelCutDrag(); ClearFinishDrafts();
             movieHistory.Dispose();exporting=true; movieError=null;
             int count=(int)Math.Ceiling((last-first+1)*config.fps/30.0);
             string temp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),Guid.NewGuid()+Path.GetExtension(path));
@@ -303,6 +304,7 @@ namespace AvaAvaDance
                     if(isAvi)avi=new AviWriter(temp,config.width,config.height,config.fps,count,source!=null);
                     else CheckEncoder(ava_movie_open(temp,config.width,config.height,config.fps,bitrate,source!=null?1:0,out writer));
                 } catch(Exception ex) { movieError=ex.Message; }
+                _renderingMovieFrames = true;
                 outputDelta=1f/config.fps;
                 for(int i=0;i<count && movieError==null && !cancelExport;i++) {
                     try { EvaluateAnimation(first+i*30f/config.fps,true); }
@@ -331,6 +333,7 @@ namespace AvaAvaDance
                     if(!cancelExport && movieError==null) PublishFile(temp,path);
                 } catch(Exception ex) {movieError=ex.Message;}
             } finally {
+                _renderingMovieFrames = false;
                 avi?.Dispose();
                 if(writer!=IntPtr.Zero)ava_movie_close(writer,0);
                 if(File.Exists(temp))File.Delete(temp);

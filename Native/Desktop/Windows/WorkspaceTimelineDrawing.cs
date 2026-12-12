@@ -12,6 +12,7 @@ internal sealed partial class WorkspaceView
     private sealed partial class WorkspaceCanvas
     {
         private JsonElement? timelineState;
+        internal bool IsShotLane => timelineState is { } plot && plot.GetProperty("kind").GetString() == "shots";
         private readonly Dictionary<int, TextBlock> tickLabels = new();
         internal bool SetTimeline(JsonElement row)
         {
@@ -90,6 +91,7 @@ internal sealed partial class WorkspaceView
             bookmark = Stroke(Color("#E7A65B")), playhead = Stroke(Color("#EE646B"), 2),
             marquee = Stroke(Color("#3F5AA9")), tick = Stroke(Color("#8895A3")),
             keyTick = Stroke(Color("#E8816D")), frameTick = Stroke(Color("#FFDB90")),
+            cutBorder = Stroke(selected, 2), liveCut = Stroke(Color("#8FE6CF"), 2),
             physics = Stroke(key), pickedPhysics = Stroke(selected), valuePen = Stroke(Color("#75D4BC"), 2);
         internal static Brush TickForeground => text;
         internal static int TickStep(double spacing, int frameLimit)
@@ -144,13 +146,22 @@ internal sealed partial class WorkspaceView
             int first = state.GetProperty("first").GetInt32();
             double names = state.GetProperty("nameWidth").GetDouble(), spacing = state.GetProperty("spacing").GetDouble();
             double X(int frame) => names + (frame - first) * spacing;
+            d.DrawRectangle(header, null, new Rect(0, 0, names - 1, size.Height));
+            Caption(d, "▶  Camera " + state.GetProperty("output").GetString(), 6, 5, names - 8, dpi);
             foreach (var segment in state.GetProperty("segments").EnumerateArray())
             {
                 double x = X(segment[0].GetInt32()), width = Math.Min(size.Width, X(segment[1].GetInt32())) - x;
                 if (width <= 0) continue;
                 var fill = segment[2].GetString() switch { "A" => shotA, "B" => shotB, _ => shotC };
                 d.DrawRectangle(fill, null, new Rect(x, 0, Math.Max(.5, width-1), size.Height));
-                Caption(d, segment[3].GetString()!, x+3, 1, width-5, dpi);
+                int start = segment[4].GetInt32();
+                if (segment[6].GetBoolean())
+                    d.DrawLine(liveCut, new Point(x, size.Height - 2), new Point(x + width - 1, size.Height - 2));
+                if (segment[5].GetBoolean())
+                    d.DrawRectangle(null, cutBorder, new Rect(x + 1, 1, Math.Max(0, width - 3), size.Height - 2));
+                if (start > 0 && start >= first)
+                    Vertical(d, start == state.GetProperty("drag").GetInt32() ? cutBorder : tick, x, 3, size.Height - 3);
+                Caption(d, width < 48 ? segment[2].GetString()! : segment[3].GetString()!, x + 5, 5, width - 7, dpi);
             }
             double head = X(state.GetProperty("frame").GetInt32()) + spacing/2;
             if (head >= names) Vertical(d, playhead, head, 0, size.Height);
@@ -270,6 +281,19 @@ internal sealed partial class WorkspaceView
             }
             for (double y=rowHeight;y<height;y+=rowHeight) d.DrawLine(grid,new Point(0,y),new Point(width,y));
             foreach (var at in s.GetProperty("bookmarks").EnumerateArray()) Vertical(d,bookmark,X(at.GetInt32()),0,rowHeight);
+            int lyricRow = 0;
+            foreach (var row in tracks.EnumerateArray())
+            {
+                double top = ++lyricRow * rowHeight;
+                if (!row.TryGetProperty("lyrics", out var lyrics)) continue;
+                foreach (var segment in lyrics.EnumerateArray())
+                {
+                    double left = Math.Max(names, X(segment[0].GetInt32())), right = Math.Min(width, X(segment[1].GetInt32()));
+                    if (right <= left) continue;
+                    d.DrawRectangle(shotC, null, new Rect(left, top + 2, right - left, rowHeight - 4));
+                    Caption(d, segment[2].GetString()!, left + 7, top + 2, right - left - 12, dpi);
+                }
+            }
             double cursor=X(s.GetProperty("frame").GetInt32());
             if (cursor>=names && cursor<width) Vertical(d,playhead,cursor,0,size.Height);
 

@@ -174,6 +174,7 @@ namespace AvaAvaDance
                         if(!images) continue;
                         foreach(var mesh in meshes) mesh.Bake();
                         if(fit || view!="current") FrameMotionCamera(owner,view,fit);
+                        PreparePostEffects();
                         camera.Render();
                         png.Add((string)McpImage(target,size));
                     }
@@ -191,6 +192,7 @@ namespace AvaAvaDance
                         camera.farClipPlane=savedFar;
                         camera.depthTextureMode=savedDepth;
                         motionPreviewRender=false;screenMode=savedScreen;UpdateScreenMaterials();
+                        PreparePostEffects();
                         if(target!=null) RenderTexture.ReleaseTemporary(target);
                     }
                 }

@@ -86,7 +86,7 @@ namespace AvaAvaDance
             public IDisposable AddShortcut(string command,string chord)
             {
                 if(!items.Any(i=>i.id==command))throw new ArgumentException(command);
-                if(string.IsNullOrWhiteSpace(chord) || coreChords.Contains(chord) || app.extensions.Any(p=>p.shortcuts.ContainsKey(chord)) || shortcuts.ContainsKey(chord))
+                if(string.IsNullOrWhiteSpace(chord) || keysByChord.ContainsKey(chord) || reservedKeys.Contains(chord) || app.extensions.Any(p=>p.shortcuts.ContainsKey(chord)) || shortcuts.ContainsKey(chord))
                     throw new ArgumentException("使用中または空のショートカットです: "+chord);
                 shortcuts.Add(chord,command);return new Registration(()=>shortcuts.Remove(chord));
             }
@@ -220,7 +220,7 @@ namespace AvaAvaDance
             {
                 try {
                     var m=JsonUtility.FromJson<PluginManifest>(File.ReadAllText(Path.Combine(dir,"plugin.json")));
-                    if(m==null || m.manifestVersion!=1 || m.sdk?.major!=1 || m.sdk.minMinor>5 || m.entry==null ||
+                    if(m==null || m.manifestVersion!=1 || m.sdk?.major!=1 || m.sdk.minMinor>6 || m.entry==null ||
                         !Regex.IsMatch(m.id??"","^[a-z0-9][a-z0-9.-]*$")) throw new InvalidDataException("拡張形式またはSDK版が不正です。");
                     if(m.developmentOnly && !Application.isEditor && !Debug.isDebugBuild) continue;
                     packages.Add(new Extension {app=this,manifest=m,PackageDirectory=dir,

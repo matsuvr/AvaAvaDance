@@ -149,17 +149,18 @@ namespace Ava.MotionSizing
                 Tracks=new Timeline[Joints.Length];
                 for(int i=0;i<Joints.Length;i++){
                     if(Joints[i]==null || Joints[i].parent>=Joints.Length || Joints[i].parent< -1)throw new ArgumentException("リグの親子関係が不正です。");
-                    string role=Role(Joints[i].role??profile.joints?[i]?.role);if(role.Length>0 && !roles.ContainsKey(role))roles.Add(role,i);
+                    string role = Role(Joints[i].role ?? profile.joints?[i]?.role);
+                    if (role.Length > 0) roles.TryAdd(role, i);
                 }
                 foreach(var t in tracks.Where(t=>t.Track.Channel==TrackChannel.Bone)){
                     int i=t.Track.RigJointIndex;
                     if(i<0 || i>=Joints.Length){
                         string role=Role(t.Track.Role);
                         if(role.Length>0 && roles.TryGetValue(role,out int found))i=found;
-                        else {var matches=Enumerable.Range(0,Joints.Length).Where(n=>Joints[n].name==t.Track.Name).Take(2).ToArray();i=matches.Length==1?matches[0]:-1;}
+                        else i = FindUniqueJoint(t.Track.Name);
                     }
                     if(i>=0 && Tracks[i]==null)Tracks[i]=t;
-                    else if(i<0 && !string.IsNullOrEmpty(t.Track.Role) && !Controls.ContainsKey(Role(t.Track.Role)))Controls.Add(Role(t.Track.Role),t);
+                    else if (i < 0 && !string.IsNullOrEmpty(t.Track.Role)) Controls.TryAdd(Role(t.Track.Role), t);
                 }
             }
             internal int Find(string role)
@@ -180,7 +181,12 @@ namespace Ava.MotionSizing
                 string role=from.Joints[joint].role??from.Profile.joints?[joint]?.role;int found=Find(role);
                 if(found>=0)return found;
                 string name=from.Joints[joint].name;if(string.IsNullOrEmpty(name))return -1;
-                var choices=Enumerable.Range(0,Joints.Length).Where(i=>Joints[i].name==name).Take(2).ToArray();return choices.Length==1?choices[0]:-1;
+                return FindUniqueJoint(name);
+            }
+            int FindUniqueJoint(string name)
+            {
+                var matches = Enumerable.Range(0, Joints.Length).Where(i => Joints[i].name == name).Take(2).ToArray();
+                return matches.Length == 1 ? matches[0] : -1;
             }
             internal Quaternion Calibration(int joint)=>Basis(Profile.joints!=null && joint<Profile.joints.Length?Profile.joints[joint]:Joints[joint]);
             internal float LegLength()

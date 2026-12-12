@@ -11,15 +11,39 @@ internal sealed class KimodoMotionSuggestion : IDisposable
     private static readonly string[] DenoiseOutput = ["clean"];
     private static readonly string[] FinalOutputs = ["pose", "reference"];
     private static readonly Step[] Schedule = BuildSchedule();
-    private readonly InferenceSession session;
+    private readonly string modelPath;
+    private InferenceSession session;
+    internal bool GpuRequested { get; }
+    internal bool UsingGpu { get; private set; }
 
     private readonly record struct Step(int Timestep, float ReciprocalAlpha, float NoiseDivisor,
         float SignalWeight, float NoiseWeight);
 
-    internal KimodoMotionSuggestion(string modelPath)
+    internal KimodoMotionSuggestion(string modelPath, bool useGpu)
+    {
+        this.modelPath = modelPath;
+        GpuRequested = useGpu;
+        if (useGpu)
+        {
+            try
+            {
+                using var options = new SessionOptions();
+                InferenceGpu.ConfigureDirectMl(options);
+                session = new InferenceSession(modelPath, options);
+                UsingGpu = true;
+                return;
+            }
+            catch (Exception ex) when (ex is OnnxRuntimeException or EntryPointNotFoundException or DllNotFoundException or NotSupportedException)
+            {
+            }
+        }
+        session = OpenCpu();
+    }
+
+    private InferenceSession OpenCpu()
     {
         using var options = new SessionOptions { IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) };
-        session = new InferenceSession(modelPath, options);
+        return new InferenceSession(modelPath, options);
     }
 
     internal float[] Propose(float[] condition, int frames, int seed, Action<int> progress, CancellationToken cancellation)
@@ -29,6 +53,24 @@ internal sealed class KimodoMotionSuggestion : IDisposable
         if (frames is < MotionSuggestionProtocol.MinFrames or > MotionSuggestionProtocol.MaxFrames)
             throw new ArgumentOutOfRangeException(nameof(frames));
 
+        try
+        {
+            return Generate(condition, frames, seed, progress, cancellation);
+        }
+        catch (Exception ex) when (UsingGpu && ex is (OnnxRuntimeException or InvalidDataException))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var cpu = OpenCpu();
+            session.Dispose();
+            session = cpu;
+            UsingGpu = false;
+            progress(0);
+            return Generate(condition, frames, seed, progress, cancellation);
+        }
+    }
+
+    private float[] Generate(float[] condition, int frames, int seed, Action<int> progress, CancellationToken cancellation)
+    {
         int inferenceFrames = Math.Max(MotionSuggestionProtocol.Fps, frames);
         var motion = new float[inferenceFrames * MotionFeatures];
         var random = new Random(seed);

@@ -19,6 +19,7 @@ namespace AvaAvaDance
             public BackdropPlacement imagePlacement, videoPlacement;
             public TraceSettings trace;
             public CameraLook look;
+            public LensSettings[] lenses;
             public string followActor, followBone;
             public Vector3 followOrigin;
             public float edgeWidth = -1;
@@ -51,7 +52,7 @@ namespace AvaAvaDance
             Bind(Command.HideModel, () => { viewOptions.hidden = !viewOptions.hidden; ForEachActor(drawOrder,ApplyModelDisplay); }, check: () => viewOptions.hidden);
             Bind(Command.EdgeWidth, EdgeSettings, () => HasOutline("_OutlineWidth"));
             Bind(Command.EdgeColor, EdgeColorSettings, () => HasOutline("_OutlineColor"));
-            Bind(Command.Antialias, () => { viewOptions.noAA = !viewOptions.noAA; ResizePreview(); }, check: () => !viewOptions.noAA);
+            Bind(Command.Antialias, () => { viewOptions.noAA = !viewOptions.noAA; ResizePreview(); SyncFinishInspector(); }, check: () => !viewOptions.noAA);
             Bind(Command.Mipmap, () => { viewOptions.noAniso = !viewOptions.noAniso; ApplyFiltering(); }, check: () => !viewOptions.noAniso);
             Bind(Command.SelfShadow, () => { showSelfShadow = !showSelfShadow; ApplyShadow(shadowTrack.Current); }, check: () => showSelfShadow);
             Bind(Command.Wireframe, () => viewOptions.wireframe = !viewOptions.wireframe, check: () => viewOptions.wireframe);
@@ -59,7 +60,7 @@ namespace AvaAvaDance
             void Fps(Command id, int limit) => Bind(id, () => { fpsLimit = limit; ApplyFrameLimit(); }, check: () => fpsLimit == limit);
             Fps(Command.Unlimited, -1); Fps(Command.Limit30, 30); Fps(Command.Limit60, 60);
             Bind(Command.SavePower, () => { savePower = !savePower; ApplyFrameLimit(); }, check: () => savePower);
-            Bind(Command.Black, () => { viewOptions.black = !viewOptions.black; UpdateBackdrop(); }, check: () => viewOptions.black);
+            Bind(Command.Black, () => { viewportBackground = 0; viewOptions.black = !viewOptions.black; UpdateBackdrop(); }, check: () => viewOptions.black);
             Bind(Command.LoadImage, () => FileAction("背景画像ファイル読込", Import.DirectXImage.Extensions+";jpeg", false, p => LoadBackdrop(p, false)));
             Bind(Command.ShowImage, () => { viewOptions.showImage = !viewOptions.showImage; UpdateBackdrop(); }, () => backdropImage != null, () => viewOptions.showImage);
             Bind(Command.LoadVideo, () => FileAction("背景動画ファイル読込", BackdropVideoFilter, false, p => LoadBackdrop(p, true)));
@@ -251,12 +252,26 @@ namespace AvaAvaDance
             UpdateBackdrop(); RedrawOverlay();
         }
 
+        int viewportBackground;
+
+        void CycleViewportBackground()
+        {
+            viewportBackground = (viewportBackground + 1) % 4;
+            UpdateBackdrop();
+        }
+
         void UpdateBackdrop()
         {
             Texture video = videoPlayer != null ? videoPlayer.texture : null;
             var backdrop = MovieOutputView.Backdrop(exporting, viewOptions.black,
                 viewOptions.showImage, backdropImage != null, viewOptions.showVideo && (viewOptions.trace?.mode ?? 0) == 0, video != null);
-            previewCamera.backgroundColor = backdrop.Black ? Color.black : Color.white;
+            int background = exporting ? 0 : viewportBackground;
+            previewCamera.backgroundColor = background switch {
+                1 => Color.black,
+                2 => new Color(.2f, .2f, .2f),
+                3 => new Color(.65f, .65f, .65f),
+                _ => backdrop.Black ? Color.black : Color.white
+            };
             if (backdropCommands == null) return;
             Texture texture = backdrop.Kind == MovieBackdrop.Video ? video : backdrop.Kind == MovieBackdrop.Image ? backdropImage : null;
             if (texture != null) {
@@ -275,7 +290,7 @@ namespace AvaAvaDance
                 }
                 backdropMaterial.SetVector(BackdropPlacementProperty, transform);
             }
-            bool gradient = backdrop.Kind == MovieBackdrop.Gradient;
+            bool gradient = background == 0 && backdrop.Kind == MovieBackdrop.Gradient;
             if (lastBackdrop == texture && gradientBackdrop == gradient) return;
             lastBackdrop = texture;
             gradientBackdrop = gradient;

@@ -226,10 +226,10 @@ namespace AvaAvaDance
         {
             void Check(bool ok,string what) {if(!ok)throw new InvalidOperationException("MMD: "+what);}
             void Key(KeyCode key,InputModifiers modifiers=0,WorkspaceNode target=null) {
-                var destination = target ?? menuLayer ?? MenuRoot.Q("workspace");
+                var destination = target ?? menuLayer ?? (focusedHeading == null ? MenuRoot.Q("workspace") : menuButtons[focusedHeading.Id]);
                 destination.Focus();
                 destination.SendEvent(new KeyDownEvent { keyCode = key, modifiers = modifiers });
-                destination.SendEvent(new KeyUpEvent { keyCode = key, modifiers = modifiers });
+                (destination.panel == null ? MenuRoot.Q("workspace") : destination).SendEvent(new KeyUpEvent { keyCode = key, modifiers = modifiers });
             }
             string motionFilter=null;
             var chooser=Import.PackageFileDialog.AutomationChooser;
@@ -252,13 +252,32 @@ namespace AvaAvaDance
             }
             ApplyProfile(false);
             Check(combinedMenus.Length>=11 && menuButtons.Count==combinedMenus.Length,"menu count");
-            foreach(var group in combinedMenus) {
-                Key((KeyCode)group.Access(englishMenus),InputModifiers.Alt);
-                Check(menuGroup?.Id==group.Id,"Alt+"+group.Access(englishMenus));Key(KeyCode.Escape);
+            const InputModifiers ctrlAlt = InputModifiers.Control | InputModifiers.Alt;
+            void Menu(KeyCode access)
+            {
+                Key(KeyCode.F10, ctrlAlt);
+                Key(access);
             }
+            foreach (var group in combinedMenus)
+            {
+                Menu((KeyCode)group.Access(englishMenus));
+                Check(menuGroup?.Id == group.Id, "Menu access " + group.Access(englishMenus));
+                Key(KeyCode.Escape);
+            }
+            foreach (var shortcut in workspaceKeys)
+            {
+                Check(ResolveShortcut(shortcut.Chord, GlobalArea) == shortcut.Id, "Unique shortcut " + shortcut.Id);
+                Check(Enum.TryParse<KeyCode>(shortcut.Chord.Split('+').Last(), out var key) &&
+                    Chord(new KeyDownEvent { keyCode = key, modifiers =
+                        (shortcut.Chord.Contains("Ctrl+") ? InputModifiers.Control : 0) |
+                        (shortcut.Chord.Contains("Alt+") ? InputModifiers.Alt : 0) |
+                        (shortcut.Chord.Contains("Shift+") ? InputModifiers.Shift : 0) }) == shortcut.Chord, "Keyboard input " + shortcut.Chord);
+            }
+            Check(ResolveShortcut("Ctrl+Shift+E", GlobalArea) == null, "Maya rotate insert must not switch effects");
+            Check(ResolveShortcut("Ctrl+Alt+Shift+E", GlobalArea) == "ava.mme.enabled", "Effect shortcut");
             void OpenSettings(KeyCode item)
             {
-                Key(KeyCode.W, InputModifiers.Alt);
+                Menu(KeyCode.W);
                 Key(KeyCode.S);
                 Check(submenu?.Id == Command.SettingsPreferences, "Windows > Settings/Preferences");
                 Key(item);
@@ -310,11 +329,37 @@ namespace AvaAvaDance
                 Key(KeyCode.F8, InputModifiers.Control, capture);
                 Check(capture.value == "Ctrl+F8", "hotkey capture");
                 ClickSetting("hotkey-apply");
-                Check(modal == null && WorkspacePreferences.GetString(ShortcutPreference).Contains("Ctrl+F8=core.Grid"),
+                Check(modal == null && WorkspacePreferences.GetString(ShortcutPreference).Contains("全体|core.Grid=Ctrl+F8"),
                     "hotkey is saved from the Windows menu");
                 LoadKeyOverrides();
                 Key(KeyCode.F8, InputModifiers.Control);
                 Check(gridToggle.value != gridBefore, "saved hotkey runs its command");
+                OpenSettings(KeyCode.H);
+                modal.Q<DropdownField>("hotkey-scope").value = "タイムライン";
+                modal.Q<DropdownField>("hotkey-command").value = "core.PlayStop";
+                Check(modal.Q<TextField>("hotkey-binding").value == "Alt+V", "Inherited default shortcut");
+                Key(KeyCode.F8, InputModifiers.Control, modal.Q<TextField>("hotkey-binding"));
+                ClickSetting("hotkey-apply");
+                Check(modal != null && modal.Q<Toggle>("hotkey-replace").style.display == DisplayStyle.Flex, "Conflict with inherited assignment");
+                modal.Q<Toggle>("hotkey-replace").value = true;
+                ClickSetting("hotkey-apply");
+                LoadKeyOverrides();
+                Check(ResolveShortcut("Ctrl+F8", "タイムライン") == "core.PlayStop" &&
+                    ResolveShortcut("Ctrl+F8", "ビューポート") == "core.Grid" &&
+                    ResolveShortcut("Alt+V", "タイムライン") == null, "Replace only inside timeline");
+                void ChangePlaybackKey(string action)
+                {
+                    OpenSettings(KeyCode.H);
+                    modal.Q<DropdownField>("hotkey-scope").value = "タイムライン";
+                    modal.Q<DropdownField>("hotkey-command").value = "core.PlayStop";
+                    ClickSetting(action);
+                    ClickSetting("hotkey-apply");
+                    LoadKeyOverrides();
+                }
+                ChangePlaybackKey("hotkey-clear");
+                Check(ResolveShortcut("Alt+V", "タイムライン") == null && ResolveShortcut("Ctrl+F8", "タイムライン") == null, "Unbind");
+                ChangePlaybackKey("hotkey-reset");
+                Check(ResolveShortcut("Alt+V", "タイムライン") == "core.PlayStop", "Restore default");
                 OpenSettings(KeyCode.M);
                 Check(modal.Q<Label>("dialog-title").text == "プラグイン マネージャ", "plug-in manager entry");
             }
@@ -332,28 +377,84 @@ namespace AvaAvaDance
                 fpsLimit = previousLimit;
                 ApplyFrameLimit();
             }
-            Key(KeyCode.V,InputModifiers.Alt); Key(KeyCode.G); Check(!gridToggle.value && menuLayer==null,"View/G");
-            Key(KeyCode.V,InputModifiers.Alt); Key(KeyCode.G); Check(gridToggle.value,"View/G repeat");
-            Key(KeyCode.H,InputModifiers.Alt); Key(KeyCode.M);
+            Menu(KeyCode.V); Key(KeyCode.G); Check(!gridToggle.value && menuLayer==null,"View/G");
+            Menu(KeyCode.V); Key(KeyCode.G); Check(gridToggle.value,"View/G repeat");
+            Key(KeyCode.F1); Key(KeyCode.M);
             Check(submenu?.Id==Command.Enhance && subList.Q<Button>("ModelNames")!=null,"nested access");
             Key(KeyCode.Escape); Check(submenu==null && menuGroup?.Id==Command.Help,"close submenu");Key(KeyCode.Escape);
-            Key(KeyCode.B,InputModifiers.Alt); Key(KeyCode.D); Check(viewOptions.black,"background mnemonic");
-            Key(KeyCode.B);Check(!viewOptions.black,"B");
+            bool black = viewOptions.black;
+            Key(KeyCode.B, InputModifiers.Alt);
+            Check(viewportBackground == 1 && viewOptions.black == black && menuLayer == null, "Preview background");
+            for (int i = 0; i < 3; i++) Key(KeyCode.B, InputModifiers.Alt);
+            Key(KeyCode.M, InputModifiers.Control);
+            Check(MenuRoot.Q("menu").ClassListContains("hidden"), "Hide menu bar");
+            Key(KeyCode.M, InputModifiers.Control);
+            Check(!MenuRoot.Q("menu").ClassListContains("hidden"), "Show menu bar");
             if(NativeDesktopActive) {
                 Execute(Command.SeparateWindow);Check(previewWindowId!=0,"preview window opens");
                 Execute(Command.Topmost);Check(previewTop,"topmost");Execute(Command.Topmost);
                 Execute(Command.SeparateWindow);Check(previewWindowId==0,"preview closes");
             }
-            int f=frame;Key(KeyCode.RightArrow,0,transformFields[0]);Check(frame==f,"field focus");
-            Key(KeyCode.X);Check(boneTool==BoneTool.Rotate,"X");Key(KeyCode.Z);Check(boneTool==BoneTool.Move,"Z");
-            Key(KeyCode.C);Check(boneTool==BoneTool.Select,"C");
-            Key(KeyCode.Tab);Check(!modelMode,"Tab");Key(KeyCode.Tab,InputModifiers.Shift);Check(modelMode,"Shift+Tab");
-            SelectTrack(actor.bones[0].Track);SetFrame(80);Key(KeyCode.Return);
-            SetFrame(76);Key(KeyCode.I);Check(actor.bones[0].Track.KeyAt(81)!=null,"I shifts bones");
-            Key(KeyCode.H);Check(actor.bones[0].Track.KeyAt(81)!=null && actor.modelTracks.OfType<MotionTrack<float>>().All(t=>t.KeyAt(76)!=null),"H registers morphs only");
-            Key(KeyCode.Z,InputModifiers.Control);Key(KeyCode.X,InputModifiers.Control);
-            Check(actor.modelTracks.OfType<MotionTrack<float>>().All(t=>t.KeyAt(76)!=null),"Ctrl+X redo");
-            SelectTrack(actor.bones[0].Track);SetFrame(76);Key(KeyCode.RightArrow,InputModifiers.Control);Check(frame==81,"Ctrl+right");
+            int f = frame;
+            SelectInspector(InspectorTab.Channels);
+            Key(KeyCode.A, InputModifiers.Control, transformFields[0]);
+            Check(inspectorTab == InspectorTab.Channels, "Ctrl+A in a field stays local");
+            Key(KeyCode.A, InputModifiers.Control);
+            Check(inspectorTab == InspectorTab.Scene && !inspectorCollapsed, "Ctrl+A shows scene attributes");
+            Key(KeyCode.A, InputModifiers.Control);
+            Check(inspectorTab == InspectorTab.Channels && !inspectorCollapsed, "Ctrl+A returns to Channel Box");
+            Key(KeyCode.Space, InputModifiers.Control);
+            Check(fullPreview, "Ctrl+Space shows full preview");
+            Key(KeyCode.Escape);
+            Check(!fullPreview, "Escape leaves full preview");
+            Key(KeyCode.Period, InputModifiers.Alt, transformFields[0]);
+            Key(KeyCode.V, InputModifiers.Alt, transformFields[0]);
+            Check(frame == f && !playing, "Field focus");
+            foreach (bool moving in new[] { true, false })
+            {
+                ApplyProfile(moving);
+                Key(KeyCode.E); Check(boneTool == BoneTool.Rotate, "E");
+                Key(KeyCode.W); Check(boneTool == BoneTool.Move, "W");
+                Key(KeyCode.Q); Check(boneTool == BoneTool.Select, "Q");
+                Key(KeyCode.LeftAlt, InputModifiers.Alt, timeline);
+                Key(KeyCode.V, InputModifiers.Alt, timeline);
+                Check(playing && menuLayer == null, "Alt+V plays");
+                Key(KeyCode.F1);
+                Key(KeyCode.Escape);
+                Check(playing && menuLayer == null, "Escape closes menu first");
+                Key(KeyCode.Escape);
+                Check(!playing, "Escape stops playback");
+                Key(KeyCode.Period, InputModifiers.Alt);
+                Check(frame == f + 1 && transformKey == KeyCode.None, "Alt+period");
+                Key(KeyCode.Comma, InputModifiers.Alt);
+                Check(frame == f, "Alt+comma");
+                Key(KeyCode.Tab);
+                Check(modelMode, "Tab does not switch target");
+                bool markers = showMarkers, handles = showHandles, translucent = viewOptions.translucent;
+                foreach (var key in new[] { KeyCode.X, KeyCode.C, KeyCode.V, KeyCode.I, KeyCode.K, KeyCode.U, KeyCode.J, KeyCode.R, KeyCode.P })
+                    Key(key, target: timeline);
+                Check(markers == showMarkers && handles == showHandles && translucent == viewOptions.translucent &&
+                    !playing && modal == null && boneTool == BoneTool.Select, "Reserved keys stay free");
+            }
+            Key(KeyCode.PageDown, InputModifiers.Control); Check(!modelMode, "Cycle target");
+            Key(KeyCode.PageUp, InputModifiers.Control); Check(modelMode, "Previous target");
+            var track = actor.bones[0].Track;
+            SelectTrack(track); SetFrame(80);
+            Key(KeyCode.Return);
+            Check(track.KeyAt(80) == null, "Enter does not register");
+            Key(KeyCode.S); Check(track.KeyAt(80) != null, "S sets key");
+            SetFrame(76); Key(KeyCode.I); Key(KeyCode.K);
+            Check(track.KeyAt(80) != null, "Bare I/K leave columns alone");
+            Key(KeyCode.I, ctrlAlt | InputModifiers.Shift);
+            Check(track.KeyAt(81) != null, "Insert bone column");
+            Key(KeyCode.H, ctrlAlt);
+            Check(actor.modelTracks.OfType<MotionTrack<float>>().All(t => t.KeyAt(76) != null), "Register expressions");
+            Key(KeyCode.Z, InputModifiers.Control); Key(KeyCode.Y, InputModifiers.Control);
+            Check(actor.modelTracks.OfType<MotionTrack<float>>().All(t => t.KeyAt(76) != null), "Ctrl+Y redo");
+            SelectTrack(track); SetFrame(76); Key(KeyCode.Period);
+            Check(frame == 81 && transformKey == KeyCode.None, "Period seeks next key");
+            Key(KeyCode.Comma); Check(frame < 81, "Comma seeks previous key");
+            SetFrame(81);
             string vpd=Path.Combine(dir,"pose.vpd"),motionPath=Path.Combine(dir,"bones.avamotion");
             var lips=morphGroups[1].Tracks;
             var testLip=new MotionTrack<float>("表情：あ",0,Mathf.Lerp,_=>{});lips.Add(testLip);actor.modelTracks.Add(testLip);

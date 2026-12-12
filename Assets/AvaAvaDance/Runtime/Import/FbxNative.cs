@@ -29,21 +29,52 @@ namespace AvaAvaDance.Import
         [DllImport(Dll, CallingConvention=CallingConvention.Cdecl)] static extern float ava_blend_frame(IntPtr scene,int n,int channel,int frame,int[] controlPoints,int count,[Out]Vector3[] offsets);
         static string Utf8(IntPtr p) { if(p==IntPtr.Zero)return ""; int len=0;while(len<4096&&Marshal.ReadByte(p,len)!=0)len++; var b=new byte[len];Marshal.Copy(p,b,0,len);return Encoding.UTF8.GetString(b); }
 
-        static int SkinBinding(IntPtr scene,int node,int bone,out Matrix4x4 bind)
+        /// <summary>ufbx places the file unit conversion on its synthetic root. Unity imports
+        /// mesh coordinates and local translations in metres, preserving authored object scale for shaders.</summary>
+        static float MeshUnit(IntPtr scene)
+        {
+            if (ava_nodes(scene) == 0 || ava_parent(scene,0) >= 0) return 1f;
+            var root = new float[10];
+            ava_transform(scene,0,root);
+            float unit = Mathf.Abs(root[7]);
+            return float.IsFinite(unit) && unit > 0 && Mathf.Approximately(unit,Mathf.Abs(root[8])) &&
+                Mathf.Approximately(unit,Mathf.Abs(root[9])) ? unit : 1f;
+        }
+
+        internal static bool HasModelImporter(string metadata) => metadata != null &&
+            metadata.IndexOf("ModelImporter:",StringComparison.Ordinal) >= 0;
+
+        static readonly Quaternion UnityModelBasis = new Quaternion(0,1,0,0);
+
+        static void LocalTransform(IntPtr scene,int index,float unit,bool unityAxes,float[] raw,out Vector3 position,out Quaternion rotation,out Vector3 scale)
+        {
+            ava_transform(scene,index,raw);
+            position = new Vector3(raw[0],raw[1],raw[2]) * (index == 0 ? 1f : unit);
+            rotation = new Quaternion(raw[3],raw[4],raw[5],raw[6]);
+            scale = new Vector3(raw[7],raw[8],raw[9]) / (index == 0 ? unit : 1f);
+            if (index == 0 && unityAxes)
+            {
+                position = UnityModelBasis * position;
+                rotation = UnityModelBasis * rotation;
+            }
+        }
+
+        static int SkinBinding(IntPtr scene,int node,int bone,float unit,out Matrix4x4 bind)
         {
             var values=new float[12];int joint=ava_bone(scene,node,bone,values);
             bind=Matrix4x4.identity;
             for(int c=0;c<4;c++)bind.SetColumn(c,new Vector4(values[c*3],values[c*3+1],values[c*3+2],c==3?1:0));
+            bind.m03 *= unit; bind.m13 *= unit; bind.m23 *= unit;
             return joint;
         }
 
-        static void MeasureJointVertices(IntPtr scene,int node,Matrix4x4[] world,RigMeasurements points)
+        static void MeasureJointVertices(IntPtr scene,int node,Matrix4x4[] world,RigMeasurements points,float unit)
         {
             int vc=ava_vertices(scene,node),bc=ava_bones(scene,node);
             if(vc==0 || bc==0)return;
             var joints=new int[bc];var matrices=new Matrix4x4[bc];bool needed=false;
             for(int i=0;i<bc;i++){
-                joints[i]=SkinBinding(scene,node,i,out var bind);
+                joints[i]=SkinBinding(scene,node,i,unit,out var bind);
                 if(!points.Uses(joints[i]))continue;
                 matrices[i]=world[joints[i]]*bind;needed=true;
             }
@@ -51,7 +82,7 @@ namespace AvaAvaDance.Import
             var raw=new float[checked(vc*12)];var ids=new int[checked(vc*4)];
             if(ava_mesh_with_indices(scene,node,raw,ids,new int[vc],new int[vc],vc)!=vc)throw new InvalidOperationException("FBX triangulation failed.");
             for(int i=0;i<vc;i++){
-                var v=new Vector3(raw[i*12],raw[i*12+1],raw[i*12+2]);
+                var v=new Vector3(raw[i*12],raw[i*12+1],raw[i*12+2])*unit;
                 for(int s=0;s<4;s++){
                     int link=ids[i*4+s];if(raw[i*12+8+s]<=0 || (uint)link>=bc || !points.Uses(joints[link]))continue;
                     points.Sample(joints[link],matrices[link].MultiplyPoint3x4(v));
@@ -66,11 +97,14 @@ namespace AvaAvaDance.Import
             try
             {
                 int count=ava_nodes(scene); var names=new string[count]; var parents=new int[count]; var local=new Matrix4x4[count];
+                float unit=MeshUnit(scene);
+                bool unityAxes=HasModelImporter(asset.Meta);
                 var t=new float[10];
                 for(int i=0;i<count;i++)
                 {
-                    names[i]=Utf8(ava_name(scene,i)); parents[i]=ava_parent(scene,i); ava_transform(scene,i,t);
-                    local[i]=Matrix4x4.TRS(new Vector3(t[0],t[1],t[2]),new Quaternion(t[3],t[4],t[5],t[6]),new Vector3(t[7],t[8],t[9]));
+                    names[i]=Utf8(ava_name(scene,i)); parents[i]=ava_parent(scene,i);
+                    LocalTransform(scene,i,unit,unityAxes,t,out var position,out var rotation,out var scale);
+                    local[i]=Matrix4x4.TRS(position,rotation,scale);
                 }
                 var rig=RigFiles.Build(asset.Path,asset.Guid,parents,names,local,out var world);
                 foreach(var pair in HumanoidPreview.BoneMap(asset.Meta)){
@@ -79,7 +113,7 @@ namespace AvaAvaDance.Import
                 }
                 rig.shapes=PrefabPhysBones.ReadShapes(prefab,rig,world,asset);
                 var measurements=new RigMeasurements(rig);
-                for(int i=0;i<count;i++)MeasureJointVertices(scene,i,world,measurements);
+                for(int i=0;i<count;i++)MeasureJointVertices(scene,i,world,measurements,unit);
                 measurements.Finish();
                 var shapes=new SortedSet<string>(StringComparer.Ordinal);
                 for(int i=0;i<count;i++)for(int c=0;c<ava_blend_channels(scene,i);c++)
@@ -89,7 +123,7 @@ namespace AvaAvaDance.Import
             finally {ava_free(scene);}
         }
 
-        public static GameObject Load(byte[] bytes, string name)
+        public static GameObject Load(byte[] bytes, string name, bool unityAxes=false)
         {
             if(bytes==null||bytes.Length==0||bytes.Length>256*1024*1024)throw new ArgumentException("FBX size must be 1 byte to 256 MiB.");
             if(Application.platform!=RuntimePlatform.WindowsPlayer && Application.platform!=RuntimePlatform.WindowsEditor)
@@ -99,14 +133,16 @@ namespace AvaAvaDance.Import
             var root=new GameObject(name); var assets=root.AddComponent<FbxOwnedResources>();
             try
             {
+                float unit=MeshUnit(scene);
+                var transformValues=new float[10];
                 long morphBudget = 64000000;
                 int count=ava_nodes(scene);var nodes=new Transform[count];
                 for(int i=0;i<count;i++)nodes[i]=new GameObject(Utf8(ava_name(scene,i))).transform;
                 for(int i=0;i<count;i++)
                 {
                     int parent=ava_parent(scene,i); nodes[i].SetParent(parent>=0&&parent<count?nodes[parent]:root.transform,false);
-                    var t=new float[10];ava_transform(scene,i,t);
-                    nodes[i].localPosition=new Vector3(t[0],t[1],t[2]);nodes[i].localRotation=new Quaternion(t[3],t[4],t[5],t[6]);nodes[i].localScale=new Vector3(t[7],t[8],t[9]);
+                    LocalTransform(scene,i,unit,unityAxes,transformValues,out var position,out var rotation,out var scale);
+                    nodes[i].localPosition=position; nodes[i].localRotation=rotation; nodes[i].localScale=scale;
                 }
                 for(int n=0;n<count;n++)
                 {
@@ -115,10 +151,28 @@ namespace AvaAvaDance.Import
                     var controlPoints = new int[vc];
                     if(ava_mesh_with_indices(scene,n,raw,ids,matIds,controlPoints,vc)!=vc)throw new InvalidOperationException("FBX triangulation failed.");
                     var vertices=new Vector3[vc];var normals=new Vector3[vc];var uv=new Vector2[vc];
-                    int mc=Math.Max(1,ava_materials(scene,n));var triangles=new List<int>[mc];var materials=new Material[mc];
+                    int sourceSlots=Math.Max(1,ava_materials(scene,n));
+                    var submeshes=new Dictionary<int,int>();
+                    var triangles=new List<List<int>>();var usedMaterials=new List<Material>();
                     var shader=Shader.Find("AvaAvaDance/Preview");if(shader==null)throw new InvalidOperationException("Required preview shader missing from build.");
-                    for(int m=0;m<mc;m++){triangles[m]=new List<int>();materials[m]=new Material(shader){name=Utf8(ava_material_name(scene,n,m)), color=new Color(.65f,.65f,.7f,1f)};assets.Own(materials[m]);}
-                    for(int v=0;v<vc;v++){int a=v*12;vertices[v]=new Vector3(raw[a],raw[a+1],raw[a+2]);normals[v]=new Vector3(raw[a+3],raw[a+4],raw[a+5]);uv[v]=new Vector2(raw[a+6],raw[a+7]);triangles[Mathf.Clamp(matIds[v],0,mc-1)].Add(v);}
+                    for(int v=0;v<vc;v++)
+                    {
+                        int a=v*12;
+                        vertices[v]=new Vector3(raw[a],raw[a+1],raw[a+2])*unit;
+                        normals[v]=new Vector3(raw[a+3],raw[a+4],raw[a+5]);uv[v]=new Vector2(raw[a+6],raw[a+7]);
+                        int sourceSlot=Mathf.Clamp(matIds[v],0,sourceSlots-1);
+                        if (!submeshes.TryGetValue(sourceSlot,out int index))
+                        {
+                            index=triangles.Count;
+                            submeshes.Add(sourceSlot,index);
+                            triangles.Add(new List<int>());
+                            var mat=new Material(shader){name=Utf8(ava_material_name(scene,n,sourceSlot)),color=new Color(.65f,.65f,.7f,1f)};
+                            assets.Own(mat);usedMaterials.Add(mat);
+                        }
+                        triangles[index].Add(v);
+                    }
+                    var materials=usedMaterials.ToArray();
+                    int mc=materials.Length;
                     var mesh=new Mesh{name=nodes[n].name,indexFormat=IndexFormat.UInt32};assets.Own(mesh);mesh.vertices=vertices;mesh.normals=normals;mesh.uv=uv;mesh.subMeshCount=mc;
                     int bc=ava_bones(scene,n);
                     bool reflectedSkin=bc>0 && nodes[n].localToWorldMatrix.determinant<0;
@@ -129,13 +183,13 @@ namespace AvaAvaDance.Import
                             for(int i=0;i<indices.Count;i+=3) (indices[i+1],indices[i+2])=(indices[i+2],indices[i+1]);
                         mesh.SetTriangles(indices,m);
                     }
-                    AddBlendShapes(scene, n, mesh, controlPoints, ref morphBudget, assets);
+                    AddBlendShapes(scene, n, mesh, controlPoints, ref morphBudget, assets,unit);
                     mesh.RecalculateTangents();
                     mesh.RecalculateBounds();
                     if(bc>0)
                     {
                         var bones=new Transform[bc+1];var binds=new Matrix4x4[bc+1];bones[bc]=nodes[n];binds[bc]=Matrix4x4.identity;
-                        for(int b=0;b<bc;b++){int node=SkinBinding(scene,n,b,out binds[b]);if(node<0||node>=count)throw new InvalidOperationException("FBX has an unresolved skin bone.");bones[b]=nodes[node];}
+                        for(int b=0;b<bc;b++){int node=SkinBinding(scene,n,b,unit,out binds[b]);if(node<0||node>=count)throw new InvalidOperationException("FBX has an unresolved skin bone.");bones[b]=nodes[node];}
                         var weights=new BoneWeight[vc];for(int v=0;v<vc;v++){int a=v*12;weights[v]=new BoneWeight{boneIndex0=ids[v*4],boneIndex1=ids[v*4+1],boneIndex2=ids[v*4+2],boneIndex3=ids[v*4+3],weight0=raw[a+8],weight1=raw[a+9],weight2=raw[a+10],weight3=raw[a+11]};if(raw[a+8]+raw[a+9]+raw[a+10]+raw[a+11]<=0)weights[v]=new BoneWeight{boneIndex0=bc,weight0=1};}
                         mesh.boneWeights=weights;mesh.bindposes=binds;var renderer=nodes[n].gameObject.AddComponent<SkinnedMeshRenderer>();renderer.sharedMesh=mesh;renderer.sharedMaterials=materials;renderer.bones=bones;renderer.rootBone=root.transform;renderer.localBounds=mesh.bounds;renderer.updateWhenOffscreen=true;
                     }
@@ -154,7 +208,7 @@ namespace AvaAvaDance.Import
             catch { UnityEngine.Object.Destroy(root);throw; }
             finally { ava_free(scene); }
         }
-        static void AddBlendShapes(IntPtr scene, int node, Mesh mesh, int[] controlPoints, ref long budget, FbxOwnedResources owner)
+        static void AddBlendShapes(IntPtr scene, int node, Mesh mesh, int[] controlPoints, ref long budget, FbxOwnedResources owner,float unit)
         {
             int channels = ava_blend_channels(scene, node);
             if (channels == 0) return;
@@ -175,6 +229,7 @@ namespace AvaAvaDance.Import
                 {
                     float weight = ava_blend_frame(scene, node, c, f, controlPoints, offsets.Length, offsets);
                     if (!float.IsFinite(weight) || weight <= last) continue;
+                    if (unit != 1f) for (int v=0;v<offsets.Length;v++) offsets[v] *= unit;
                     mesh.AddBlendShapeFrame(name, weight, offsets, null, null);
                     last = weight; budget -= offsets.Length;
                 }

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using AvaAvaDance.Import;
@@ -26,11 +25,11 @@ namespace AvaAvaDance
         private void SetupAvatarImport(WorkspaceNode model, WorkspaceNode target)
         {
             SetupShaders();
-            loadButton = model.Query<Button>().ToList().First(b => b.text == "読込");
+            loadButton = model.Query<Button>().First(b => b.text == "読込");
             loadButton.SetEnabled(true);
             loadButton.tooltip = "VRM または unitypackage のアバター、エフェクトの制御モデルを読み込みます";
             loadButton.clicked += PickPackage;
-            removeButton = model.Query<Button>().ToList().First(b => b.text == "削除");
+            removeButton = model.Query<Button>().First(b => b.text == "削除");
             removeButton.tooltip = "読み込んだ表示モデルを削除";
             removeButton.clicked += RemoveCurrentAvatar;
             removeButton.SetEnabled(false);
@@ -42,9 +41,9 @@ namespace AvaAvaDance
 
         private void PickPackage() => ImportPickedPackage(null);
 
-        private async void ImportPickedPackage(string droppedFile)
+        private async void ImportPickedPackage(string droppedFile, WorkspaceNode dropTarget = null, bool windowDrop = false)
         {
-            if (importing) return;
+            if (importing || shaderInstalling) return;
             try
             {
                 string path = droppedFile ?? PackageFileDialog.Open("モデルを選択", string.Join(";",new[]{"unitypackage","vrm","avaeffect"}.Concat(modelEffectFormats.Values.SelectMany(f=>f.Extensions))));
@@ -61,21 +60,54 @@ namespace AvaAvaDance
                 var assets = await Task.Run(() => UnityPackageReader.Read(path));
                 if (this == null) return;
                 var installer = assets.FirstOrDefault(a => a.Path == VpmInstaller.ConfigPath);
-                var models = assets.Where(a => a.HasAsset && a.Path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase))
+                if (installer != null && !assets.Any(a => a.HasFile(".fbx") || a.HasFile(".anim")))
+                {
+                    status.text = await InstallVpm(installer);
+                    return;
+                }
+                if (windowDrop && IsShaderPackageDrop(assets,dropTarget==null || dropTarget==viewport))
+                {
+                    status.text=await LoadShaderAssets(assets);
+                    return;
+                }
+                if (windowDrop && dropTarget == null)
+                {
+                    status.text = "アバターやモーション素材は対応する領域にドロップしてください。";
+                    return;
+                }
+                if (dropTarget != null && dropTarget != viewport)
+                {
+                    OpenMotionMaterial(path, assets);
+                    return;
+                }
+                if (dropTarget == viewport && drawOrder.Count > 0)
+                {
+                    ShowDialog(Path.GetFileName(path), out var body);
+                    Action(body, AnimationLabel("モーション素材として挿入", "Insert motion material"), true, () => { CloseDialog(); OpenMotionMaterial(path, assets); });
+                    Action(body, AnimationLabel("アバターとして読み込む", "Import avatar"), true, () => { CloseDialog(); ImportPickedPackage(path); });
+                    Action(body, AnimationLabel("キャンセル", "Cancel"), true, CloseDialog);
+                    return;
+                }
+                var models = assets.Where(a => a.HasFile(".fbx"))
                     .OrderByDescending(a => a.Data.Length)
                     .ThenBy(a => a.Path, StringComparer.Ordinal)
                     .ToList();
-                if (models.Count == 0 && installer != null)
-                {
-                    status.text = ResolveInstaller(installer);
-                    return;
-                }
                 if (models.Count == 0) throw new InvalidDataException("パッケージ内に FBX がありません。prefab / .asset 単独のモデルは未対応です。");
                 var choices=await Task.Run(()=>PackageAvatar.Choices(assets,models));
                 if(this!=null)ShowModelSelection(assets, choices);
             }
             catch (Exception ex) { if (this != null) ReportActionError("読込中止: ", ex); }
             finally { importing = false; if (loadButton != null) loadButton.SetEnabled(true); }
+        }
+
+        internal static bool IsShaderPackageDrop(List<UnityPackageReader.PackageAsset> assets,bool acceptMixed)
+        {
+            if (!assets.Any(asset => asset.HasFile(".shader")) || assets.Any(asset => asset.HasFile(".anim"))) return false;
+            var models = assets.Where(asset => asset.HasFile(".fbx")).ToArray();
+            if (models.Length == 0) return true;
+            return acceptMixed && PackageAvatar.Choices(assets,models).All(choice => choice.Prefab == null) &&
+                models.All(m => m.Meta != null && Regex.IsMatch(m.Meta, @"(?m)^  externalObjects: \{\}\r?$") &&
+                    !Regex.IsMatch(m.Meta, @"(?m)^  animationType: 3\r?$"));
         }
 
         private void ShowModelSelection(List<UnityPackageReader.PackageAsset> assets, List<PackageAvatar> models)
@@ -93,20 +125,49 @@ namespace AvaAvaDance
             var warning = new Label("FBXに対応するprefabから、髪や衣装のPhysBone設定を読み取ります。\n利用・変換が許可されたアバターのみ読み込んでください。"); importDialog.Add(warning);
             var consent = new Toggle("このアプリで利用できるアバターです"); importDialog.Add(consent);
             var row = Box(importDialog, "import-actions", "row");
-            var load = new Button(() =>
+            var load = new Button(async () =>
             {
+                if (importing || shaderInstalling) return;
                 try
                 {
                     var selected=models[choice.value];
-                    AttachModel(selected.Model, assets, selected.Prefab);
+                    importing = true;
+                    importDialog.SetEnabled(false);
+                    await ImportPackageAvatarAsync(selected.Model, assets, selected.Prefab, true);
                     importDialog.RemoveFromHierarchy(); importDialog = null;
                     ShowImportDependencies(actor);
                 }
                 catch (Exception ex) { ReportActionError("FBX 読込失敗: ", ex); }
+                finally { importing = false; importDialog?.SetEnabled(true); }
             }) { text = "読み込む" }; load.SetEnabled(false); row.Add(load);
             consent.RegisterValueChangedCallback(e => load.SetEnabled(e.newValue));
             row.Add(new Button(() => { importDialog.RemoveFromHierarchy(); importDialog = null; status.text = "読込をキャンセルしました。"; }) { text = "キャンセル" });
             status.text = models.Count + " 件の読込候補を検出。パッケージ内のコードは実行しません。";
+        }
+
+        private async Task ImportPackageAvatarAsync(UnityPackageReader.PackageAsset model,List<UnityPackageReader.PackageAsset> assets,
+            UnityPackageReader.PackageAsset prefab,bool requireHumanoid)
+        {
+            var sources = new HashSet<string>(assets.Where(a => a.HasFile(".shader"))
+                .Select(a => a.Guid),StringComparer.OrdinalIgnoreCase);
+            if (sources.Count > 0)
+            {
+                var bindings = AvatarMaterialBindings.Read(model,prefab);
+                var referenced = new HashSet<string>(bindings.Remaps.Values,StringComparer.OrdinalIgnoreCase);
+                foreach (var slots in bindings.Renderers.Values.Where(s => s != null && s.Visible))
+                    referenced.UnionWith(slots.Materials);
+                var needed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var asset in assets.Where(a => a.HasFile(".mat") &&
+                    (referenced.Count == 0 || referenced.Contains(a.Guid))))
+                {
+                    UnityMaterialData material;
+                    try { material = ParsePackageMaterial(asset); }
+                    catch (InvalidDataException) { continue; }
+                    if (sources.Contains(material.ShaderGuid)) needed.Add(material.ShaderGuid);
+                }
+                if (needed.Count > 0) await CompilePackageShaders(assets,needed);
+            }
+            AttachModel(model,assets,prefab,requireHumanoid:requireHumanoid);
         }
 
         private async Task ImportModelFileAsync(string path)
@@ -150,7 +211,7 @@ namespace AvaAvaDance
             var descriptor=IsController(model.Path)?Controller(model.Data):null;
             if (descriptor?.modelEffectProvider != null) name = descriptor.alias;
             var controlJoints=new List<Transform>();
-            var candidate = descriptor!=null?BuildController(descriptor,name,out controlJoints):vrm != null ? vrm.gameObject : FbxNative.Load(model.Data, name);
+            var candidate = descriptor!=null?BuildController(descriptor,name,out controlJoints):vrm != null ? vrm.gameObject : FbxNative.Load(model.Data,name,FbxNative.HasModelImporter(model.Meta));
             candidate.name = name;
             var resources = new List<UnityEngine.Object>();
             try
@@ -302,13 +363,15 @@ namespace AvaAvaDance
             int w = Mathf.Max(1, Mathf.RoundToInt(size.x * scale));
             int h = Mathf.Max(1, Mathf.RoundToInt(size.y * scale));
             previewCamera.aspect = size.x / size.y;
-            ApplyView();
-            var desc = new RenderTextureDescriptor(w,h,RenderTextureFormat.ARGB32,24) { msaaSamples = viewOptions.noAA ? 1 : 4 };
+            var desc = new RenderTextureDescriptor(w,h,RenderTextureFormat.ARGB32,24) { msaaSamples = CameraSamples };
             desc.msaaSamples = SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc);
-            if (previewTexture != null && previewTexture.width==w && previewTexture.height==h && previewTexture.antiAliasing==desc.msaaSamples) return;
-            if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
-            previewTexture = new RenderTexture(desc); previewTexture.Create();
-            previewCamera.targetTexture = previewTexture;
+            if (previewTexture == null || previewTexture.width != w || previewTexture.height != h || previewTexture.antiAliasing != desc.msaaSamples)
+            {
+                if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
+                previewTexture = new RenderTexture(desc); previewTexture.Create();
+                previewCamera.targetTexture = previewTexture;
+            }
+            ApplyView();
         }
         void RemoveCurrentAvatar()
         {

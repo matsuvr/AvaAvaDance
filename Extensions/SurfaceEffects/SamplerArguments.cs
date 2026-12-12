@@ -17,7 +17,7 @@ namespace Ava.SurfaceEffects
         static string SamplerArguments(string source,Dictionary<string,string> textures,out HashSet<string> locals)
         {
             var localNames=new HashSet<string>(StringComparer.Ordinal);locals=localNames;
-            var paramsByFunction=new Dictionary<(string name,int arity),List<int>>();
+            var paramsByFunction = new Dictionary<(string name, int arity), HashSet<int>>();
             var parameter=new Regex(@"^(?<prefix>\s*(?:(?:in|uniform|const)\s+)*)sampler(?<dim>2D|3D|CUBE)?\s+(?<var>\w+)\s*$",RegexOptions.IgnoreCase);
             var declarations=new Regex(@"\b\w+\s+(?<name>\w+)\s*\((?<args>[^(){};]*)\)\s*(?::\s*\w+\s*)?(?=[{;])");
             source=declarations.Replace(source,m=>{
@@ -34,8 +34,9 @@ namespace Ava.SurfaceEffects
                 while(required>0 && args[required-1].Contains("="))required--;
                 for(int arity=required;arity<=args.Count;arity++){
                     var key=(m.Groups["name"].Value,arity);
-                    if(!paramsByFunction.TryGetValue(key,out var existing))paramsByFunction[key]=existing=new List<int>();
-                    foreach(int position in positions.Where(p=>p<arity))if(!existing.Contains(position))existing.Add(position);
+                    if (!paramsByFunction.TryGetValue(key, out var indices)) paramsByFunction[key] = indices = new HashSet<int>();
+                    foreach (int position in positions)
+                        if (position < arity) indices.Add(position);
                 }
                 int offset=m.Groups["args"].Index-m.Index;
                 return m.Value.Substring(0,offset)+string.Join(",",args)+m.Value.Substring(offset+m.Groups["args"].Length);

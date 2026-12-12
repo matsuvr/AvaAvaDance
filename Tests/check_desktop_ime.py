@@ -288,7 +288,9 @@ def exercise_lyrics(api, field, case):
     field.root.child_window(auto_id="lyric-1").wrapper_object().set_focus()
     wait_for("lyric field blur", lambda: not field.focused())
     field.check("registered multiline lyrics after blur", expected)
-    assert snapshot(api) == baseline, "Lyric registration moved the playhead or changed core history"
+    registered = snapshot(api)
+    expected_state = {**baseline, "undo": baseline["undo"] + 1, "redo": 0}
+    assert registered == expected_state, f"Expected a single lyric edit at the same frame: {expected_state}, got {registered}"
 
 
 def exercise_motion_prompt(api, field, case, model):

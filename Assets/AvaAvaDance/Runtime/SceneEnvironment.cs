@@ -49,7 +49,12 @@ namespace AvaAvaDance
         Toggle modelSelfToggle;
 
         bool projectOperationActive;
-        void UpdateWorkspaceInput() => MenuRoot.Q("workspace")?.SetEnabled(modal == null && !projectOperationActive);
+        void UpdateWorkspaceInput()
+        {
+            if (modal != null || projectOperationActive) CancelCutDrag();
+            MenuRoot.Q("workspace")?.SetEnabled(modal == null && !projectOperationActive);
+            RefreshCutTools();
+        }
 
         WorkspaceNode ShowDialog(string title, out WorkspaceNode body, bool scrollBody = true)
         {

@@ -9,8 +9,9 @@ namespace AvaAvaDance.Import
         internal string Guid, ExactName, Label;
         internal PackageDependency Dependency;
         internal long FileId;
+        internal IReadOnlyList<string> Keywords;
         internal Material Material;
         internal Action<Shader,List<UnityEngine.Object>> Apply;
-        internal Shader Resolve(ShaderLibrary library) => library.ResolveMaterial(Guid,FileId,ExactName);
+        internal Shader Resolve(ShaderLibrary library) => library.ResolveMaterial(Guid,FileId,ExactName,Keywords);
     }
 }

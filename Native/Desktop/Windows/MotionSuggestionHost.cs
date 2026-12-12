@@ -16,11 +16,11 @@ internal sealed class MotionSuggestionHost : IDisposable
         internal readonly bool MeasureOnly;
         internal int Progress;
 
-        internal Job(MotionSuggestionHost host, long request, string prompt, int frames, bool japaneseContext)
+        internal Job(MotionSuggestionHost host, long request, string prompt, int frames, bool japaneseContext, bool useGpu)
         {
             Request = request;
             MeasureOnly = frames == 0;
-            Result = Task.Run(() => host.Propose(prompt, frames, japaneseContext, this));
+            Result = Task.Run(() => host.Propose(prompt, frames, japaneseContext, useGpu, this));
         }
     }
 
@@ -43,11 +43,12 @@ internal sealed class MotionSuggestionHost : IDisposable
             switch (operation)
             {
                 case MotionSuggestionProtocol.Start:
+                case MotionSuggestionProtocol.StartCpu:
                 case MotionSuggestionProtocol.CheckPrompt:
                     if (current is { Result.IsCompleted: false })
                         return MotionSuggestionProtocol.Pending;
                     if (size is <= 0 or > MotionSuggestionProtocol.MaxPromptBytes || data == 0 ||
-                        (operation == MotionSuggestionProtocol.Start &&
+                        (operation != MotionSuggestionProtocol.CheckPrompt &&
                          (frames is < MotionSuggestionProtocol.MinFrames or > MotionSuggestionProtocol.MaxFrames)))
                         return MotionSuggestionProtocol.Unavailable;
                     var prompt = Marshal.PtrToStringUTF8(data, size);
@@ -59,7 +60,7 @@ internal sealed class MotionSuggestionHost : IDisposable
                         current.Cancellation.Dispose();
                     }
                     current = new Job(this, request, prompt, operation == MotionSuggestionProtocol.CheckPrompt ? 0 : frames,
-                        japaneseContext);
+                        japaneseContext, operation == MotionSuggestionProtocol.Start);
                     return MotionSuggestionProtocol.Ready;
 
                 case MotionSuggestionProtocol.Poll:
@@ -119,7 +120,7 @@ internal sealed class MotionSuggestionHost : IDisposable
         }
     }
 
-    private Result Propose(string prompt, int frames, bool japaneseContext, Job job)
+    private Result Propose(string prompt, int frames, bool japaneseContext, bool useGpu, Job job)
     {
         var token = job.Cancellation.Token;
         token.ThrowIfCancellationRequested();
@@ -130,7 +131,12 @@ internal sealed class MotionSuggestionHost : IDisposable
             return new Result(usage, null);
         var features = condition.EncodePrompt(prompt);
         token.ThrowIfCancellationRequested();
-        denoiser ??= new KimodoMotionSuggestion(Path.Combine(models, "kimodo-denoiser.onnx"));
+        if (denoiser?.GpuRequested != useGpu)
+        {
+            denoiser?.Dispose();
+            denoiser = null;
+            denoiser = new KimodoMotionSuggestion(Path.Combine(models, "kimodo-denoiser.onnx"), useGpu);
+        }
         return new Result(usage, denoiser.Propose(features, frames, Random.Shared.Next(),
             step => Volatile.Write(ref job.Progress, step), token));
     }

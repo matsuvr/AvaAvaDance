@@ -14,7 +14,26 @@ namespace AvaAvaDance
             ? dopeFitSpacing * Mathf.Max(1, timeline.contentRect.width - NameWidth) / dopeFitWidth : ribbonFrameWidth) : 12;
         readonly List<MotionTrack> sceneTracks = new List<MotionTrack>();
 
-        List<MotionTrack> VisibleTracks => modelMode ? actor.modelTracks : sceneTracks;
+        readonly List<MotionTrack> compositionTracks = new();
+        List<MotionTrack> MotionRows => modelMode ? actor.modelTracks : sceneTracks;
+        IEnumerable<MotionTrack> VisibleTracks => MotionRows.Concat(compositionTracks);
+        int TrackRowCount => MotionRows.Count + compositionTracks.Count;
+        MotionTrack TrackAtRow(int index) => index < MotionRows.Count ? MotionRows[index] : compositionTracks[index - MotionRows.Count];
+        int TrackRowIndex(MotionTrack track)
+        {
+            int index = compositionTracks.IndexOf(track);
+            return index < 0 ? MotionRows.IndexOf(track) : MotionRows.Count + index;
+        }
+
+        bool OpenCompositionKey(MotionTrack track, int at)
+        {
+            if (!compositionTracks.Contains(track)) return false;
+            StopPlayback();
+            if (frame != at) SetFrame(at);
+            SelectTrack(track);
+            return EditFinishTimelineTrack(track, at) || EditLyricTimelineTrack(track, at);
+        }
+        static bool CanRemoveKey((MotionTrack track, int frame) key) => key.frame != 0 || !key.track.HasFixedOrigin;
         MotionTrack selectedTrack, sceneSelection;
         readonly HashSet<(MotionTrack track, int frame)> selectedKeys = new HashSet<(MotionTrack, int)>();
         readonly List<KeyChange> keyClipboard = new List<KeyChange>();
@@ -83,6 +102,10 @@ namespace AvaAvaDance
                 if (e.button != 0) return;
                 timeline.Focus();
                 int index = firstRow + Mathf.FloorToInt(e.localPosition.y / RowHeight) - 1;
+                var hit = index >= 0 && index < TrackRowCount && e.localPosition.y >= RowHeight ? TrackAtRow(index) : null;
+                if (e.clickCount == 2 && OpenCompositionKey(hit, e.localPosition.x < NameWidth ? frame : TimeAt(e.localPosition.x, null))) {
+                    e.StopPropagation(); return;
+                }
                 if (e.localPosition.x >= NameWidth) {
                     timeOrigin=timePoint=e.localPosition;
                     int at=TimeAt(timePoint.x,null);
@@ -90,7 +113,7 @@ namespace AvaAvaDance
                         SetFrame(at);
                         timeDrag=TimeDrag.Seek;
                     } else {
-                        var track=index>=0 && index<VisibleTracks.Count ? VisibleTracks[index] : null;
+                        var track=hit;
                         if(e.clickCount==2)SetFrame(at);
                         bool keyed=HasClassicKey(track,at,out int local);
                         extendSelection=e.shiftKey || e.ctrlKey;
@@ -103,8 +126,8 @@ namespace AvaAvaDance
                     }
                     dragWindow=null;timeline.CapturePointer(e.pointerId);e.StopPropagation();return;
                 }
-                if (e.localPosition.y >= RowHeight && index >= 0 && index < VisibleTracks.Count) {
-                    var row=VisibleTracks[index];
+                if (hit != null) {
+                    var row=hit;
                     if(e.shiftKey && e.localPosition.x<NameWidth) {
                         var group=new HashSet<MotionTrack>(selectedRows);
                         if(!group.Add(row) && group.Count>1)group.Remove(row);
@@ -114,27 +137,8 @@ namespace AvaAvaDance
                 }
                 e.StopPropagation();
             });
-            timeline.RegisterCallback<WheelEvent>(e =>
-            {
-                int delta = Math.Sign(e.delta.y);
-                if (ribbonProfile && e.altKey)
-                {
-                    int column = Mathf.FloorToInt((e.localMousePosition.x - NameWidth) / FrameWidth);
-                    int anchor = firstFrame + column;
-                    if (dopeFitSpacing > 0 && !graphDockTab && !audioDockTab)
-                    {
-                        dopeFitSpacing = Mathf.Clamp(dopeFitSpacing * Mathf.Pow(1.35f, -delta), .000001f, 48);
-                        SetFirstFrame(anchor - Mathf.FloorToInt((e.localMousePosition.x - NameWidth) / FrameWidth));
-                        e.StopPropagation(); return;
-                    }
-                    ribbonFrameWidth = Mathf.Clamp(ribbonFrameWidth - delta * 2, 4, 48);
-                    WorkspacePreferences.SetInt("Ribbon.FrameWidth", ribbonFrameWidth);
-                    SetFirstFrame(anchor - Mathf.FloorToInt((e.localMousePosition.x - NameWidth) / FrameWidth));
-                }
-                else if (e.shiftKey) SetFirstFrame(firstFrame + 5 * delta);
-                else { firstRow = Mathf.Clamp(firstRow + delta * 3, 0, MaxFirstRow()); RefreshTimelineLabels(); }
-                e.StopPropagation();
-            });
+            timeline.RegisterCallback<WheelEvent>(ScrollTimeline);
+            shotLane.RegisterCallback<WheelEvent>(ScrollTimeline);
             var scroll = Box(sidebar, "time-scroll", "row");
             Action(scroll, "現フレーム", true, () => SetFirstFrame(frame - VisibleColumns / 2));
             horizontal = new SliderInt(0, MaxFrame) { value = 0 };
@@ -172,6 +176,29 @@ namespace AvaAvaDance
         int VisibleRows => Mathf.Max(1, Mathf.FloorToInt(timeline.contentRect.height / RowHeight) - 1);
         int MaxFirstRow() => Mathf.Max(0, TimelineRows - VisibleRows);
 
+        void ScrollTimeline(WheelEvent e)
+        {
+            if (movingCut >= 0) { e.StopPropagation(); return; }
+            int delta = Math.Sign(e.delta.y);
+            if (ribbonProfile && e.altKey)
+            {
+                int column = Mathf.FloorToInt((e.localMousePosition.x - NameWidth) / FrameWidth);
+                int anchor = firstFrame + column;
+                if (dopeFitSpacing > 0 && !graphDockTab && !audioDockTab)
+                {
+                    dopeFitSpacing = Mathf.Clamp(dopeFitSpacing * Mathf.Pow(1.35f, -delta), .000001f, 48);
+                    SetFirstFrame(anchor - Mathf.FloorToInt((e.localMousePosition.x - NameWidth) / FrameWidth));
+                    e.StopPropagation(); return;
+                }
+                ribbonFrameWidth = Mathf.Clamp(ribbonFrameWidth - delta * 2, 4, 48);
+                WorkspacePreferences.SetInt("Ribbon.FrameWidth", ribbonFrameWidth);
+                SetFirstFrame(anchor - Mathf.FloorToInt((e.localMousePosition.x - NameWidth) / FrameWidth));
+            }
+            else if (e.shiftKey || e.currentTarget == shotLane) SetFirstFrame(firstFrame + 5 * delta);
+            else { firstRow = Mathf.Clamp(firstRow + delta * 3, 0, MaxFirstRow()); RefreshTimelineLabels(); }
+            e.StopPropagation();
+        }
+
         void SetFirstFrame(int value)
         {
             firstFrame = Mathf.Clamp(value, 0, Mathf.Max(0, MaxFrame - VisibleColumns + 1));
@@ -205,15 +232,16 @@ namespace AvaAvaDance
 
         void SelectTrack(MotionTrack track)
         {
+            if (track != selectedTrack) ClearFinishDrafts();
             selectedRibbonGroup = null;
             selectedKeys.Clear(); rangeSelected = false;
             boneSelection.Clear(); selectedRows.Clear();if(track!=null)selectedRows.Add(track); selectedTrack = track;
             if (track is MotionTrack<AccessoryPose>) activeProp=props.Find(p=>p.Track==track);
-            if (modelMode) actor.modelSelection = track;
+            if (modelMode && !compositionTracks.Contains(track)) actor.modelSelection = track;
             if (modelMode && track is MotionTrack<BonePose>)
                 actor.selectedBone = actor.bones.Find(b => b.Track == track);
-            if (!modelMode) { sceneSelection = track; if (shotTrack != null) ApplyView(); }
-            int index = ribbonProfile ? ribbonRows.FindIndex(row=>track!=null && row.track==track && row.layer==track.Target) : VisibleTracks.IndexOf(track);
+            if (!modelMode) { if (!compositionTracks.Contains(track)) sceneSelection = track; if (shotTrack != null) ApplyView(); }
+            int index = ribbonProfile ? ribbonRows.FindIndex(row=>track!=null && row.track==track && row.layer==track.Target) : TrackRowIndex(track);
             if (index >= 0 && (index < firstRow || index >= firstRow + VisibleRows))
                 firstRow = Mathf.Clamp(index, 0, MaxFirstRow());
             RefreshViewportTitle();
@@ -227,8 +255,12 @@ namespace AvaAvaDance
         void RefreshViewportTitle()
         {
             if (viewportTitle == null || cameraTrack == null) return;
-            string view = WorkCameraVisible ? "作業視点" : !playing && EditingCamera != OutputCamera ? "編集中 " + ShotLetter(EditingCamera) : "";
+            string view = WorkCameraVisible ? "作業視点" : !playing && ViewCamera != OutputCamera ? "編集中 " + ShotLetter(EditingCamera) : "";
             string output = "出力カメラ " + ShotLetter(OutputCamera);
+            bool showingOutput = !WorkCameraVisible && (playing || previewOutput);
+            outputViewButton?.EnableInClassList("active-tool", showingOutput);
+            cameraViewButton?.EnableInClassList("active-tool", !showingOutput);
+            RefreshCutTools();
             string target = modelMode ? actor.label + (selectedTrack == null ? "" : " · " + selectedTrack.Name) :
                 selectedTrack is MotionTrack<CameraPose> || selectedTrack == shotTrack ? "" : selectedTrack?.Name ?? "";
             string size = movie.width + " × " + movie.height + " (" + MovieOutputView.Ratio(movie.width, movie.height) + ")";
@@ -240,16 +272,41 @@ namespace AvaAvaDance
         {
             int last = 0;
             foreach (var track in sceneTracks) last = Mathf.Max(last, track.LastFrame);
+            foreach (var track in compositionTracks) last = Mathf.Max(last, track.LastFrame);
             foreach (var item in drawOrder) foreach(var track in item.modelTracks) last=Mathf.Max(last,track.LastFrame);
             return last;
         }
 
-        void JumpKey(bool forward)
+        void SeekPlaybackStart()
+        {
+            if (PlaybackRange.TryTransport(transportStart, transportEnd, frame, PlaybackLastFrame, out var range))
+                SetFrame(range.RepeatFirst);
+        }
+
+        void StepKey(KeyDownEvent e, bool forward, bool shotsOnly = false)
+        {
+            if (CurrentKeyArea(e.target) == "カット" && shotTrack != null && !graphDockTab && !audioDockTab)
+            {
+                var shots = new KeyFrames(shotTrack.Frames);
+                int index = forward ? shots.LowerBound(frame + 1) : shots.LowerBound(frame) - 1;
+                if (index >= 0 && index < shots.Count) SetFrame(shots[index]);
+            }
+            else if (!shotsOnly) JumpKey(forward);
+        }
+
+        void JumpKey(bool forward, bool select = false)
         {
             var keys = TransportKeyFrames();
             int index = Array.BinarySearch(keys, frame);
             index = index < 0 ? ~index - (forward ? 0 : 1) : index + (forward ? 1 : -1);
-            if (index >= 0 && index < keys.Length) SetFrame(keys[index]);
+            if (index < 0 || index >= keys.Length) return;
+            SetFrame(keys[index]);
+            if (!select) return;
+            var hits = new List<(MotionTrack, int)>();
+            foreach (var track in selectedRows)
+                if (track.LocalTime(frame, out int local) && track.EditKey(local) != null &&
+                    (track.Target != null || track.EnabledKey(local))) hits.Add((track, local));
+            SelectContextKeys(hits.ToArray());
         }
 
         void SelectKeys(int start, int end, bool allTracks)
@@ -285,6 +342,7 @@ namespace AvaAvaDance
             if(keyClipboard.Count==0)return false;
             bool one=keyClipboard.All(k=>k.Track==keyClipboard[0].Track);
             if(one && (selectedTrack==null || selectedTrack.GetType()!=keyClipboard[0].Track.GetType()))return false;
+            if(one && IsFinishTimelineTrack(selectedTrack) && selectedTrack != keyClipboard[0].Track)return false;
             return keyClipboard.All(k=>{
                 var target=one?selectedTrack:k.Track;
                 return (one || VisibleTracks.Contains(target)) && target.LocalTime(destination ?? frame,out int local) &&
@@ -310,7 +368,7 @@ namespace AvaAvaDance
 
         void DeleteKeys()
         {
-            CommitKeys(EditKeys().Where(k => k.frame > 0 || k.track.Target!=null).Select(k => new KeyChange { Track = k.track, Layer=k.track.ActiveLayer, Frame = k.frame, DocumentFrame=frame }));
+            CommitKeys(EditKeys().Where(CanRemoveKey).Select(k => new KeyChange { Track = k.track, Layer=k.track.ActiveLayer, Frame = k.frame, DocumentFrame=frame }));
         }
 
         IReadOnlyList<KeyChange> CommitKeys(IEnumerable<KeyChange> edits, IEnumerable<KeyChange> draftEdits = null)
@@ -331,7 +389,7 @@ namespace AvaAvaDance
             if (draftEdits != null) changes.AddRange(draftEdits);
             if (changes.Count == 0) return changes;
             StopPlayback();
-            foreach (var c in changes.Where(c => !c.IsDraft)) ApplyKeyChange(c,c.After);
+            ApplyTimelineKeyChanges(changes, true);
             selectedKeys.Clear(); rangeSelected = false;
             var affected=InvalidateChangedActors(changes);
             foreach (var track in changes.Where(c => !c.IsDraft).Select(c => c.Track).Distinct()) track.Seek(frame);
@@ -345,6 +403,7 @@ namespace AvaAvaDance
                 changes[i] = change;
             }
             undo.Push(changes.ToArray()); redo.Clear();
+            if (ribbonProfile && animatedRowsOnly) RefreshTimelineLabels();
             ForEachActor(affected,RefreshRigPreview); SyncControls(); SyncRibbonSeek(); RefreshKeyButtons(); timeline.MarkDirtyRepaint(); RedrawOverlay();
             return changes;
         }
@@ -363,7 +422,7 @@ namespace AvaAvaDance
 
         void WriteKey(MotionTrack track, object value)
         {
-            if (track == null || (value == null && frame == 0)) return;
+            if (track == null || (value == null && frame == 0 && track.HasFixedOrigin)) return;
             if (!track.LocalTime(frame,out int local)) return;
             CommitKeys(new[] { new KeyChange { Track = track, Layer=track.ActiveLayer, Frame=local, DocumentFrame=frame, After=value } });
             SelectTrack(track);
@@ -381,12 +440,8 @@ namespace AvaAvaDance
                 RefreshKeyButtons();
                 return;
             }
+            ApplyTimelineKeyChanges(changes, forward);
             (forward ? undo : redo).Push(source.Pop());
-            foreach (var change in changes.Where(c=>!c.IsDraft))
-            {
-                ApplyKeyChange(change, forward ? change.After : change.Before);
-                if (!forward && change.WasMaterialGuard) change.Track.MaterialGuards.Add(change.Frame);
-            }
             InvalidateChangedActors(changes);
             var first = changes[0];
             int destination=first.DocumentFrame??first.Frame;
@@ -394,7 +449,8 @@ namespace AvaAvaDance
             var held=destination==frame?EditableTracks().Select(entry=>entry.track).Where(t=>!changedTracks.Contains(t) && t.HasDraft(frame))
                 .ToDictionary(t=>t,t=>t.CurrentValue):null;
             var owner=drawOrder.Find(item=>item.modelTracks.Contains(first.Track));
-            if(owner!=null && owner!=actor){actor=owner;RefreshActorUI();} ChangeMode(owner!=null);
+            if(owner!=null && owner!=actor){actor=owner;RefreshActorUI();}
+            if (!compositionTracks.Contains(first.Track)) ChangeMode(owner!=null);
             SelectTrack(first.Track);
             if(!first.IsDraft){first.Track.ActiveLayer=first.Layer;first.Track.ActiveClip=first.Clip;}
             SetFrame(destination);
@@ -410,11 +466,12 @@ namespace AvaAvaDance
 
         void RefreshKeyButtons()
         {
+            RefreshCutTools();
             SyncRegistrationSummary();
             RefreshMotionStarter();
             copyButton.SetEnabled(EditKeys().Any());
             pasteButton.SetEnabled(CanPasteOriginal());
-            deleteButton.SetEnabled(EditKeys().Any(k => k.frame > 0 || k.track.Target!=null));
+            deleteButton.SetEnabled(EditKeys().Any(CanRemoveKey));
             undoButton.SetEnabled(undo.Count != 0);
             redoButton.SetEnabled(redo.Count != 0);
         }
@@ -446,7 +503,7 @@ namespace AvaAvaDance
             {
                 int index = top + row;
                 var line = ribbonProfile ? ribbonRows[index] : null;
-                var track = line == null ? VisibleTracks[index] : line.track;
+                var track = line == null ? TrackAtRow(index) : line.track;
                 Label label;
                 if (row + 1 < board.childCount) label = (Label)board[row + 1];
                 else
@@ -456,7 +513,9 @@ namespace AvaAvaDance
                     board.Add(label);
                 }
                 label.text = line?.label ?? DisplayName(track);
-                label.tooltip = track?.Name ?? line?.label;
+                label.tooltip = compositionTracks.Contains(track)
+                    ? track.Name + "　" + AnimationLabel("ダブルクリックで値を編集", "Double-click to edit value")
+                    : track?.Name ?? line?.label;
                 label.authoredText = line?.layerGroup == true || line?.layer != null || IsAuthoredTrackName(track);
                 label.EnableInClassList("layer-group", line?.layerGroup==true);
                 label.style.width = NameWidth;
@@ -489,12 +548,13 @@ namespace AvaAvaDance
 
         void ShiftColumn(bool secondary, bool insert, IEnumerable<MotionTrack> targets = null)
         {
-            if (frame == 0 && !insert) { status.text = "先頭フレームは削除できません。"; return; }
+            targets ??= GroupTracks(secondary);
+            if (frame == 0 && !insert && targets.Any(track => track.HasFixedOrigin)) { status.text = "先頭フレームは削除できません。"; return; }
             var edits = new List<KeyChange>();
-            foreach (var track in targets ?? GroupTracks(secondary))
+            foreach (var track in targets)
             {
                 if(!track.LocalTime(frame,out int local))continue;
-                int start=Math.Max(track.Target==null?1:0,local);
+                int start=Math.Max(track.HasFixedOrigin?1:0,local);
                 var keys = track.EditFrames;
                 if (insert && keys.Count > 0 && keys[keys.Count - 1] == MaxFrame) { status.text = "移動先がフレーム上限を超えます。"; return; }
                 var result = new Dictionary<int, object>();

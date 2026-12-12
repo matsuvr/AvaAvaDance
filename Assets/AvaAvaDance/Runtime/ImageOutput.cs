@@ -55,10 +55,11 @@ namespace AvaAvaDance
             bool previousGrid=floor.activeSelf;
             var previousClockState=(previousClock,previousSample,renderSeconds,renderDelta,syncedSeconds,syncedDelta,outputDelta);
             RenderTexture target=null;Texture2D image=null;
+            CancelCutDrag(); ClearFinishDrafts();
             movieHistory.Dispose();exporting=true;outputDelta=0;
             try {
                 var descriptor=new RenderTextureDescriptor(width,height,RenderTextureFormat.ARGB32,24) {
-                    msaaSamples=viewOptions.noAA?1:4
+                    msaaSamples=CameraSamples
                 };
                 descriptor.msaaSamples=SystemInfo.GetRenderTextureSupportedMSAASampleCount(descriptor);
                 target=new RenderTexture(descriptor);

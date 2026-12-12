@@ -41,6 +41,8 @@ namespace AvaAvaDance
             var at=TimeAt(timePoint.x,window); bool name=timePoint.x<NameWidth;
             if(line?.members!=null && e.button==0){ChooseGroup(line,name,at,name && timePoint.x<17);e.StopPropagation();return;}
             if(e.button==1)return;
+            if (e.button == 0 && e.clickCount == 2 && OpenCompositionKey(track, name ? frame : at))
+            { e.StopPropagation(); return; }
             if(track!=null && e.button==0 && SetRibbonLayer(track,line.layer,name,at))ChangeLayerContext();
             board.Focus();
             if(e.button==2)timeDrag=TimeDrag.Pan;
@@ -98,7 +100,7 @@ namespace AvaAvaDance
         {
             for(int i=Math.Max(0,Math.Min(row1,row2));i<=Math.Min(TimelineRows-1,Math.Max(row1,row2));i++)
             {
-                var t=ribbonProfile?ribbonRows[i].track:VisibleTracks[i];
+                var t=ribbonProfile?ribbonRows[i].track:TrackAtRow(i);
                 if(t==null || (ribbonProfile && ribbonRows[i].layer!=t.Target))continue;
                 foreach (int at in DocumentKeys(t, t.Target, Math.Min(first, last), Math.Max(first, last)))
                     if (t.LocalTime(at, out int local)) selectedKeys.Add((t, local));
@@ -157,7 +159,7 @@ namespace AvaAvaDance
             var destinations=new List<(MotionTrack track,int frame)>();
             foreach(var k in selectedKeys){
                 int dest=k.frame+offsets[k.track];
-                if(dest<0 || dest>MaxFrame || k.track.Target==null && (k.frame==0 || dest==0))return;
+                if(dest<0 || dest>MaxFrame || k.track.HasFixedOrigin && (k.frame==0 || dest==0))return;
                 changes[k]=new KeyChange{Track=k.track,Layer=k.track.ActiveLayer,Frame=k.frame,DocumentFrame=frame};
                 destinations.Add((k.track,dest));
             }

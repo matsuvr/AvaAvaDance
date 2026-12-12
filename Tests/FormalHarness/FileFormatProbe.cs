@@ -78,6 +78,7 @@ static class FileFormatProbe
         {
             entries[0].guid = new string('a', 32);
             var last = entries[^1];
+            var texture = new ShaderTextureDefault { property="_Map",guid=new string('c',32) };
             switch (identity)
             {
                 case 1: last.guid = entries[0].guid.ToUpperInvariant(); break;
@@ -98,12 +99,18 @@ static class FileFormatProbe
                 case 16: last.assetPath = "Assets/" + new string('s', 506); break;
                 case 17: last.guid = null; break;
                 case 18: entries[^1] = null; break;
+                case 19: last.textureDefaults = new[]{texture}; break;
+                case 20: texture.guid = "invalid"; last.textureDefaults = new[]{texture}; break;
+                case 21: texture.property = "invalid property"; last.textureDefaults = new[]{texture}; break;
+                case 22: last.textureDefaults = new ShaderTextureDefault[]{null}; break;
+                case 23: last.textureDefaults = Enumerable.Repeat(texture,257).ToArray(); break;
             }
         }
         var manifest = new ShaderPackManifest {
             schema = envelope == 1 ? 0 : 1, target = envelope == 2 ? "Android" : "StandaloneWindows64",
             unity = envelope == 3 ? "other" : "2022.3.22f1", pipeline = envelope == 4 ? "URP" : "BuiltIn",
-            graphicsApi = envelope == 5 ? "Vulkan" : "Direct3D11", shaders = entries
+            graphicsApi = envelope == 5 ? "Vulkan" : "Direct3D11", shaders = entries,
+            variantSource = identity == 24 ? "bad" : identity == 25 ? new string('c',64) : null
         };
         try { ShaderLibrary.ValidateManifest(manifest); }
         catch (InvalidDataException) when (row[3] == 0) { return; }

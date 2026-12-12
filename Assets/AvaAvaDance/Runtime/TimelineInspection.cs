@@ -8,7 +8,7 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        WorkspaceNode shotLane, valuePane, valueCanvas;
+        WorkspaceNode shotLane, cutTools, valuePane, valueCanvas;
         DropdownField valueChannel;
         Label outputRate, valueReading;
         (MotionTrack track, long revision, int channel, int first, int last) valueRange;
@@ -18,48 +18,130 @@ namespace AvaAvaDance
         static readonly List<string> CameraGraphChannels = new(BoneGraphChannels) { "Distance (m)", "FOV (°)" };
         static readonly List<string> PropGraphChannels = new(BoneGraphChannels) { "Scale" };
         static readonly List<string> MorphGraphChannels = new() { "Weight (%)" };
+        static readonly List<string> EffectGraphChannels = new() { "Value" };
         static readonly List<string> NoGraphChannels = new();
 
         void BuildShotLane(WorkspaceNode parent)
         {
+            cutTools = Box(parent, "cut-tools", "row", "cut-tools");
+            cutTools.Add(new Label("Cuts"));
+            cutSelection = new Label { name = "cut-selection" };
+            cutTools.Add(cutSelection);
+            addCut = Action(cutTools, "切替キーを追加", true, ShowShotCamera);
+            addCut.name = "cut-add";
+            splitCut = Action(cutTools, "再生位置で分割", false, SplitCut);
+            splitCut.name = "cut-split";
+            for (int i = 0; i < assignCut.Length; i++)
+            {
+                int index = i;
+                string letter = "ABC"[i].ToString();
+                var button = assignCut[i] = Action(cutTools, letter, false, () => SetCutCamera(selectedCut, index));
+                button.name = "cut-camera-" + letter;
+                button.tooltip = "カメラを変更";
+            }
+            deleteCut = Action(cutTools, "境界を削除", false, DeleteCut);
+            deleteCut.name = "cut-delete";
             shotLane = Box(parent, "shot-lane", "shot-lane");
-            var label = new Label("Cuts") { pickingMode = PickingMode.Ignore };
-            shotLane.Add(label);
+            shotLane.focusable = true;
+            shotLane.tooltip = "Cuts";
             timelinePlots.Add(shotLane, () => ShotLaneState(firstFrame, VisibleColumns, FrameWidth));
-            shotLane.RegisterCallback<PointerDownEvent>(e => {
-                if (e.button != 0 || e.localPosition.x < NameWidth || exporting || importing || KeysCaptured()) return;
-                SetFrame(TimeAt(e.localPosition.x, null));
+            shotLane.RegisterCallback<PointerDownEvent>(BeginCutDrag);
+            shotLane.RegisterCallback<PointerMoveEvent>(e => {
+                if (movingCut < 0) return;
+                UpdateCutDrag(e.localPosition.x);
                 e.StopPropagation();
             });
+            shotLane.RegisterCallback<PointerUpEvent>(e => {
+                if (movingCut < 0 || e.button != 0) return;
+                UpdateCutDrag(e.localPosition.x);
+                int from = movingCut, to = proposedCut;
+                CancelCutDrag();
+                if (CanEditCuts && from != to)
+                {
+                    CommitKeys(new[] {
+                        new KeyChange { Track = shotTrack, Frame = from, DocumentFrame = frame },
+                        new KeyChange { Track = shotTrack, Frame = to, DocumentFrame = frame, After = shotTrack.KeyAt(from) }
+                    });
+                    selectedCut = to;
+                    SelectCameraAttributes(CutAt(to).camera, true);
+                }
+                else if (CanEditCuts) SelectCut(from);
+                e.StopPropagation();
+            });
+            shotLane.RegisterCallback<PointerCaptureOutEvent>(_ => CancelCutDrag());
+        }
+
+        void BeginCutDrag(PointerDownEvent e)
+        {
+            if (e.button != 0 || !CanEditCuts) return;
+            float x = e.localPosition.x;
+            shotLane.Focus();
+            e.StopPropagation();
+            if (x < NameWidth) { SelectCut(frame); return; }
+            int at = TimeAt(x, null);
+            int edge = firstFrame + Mathf.RoundToInt((x - NameWidth) / FrameWidth);
+            if (edge <= 0 || shotTrack?.KeyAt(edge) == null ||
+                Mathf.Abs(x - NameWidth - (edge - firstFrame) * FrameWidth) > Mathf.Min(5, FrameWidth * .34f))
+            {
+                SelectCut(at);
+                return;
+            }
+            StopPlayback();
+            minimumCut = CutAt(edge - 1).start + 1;
+            int last = Math.Max(LastFrame(), AudioLastFrame);
+            maximumCut = Math.Min(CutAt(edge).end - 1, last);
+            if (edge == last) minimumCut = last;
+            movingCut = proposedCut = edge;
+            cutPointerStart = x;
+            shotLane.CapturePointer(e.pointerId);
+            RefreshCutTools();
+        }
+
+        void UpdateCutDrag(float x)
+        {
+            proposedCut = Mathf.Clamp(movingCut + Mathf.RoundToInt((x - cutPointerStart) / FrameWidth), minimumCut, maximumCut);
+            shotLane.MarkDirtyRepaint();
+        }
+
+        void CancelCutDrag()
+        {
+            if (movingCut < 0) return;
+            movingCut = -1;
+            shotLane.ReleasePointer(PointerId.mousePointerId);
+            RefreshCutTools();
         }
 
         JObject ShotLaneState(int first, int columns, float spacing)
         {
             var segments = new JArray();
-            if (shotTrack != null)
+            int end = Math.Min(MaxFrame + 1, first + columns + 1);
+            int at = movingCut >= 0 && first >= Math.Min(movingCut, proposedCut) && first < Math.Max(movingCut, proposedCut)
+                ? movingCut - 1 : first;
+            while (true)
             {
-                var keys = new KeyFrames(shotTrack.Frames);
-                int end = Math.Min(MaxFrame+1, first + columns + 1);
-                int index = Math.Max(0, keys.LowerBound(first + 1) - 1);
-                while (index < keys.Count && keys[index] < end)
+                var cut = CutAt(at);
+                int start = cut.start == movingCut ? proposedCut : cut.start;
+                int next = cut.end == movingCut ? proposedCut : cut.end;
+                if (next > first && start < end)
                 {
-                    int at = keys[index++];
-                    int next = index < keys.Count ? Math.Min(end, keys[index]) : end;
-                    var camera = CameraForShot((float)shotTrack.KeyAt(at));
-                    string id = ShotLetter(camera);
-                    string caption = bookmarkMemos.TryGetValue(at, out var memo) && !string.IsNullOrWhiteSpace(memo)
-                        ? id + "  " + memo : id;
-                    segments.Add(new JArray(Math.Max(first, at), next, id, caption));
+                    string id = "ABC"[cut.camera].ToString();
+                    string caption = id + "   " + start + " F";
+                    if (bookmarkMemos.TryGetValue(start, out var memo) && !string.IsNullOrWhiteSpace(memo)) caption += "   " + memo;
+                    segments.Add(new JArray(Math.Max(first, start), Math.Min(end, next), id, caption, start,
+                        cut.start == (movingCut >= 0 ? movingCut : selectedCut), start <= frame && frame < next));
                 }
+                if (next >= end) break;
+                at = cut.end;
             }
             return new JObject { ["kind"] = "shots", ["first"] = first, ["frame"] = frame,
-                ["nameWidth"] = NameWidth, ["spacing"] = spacing, ["segments"] = segments };
+                ["nameWidth"] = NameWidth, ["spacing"] = spacing, ["segments"] = segments,
+                ["output"] = ShotLetter(OutputCamera), ["drag"] = movingCut >= 0 ? proposedCut : -1 };
         }
 
         void RefreshTimeLanes()
         {
-            shotLane?.EnableInClassList("hidden", shotTrack == null || graphDockTab || audioDockTab);
-            if (shotLane != null && shotTrack != null) shotLane[0].style.width = NameWidth;
+            shotLane?.EnableInClassList("hidden", graphDockTab || audioDockTab);
+            cutTools?.EnableInClassList("hidden", graphDockTab || audioDockTab);
             RefreshWaveSources();
             waveform?.EnableInClassList("hidden", graphDockTab || !audioDockTab && peaks.Length == 0 && mixTracks.Count == 0);
             if (valueGraphTab) RefreshValueGraph();
@@ -102,6 +184,7 @@ namespace AvaAvaDance
             MotionTrack<BonePose> => BoneGraphChannels,
             MotionTrack<AccessoryPose> => PropGraphChannels,
             MotionTrack<float> t when t != shotTrack => MorphGraphChannels,
+            FinishTrack t when !IsFinishAA(t.Channel) => EffectGraphChannels,
             _ => NoGraphChannels
         };
 
@@ -111,6 +194,7 @@ namespace AvaAvaDance
                 axis < 6 ? camera.Angles[axis-3] : axis == 6 ? camera.Distance * SceneUnit : camera.ViewAngle,
             AccessoryPose prop => axis < 3 ? prop.Position[axis] * SceneUnit : axis < 6 ? prop.Rotation[axis-3] : prop.Scale,
             float weight => 100 * weight,
+            FinishValue effect => effect.Number,
             _ => 0
         };
 

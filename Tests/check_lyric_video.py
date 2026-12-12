@@ -18,6 +18,7 @@ import win32con
 import win32gui
 import win32process
 from desktop_mcp import connect_mcp
+from check_main_window import main_window
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,7 +53,6 @@ def check(app, player, output):
     app.call("connect", pid=player.pid)
     assert app.call("state")["profile"] == "ribbon"
     assert not app.call("state", section="document")["modified"]
-    tracks = app.call("tracks", owner="scene")["items"]
 
     def find_window():
         found = []
@@ -62,8 +62,45 @@ def check(app, player, output):
         win32gui.EnumWindows(visit, None)
         return next(iter(found), None)
 
-    app.call("command", id="ava.lyric-video.edit")
-    window = until(find_window, "lyric window")
+    main = until(lambda: main_window(player.pid), "WPF workspace")
+    workspace = Desktop(backend="uia").window(handle=main)
+
+    def pointer(hwnd, x, y, clicks):
+        script = ("$ErrorActionPreference='Stop'; Add-Type -Path Tests/DesktopSmokePointer.cs; "
+                  f"[DesktopSmokePointer]::Click([IntPtr]{hwnd},{int(x)},{int(y)},{clicks})")
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                       cwd=ROOT, check=True, timeout=35)
+
+    def sheet_row(caption):
+        board = next(r for r in app.call("ui", query="timeline")["items"] if r["name"] == "timeline")
+        for direction in (1, -1):
+            previous = None
+            while True:
+                rows = [r for r in app.call("ui", query="track-name")["items"] if r["parent"] == board["id"]]
+                match = next((r for r in rows if r["label"].lstrip("−+ ") == caption), None)
+                if match:
+                    bounds = workspace.child_window(auto_id=str(match["id"])).wrapper_object().rectangle()
+                    return match["label"], bounds
+                labels = [r["label"] for r in rows]
+                if labels == previous:
+                    break
+                previous = labels
+                app.call("input", id=board["id"], kind="wheel", x=10, y=25, dy=direction)
+        raise AssertionError(f"Missing dope sheet row: {caption}")
+
+    def open_layer_cell(layer, frame):
+        label, bounds = sheet_row("リリック")
+        if label.startswith("+"):
+            pointer(main, bounds.left + 6, bounds.mid_point().y, 1)
+        _, bounds = sheet_row(layer)
+        ticks = sorted((int(t.element_info.automation_id.removeprefix("timeline-tick-")), t.rectangle().left)
+                       for t in workspace.descendants(control_type="Text")
+                       if t.element_info.automation_id.startswith("timeline-tick-"))
+        (at, x), (end, right) = ticks[:2]
+        pointer(main, x + (frame - at + .5) * (right - x) / (end - at), bounds.mid_point().y, 2)
+        return until(find_window, f"lyric properties from native cell {layer} / {frame}")
+
+    window = open_layer_cell("歌詞 1", 2)
     assert win32gui.GetClassName(window).startswith("HwndWrapper[")
     root = Desktop(backend="uia").window(handle=window)
 
@@ -83,16 +120,12 @@ def check(app, player, output):
         win32gui.PostMessage(window, win32con.WM_KEYUP, win32con.VK_RETURN, 0xC01C0001)
     def double_cell(frame):
         point = control(120 + frame % 10).rectangle().mid_point()
-        script = ("$ErrorActionPreference='Stop'; Add-Type -Path Tests/DesktopSmokePointer.cs; "
-                  f"[DesktopSmokePointer]::Click([IntPtr]{window},{point.x},{point.y},2)")
-        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                       cwd=ROOT, check=True, timeout=35)
+        pointer(window, point.x, point.y, 2)
     def camera():
         return Image.open(BytesIO(base64.b64decode(app.call("preview", surface="camera", size=800))))
 
     until(lambda: text(51).startswith("MMM"), "native lyric controls")
-    app.call("transport", action="seek", frame=2)
-    until(lambda: text(102) == "[2]", "current frame in lyric editor")
+    until(lambda: text(102) == "[2]", "empty native lyric cell sets the property editor frame")
     assert text(122) == "·" and not app.call("state", section="document")["modified"]
     words = "光のなかへ\nふたたび"
     write(31, words); write(44, "FF0022"); write(42, "12")
@@ -101,6 +134,11 @@ def check(app, player, output):
     enter()
     until(lambda: text(122) == "◆", "Enter registers multiline lyric")
     assert control(31).iface_value.CurrentValue.splitlines() == words.splitlines()
+    app.call("transport", action="undo")
+    until(lambda: text(122) == "·", "undo first lyric key")
+    assert not app.call("state", section="document")["modified"], "undo must restore the absent plugin block"
+    app.call("transport", action="redo")
+    until(lambda: text(122) == "◆" and color_pixels(camera(), "red"), "redo first lyric key")
     write(31, "青い空"); write(44, "0033FF"); write(41, "30")
     double_cell(6)
     until(lambda: text(126) == "◆" and text(106) == "[6]", "MMM double-click registers at cell")
@@ -120,8 +158,24 @@ def check(app, player, output):
     until(lambda: text(109) == "[9]", "host seek follows")
     write(31, ""); click(1)
     until(lambda: text(129) == "◆", "blank key")
-    assert app.call("tracks", owner="scene")["items"] == tracks and app.call("state")["undo"] == 0
-    assert app.call("state", section="timeline")["lastFrame"] == 0, "core key navigation changed"
+    assert app.call("state", section="timeline")["lastFrame"] == 9
+    app.call("transport", action="undo")
+    until(lambda: text(129) == "·", "main timeline undo reaches lyric editor")
+    assert app.call("state", section="timeline")["lastFrame"] == 6
+    app.call("transport", action="redo")
+    until(lambda: text(129) == "◆", "main timeline redo restores blank key")
+
+    app.call("transport", action="seek", frame=6)
+    app.call("command", id="core.CopyKeys")
+    app.call("transport", action="seek", frame=0)
+    app.call("command", id="core.PasteKeys")
+    until(lambda: text(120) == "◆" and color_pixels(camera(), "blue"), "native lyric paste at zero")
+    app.call("command", id="core.DeleteKeys")
+    until(lambda: text(120) == "·" and not color_pixels(camera(), "blue"), "delete lyric at zero")
+    app.call("transport", action="undo")
+    until(lambda: text(120) == "◆", "restore lyric at zero")
+    app.call("transport", action="undo")
+    until(lambda: text(120) == "·", "undo paste without disturbing later keys")
 
     app.call("transport", action="seek", frame=6)
     until(lambda: text(106) == "[6]", "select second line")
@@ -130,8 +184,25 @@ def check(app, player, output):
     write(31, "重ねる歌詞"); write(44, "FF0022"); click(1)
     until(lambda: text(126) == "◆", "second layer registered")
     until(lambda: color_pixels(camera(), "red") and color_pixels(camera(), "blue"), "simultaneous layers")
+    win32gui.ShowWindow(window, win32con.SW_MINIMIZE)
+    until(lambda: win32gui.IsIconic(window), "minimize lyric properties")
+    assert open_layer_cell("歌詞 1", 2) == window
+    until(lambda: not win32gui.IsIconic(window) and "歌詞 1" in text(10) and text(102) == "[2]" and
+          control(31).iface_value.CurrentValue.splitlines() == words.splitlines(), "raise existing editor on another layer")
+    win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
+    until(lambda: not find_window(), "lyric property editor close")
+    window = open_layer_cell("歌詞 2", 6)
+    root = Desktop(backend="uia").window(handle=window)
+    until(lambda: "歌詞 2" in text(10) and text(106) == "[6]" and control(31).iface_value.CurrentValue == "重ねる歌詞",
+          "native lyric cell reopens its own overlapping key")
     click(13)
     until(lambda: text(126) == "·", "undo second layer key")
+    click(12)
+    until(lambda: "歌詞 1" in text(10) and text(126) == "◆", "remove empty second row")
+    app.call("transport", action="undo")
+    until(lambda: "歌詞 2" in text(10) and text(126) == "·", "undo layer removal")
+    app.call("transport", action="undo")
+    until(lambda: "歌詞 1" in text(10) and text(126) == "◆", "undo layer creation")
     win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
     project = str(output / "lyrics.avaproject")
     app.call("command", id="core.SaveAs", paths=[project])
@@ -140,7 +211,7 @@ def check(app, player, output):
     app.call("command", id="core.Open", paths=[project])
     app.call("transport", action="seek", frame=6)
     def enable_plugin(enabled):
-        app.call("command", id="core.ManageExtensions")
+        app.call("command", id="core.PlugInManager")
         toggle = next(r for r in app.call("ui", query="リリックビデオ")["items"] if r["type"] == "Toggle")
         app.call("control", id=toggle["id"], action="set", value=enabled)
         button(app, "閉じる")
@@ -170,7 +241,7 @@ def check(app, player, output):
     except ConnectionError:
         pass
     assert player.wait(timeout=20) == 0, "native host shutdown"
-    print(f"PASS native Enter and double-click, live Japanese multiline draft, isolated tracks, layers, "
+    print(f"PASS native Enter and double-click, live Japanese multiline draft, shared key and layer history, "
           f"undo/redo, reload, disable/enable, PNG and 10 MP4 frames. Outputs: {output}")
 
 

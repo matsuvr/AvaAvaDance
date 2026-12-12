@@ -69,9 +69,7 @@ namespace AvaAvaDance
                     int pass=material.FindPass("FORWARD");if(pass<0)pass=material.FindPass("ForwardBase");
                     preSurfaceCommands.DrawRenderer(e.renderer,material,e.index,Mathf.Max(0,pass));continue;
                 }
-                Mesh mesh;
-                if(e.renderer is SkinnedMeshRenderer skin){if(bakedSurface==null)bakedSurface=new Mesh();skin.BakeMesh(bakedSurface,true);mesh=bakedSurface;}
-                else mesh=e.renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                Mesh mesh = CurrentSurfaceMesh(e.renderer);
                 if(mesh==null || !mesh.isReadable || e.index>=mesh.subMeshCount)continue;
                 var values=SurfaceConstants(camera,e.renderer.localToWorldMatrix,material,mesh);values[102]=rt.width;values[103]=rt.height;
                 QueueSurface(e.binding,e.slot,camera,SurfaceVertices(mesh),mesh.GetIndices(e.index),material,values,rt);

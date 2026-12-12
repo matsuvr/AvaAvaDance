@@ -64,7 +64,11 @@ namespace AvaAvaDance.Import
                                 if(found)textures[property]=await getTexture(tex,caller);
                             }
                         }
-                        var resolved=library.ResolveMaterial(null,0,name);
+                        var keys = saved.TryGet("keywordMap",out var map)
+                            ? map.ObjectItems().Where(p => p.Value.GetBoolean()).Select(p => p.Key.GetString()).ToArray()
+                            : Array.Empty<string>();
+                        ShaderLibrary.RememberKeywords(material,keys);
+                        var resolved=library.ResolveMaterial(null,0,name,keys);
                         if(resolved!=null)ApplyLegacy(material,resolved,saved,textures);
                         else missing.Add(Deferred(material,name,saved.Value.Segment.ToString(),textures));
                     });
@@ -80,7 +84,7 @@ namespace AvaAvaDance.Import
             name=="VRM/UnlitTransparent" || name=="VRM/UnlitTransparentZWrite";
 
         static MissingMaterialShader Deferred(Material material,string name,string declaration,Dictionary<string,Texture> textures) =>
-            new MissingMaterialShader { Material=material, ExactName=name, Label=material.name+" → "+name,
+            new MissingMaterialShader { Material=material, ExactName=name, Keywords=ShaderLibrary.KeywordsOf(material), Label=material.name+" → "+name,
                 Apply=(available,_)=>ApplyLegacy(material,available,JsonParser.Parse(declaration),textures) };
 
         static void ApplyLegacy(Material target,Shader shader,JsonNode saved,Dictionary<string,Texture> textures)

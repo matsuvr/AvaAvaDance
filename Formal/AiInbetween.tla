@@ -7,21 +7,21 @@ Interior == (2..6) \ Anchors
 Guards == {2, 6}
 Timeline(keys) == [f \in Frames |-> IF f \in Anchors THEN "authored" ELSE IF f \in keys THEN "generated"
                       ELSE IF f \in Guards THEN "guard" ELSE "empty"]
-VARIABLES job, current, cache, staged, base, undo, redo, accelerated, derivative, lifetime
-vars == <<job, current, cache, staged, base, undo, redo, accelerated, derivative, lifetime>>
+VARIABLES job, current, cache, staged, base, undo, redo, accelerated, derivative, lifetime, gpuEnabled
+vars == <<job, current, cache, staged, base, undo, redo, accelerated, derivative, lifetime, gpuEnabled>>
 
 Init == /\ job = "idle" /\ current = TRUE /\ cache = "empty" /\ lifetime = "open"
-        /\ accelerated \in BOOLEAN /\ derivative \in {"missing", "verified", "invalid"}
+        /\ gpuEnabled = TRUE /\ accelerated \in BOOLEAN /\ derivative \in {"missing", "verified", "invalid"}
         /\ staged = {} /\ base = Timeline({}) /\ undo = {} /\ redo = {}
 Start == /\ job = "idle" /\ base = Timeline({}) /\ undo = {} /\ redo = {}
          /\ job' = "sampling" /\ current' = TRUE
          /\ UNCHANGED <<cache, staged, base, undo, redo>>
-Load == /\ job = "sampling" /\ current /\ ~(accelerated /\ derivative = "verified")
+Load == /\ job = "sampling" /\ current /\ ~(gpuEnabled /\ accelerated /\ derivative = "verified")
         /\ IF cache = "ready"
               THEN /\ job' = "inference" /\ UNCHANGED cache
               ELSE /\ job' = "download" /\ cache' = "partial"
         /\ UNCHANGED <<current, staged, base, undo, redo>>
-UseDerivative == /\ job = "sampling" /\ current /\ accelerated /\ derivative = "verified"
+UseDerivative == /\ job = "sampling" /\ current /\ gpuEnabled /\ accelerated /\ derivative = "verified"
                  /\ job' = "inference" /\ cache' = "ready"
                  /\ UNCHANGED <<current, staged, base, undo, redo>>
 Publish == /\ job = "download" /\ cache = "partial" /\ current
@@ -52,14 +52,20 @@ Redo == /\ job = "idle" /\ redo # {}
 
 Stop == /\ lifetime = "open" /\ lifetime' = "stopping" /\ current' = FALSE
         /\ UNCHANGED <<job, cache, staged, base, undo, redo>>
-Drain == /\ lifetime = "stopping" /\ UNCHANGED <<accelerated, derivative>>
+Drain == /\ lifetime = "stopping" /\ UNCHANGED <<accelerated, derivative, gpuEnabled>>
          /\ IF job # "idle" THEN Abort /\ UNCHANGED lifetime
                ELSE /\ lifetime' = "closed" /\ cache' = "empty"
                     /\ UNCHANGED <<job, current, staged, base, undo, redo>>
-Next == /\ UNCHANGED <<accelerated,derivative>>
-        /\ (\/ /\ lifetime = "open" /\ UNCHANGED lifetime
-               /\ (Start \/ Load \/ UseDerivative \/ Publish \/ Decode \/ Invalidate \/ Abort \/ Commit \/ Undo \/ Redo)
-            \/ Stop \/ Drain \/ (lifetime = "closed" /\ UNCHANGED vars))
+ToggleGpu == /\ lifetime = "open" /\ job = "idle" /\ gpuEnabled' = ~gpuEnabled
+             /\ UNCHANGED <<job, current, cache, staged, base, undo, redo, accelerated, derivative, lifetime>>
+RetryCpu == /\ lifetime = "open" /\ job = "inference" /\ current /\ accelerated /\ gpuEnabled
+            /\ accelerated' = FALSE /\ job' = "sampling"
+            /\ UNCHANGED <<current, cache, staged, base, undo, redo, derivative, lifetime, gpuEnabled>>
+Advance == /\ UNCHANGED <<accelerated, derivative, gpuEnabled>>
+           /\ (\/ /\ lifetime = "open" /\ UNCHANGED lifetime
+                  /\ (Start \/ Load \/ UseDerivative \/ Publish \/ Decode \/ Invalidate \/ Abort \/ Commit \/ Undo \/ Redo)
+               \/ Stop \/ Drain \/ (lifetime = "closed" /\ UNCHANGED vars))
+Next == ToggleGpu \/ RetryCpu \/ Advance
 Spec == Init /\ [][Next]_vars /\ WF_vars(Drain)
 PreservesKeys == /\ \A f \in Anchors : base[f] = "authored"
                  /\ \A f \in Frames \ Interior : base[f] = Timeline({})[f]

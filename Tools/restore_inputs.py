@@ -31,14 +31,24 @@ WINDOWS_INFERENCE = (
      "4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9",
      (("bin/x64-win/DirectML.dll", "9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1"),)),
 )
+MANAGED_LIBRARIES = (
+    ("assetstools.net", "3.0.5", "e3b79ad8271aa8d84df541ddecba2402448408fd648b33b6a3c2e2a9a1c1d384",
+     (("lib/netstandard2.0/AssetsTools.NET.dll", "6b03d589163623b67620fbbc6f425dcb47f856584bd3ab1a34c896b2666372e4"),)),
+    ("tinyexr.net", "1.2.0", "0c51b3e9b96c9dbfc1111585a2de86b11831cfc184cc58b71260e333c323189e",
+     (("lib/netstandard2.1/TinyEXR.NET.dll", "824246ac3e0f4be3a2cfe313b010e199ce4474703f2f20a00167b253946a21c9"),)),
+    ("sharpziplib", "1.4.2", "fe0895aa2930a2b1b65caa9f37db8bca35125ebdf9cc1b99d855f6afc5ff5946",
+     (("lib/netstandard2.1/ICSharpCode.SharpZipLib.dll", "47d3ad0e7b4305f2cdb1e0e84c5a985c8c134ddb6cd275c672e8321168a1f8b8"),)),
+)
 
 
-def restore_windows_inference():
-    directory = ROOT / "Assets/Plugins/x86_64"
-    for name, version, digest, members in WINDOWS_INFERENCE:
-        missing = [(member, checksum, directory / Path(member).name) for member, checksum in members
-                   if not (directory / Path(member).name).is_file()
-                   or hashlib.sha256((directory / Path(member).name).read_bytes()).hexdigest() != checksum]
+def matches(path, digest):
+    return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest
+
+
+def restore_packages(directory, packages):
+    for name, version, digest, members in packages:
+        missing = [(member, checksum) for member, checksum in members
+                   if not matches(directory / Path(member).name, checksum)]
         if not missing:
             continue
         url = f"https://api.nuget.org/v3-flatcontainer/{name}/{version}/{name}.{version}.nupkg"
@@ -48,38 +58,21 @@ def restore_windows_inference():
             raise ValueError(f"Package checksum mismatch: {name}")
         directory.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(io.BytesIO(package)) as archive:
-            for member, checksum, path in missing:
+            for member, checksum in missing:
                 library = archive.read(member)
                 if hashlib.sha256(library).hexdigest() != checksum:
                     raise ValueError(f"Library checksum mismatch: {member}")
+                path = directory / Path(member).name
                 path.write_bytes(library)
                 print(f"Restored {path.relative_to(ROOT)}")
 
 
-def restore_bundle_reader():
-    path = ROOT / "Assets/Plugins/AssetsTools.NET.dll"
-    digest = "6b03d589163623b67620fbbc6f425dcb47f856584bd3ab1a34c896b2666372e4"
-    if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
-        return
-    url = "https://api.nuget.org/v3-flatcontainer/assetstools.net/3.0.5/assetstools.net.3.0.5.nupkg"
-    with urlopen(url, timeout=60) as response:
-        package = response.read()
-    if hashlib.sha256(package).hexdigest() != "e3b79ad8271aa8d84df541ddecba2402448408fd648b33b6a3c2e2a9a1c1d384":
-        raise ValueError("Bundle reader package checksum mismatch")
-    with zipfile.ZipFile(io.BytesIO(package)) as archive:
-        library = archive.read("lib/netstandard2.0/AssetsTools.NET.dll")
-    if hashlib.sha256(library).hexdigest() != digest:
-        raise ValueError("Bundle reader checksum mismatch")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(library)
-
-
 def restore():
-    restore_bundle_reader()
-    restore_windows_inference()
+    restore_packages(ROOT / "Assets/Plugins", MANAGED_LIBRARIES)
+    restore_packages(ROOT / "Assets/Plugins/x86_64", WINDOWS_INFERENCE)
     for relative, url, digest in INPUTS:
         path = ROOT / relative
-        if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
+        if matches(path, digest):
             continue
         with urlopen(url, timeout=60) as response:
             data = response.read()

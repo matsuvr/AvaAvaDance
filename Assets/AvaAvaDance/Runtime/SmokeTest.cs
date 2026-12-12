@@ -46,6 +46,25 @@ namespace AvaAvaDance
             int projectArg=Array.IndexOf(args,"-avaProjectSmoke");
             if(output>=0 && output+1<args.Length){
                 string destination=args[output+1];Directory.CreateDirectory(destination);
+                if(input>=0 && args.Contains("-avaWaitForShaderDrop")){
+                    Application.runInBackground=true;
+                    yield return null;
+                    var assets=UnityPackageReader.Read(args[input+1]);
+                    var model=assets.Single(a=>a.Path.EndsWith(".fbx",StringComparison.OrdinalIgnoreCase));
+                    ImportModel(model,assets,PackageAvatar.LegacyPrefab(assets,model));
+                    if(actor.missingShaders.Count!=1)throw new InvalidDataException("Drop fixture needs one unresolved material.");
+                    yield return new WaitUntil(()=>actor.missingShaders.Count==0);
+                    yield return new WaitForEndOfFrame();
+                    WritePreview(Path.Combine(destination,"applied.png"));
+                    var renderer=actor.avatar.GetComponentInChildren<Renderer>();
+                    var first=renderer.sharedMaterial.shader;
+                    File.WriteAllText(Path.Combine(destination,"applied.txt"),first.name);
+                    yield return new WaitUntil(()=>renderer!=null && renderer.sharedMaterial.shader!=first);
+                    yield return new WaitForEndOfFrame();
+                    WritePreview(Path.Combine(destination,"updated.png"));
+                    File.WriteAllText(Path.Combine(destination,"updated.txt"),renderer.sharedMaterial.shader.name);
+                    yield break;
+                }
                 int videoPose = Array.IndexOf(args, "-avaVideoPoseSmoke");
                 if (videoPose >= 0 && videoPose + 2 < args.Length)
                 {
@@ -109,11 +128,11 @@ namespace AvaAvaDance
                     Application.Quit(verdict.StartsWith("PASS")?0:1); yield break;
                 }
                 int mixed=Array.IndexOf(args,"-avaMixedShaderSmoke");
-                if(mixed>=0 && mixed+5<args.Length)
+                if(mixed>=0 && mixed+6<args.Length)
                 {
                     Application.runInBackground=true; for(int i=0;i<12;i++)yield return null;
                     string verdict;
-                    var check=CheckMixedShaders(args[mixed+1],args[mixed+2],args[mixed+3],args[mixed+4],args[mixed+5],destination);
+                    var check=CheckMixedShaders(args[mixed+1],args[mixed+2],args[mixed+3],args[mixed+4],args[mixed+5],args[mixed+6],destination);
                     while(!check.IsCompleted)yield return null;
                     try { verdict=check.GetAwaiter().GetResult(); }
                     catch(Exception ex){Debug.LogException(ex);verdict="FAIL "+ex;}
@@ -121,9 +140,9 @@ namespace AvaAvaDance
                     Application.Quit(verdict.StartsWith("PASS")?0:1);yield break;
                 }
                 int shaderSmoke=Array.IndexOf(args,"-avaOfficialShaderSmoke");
-                if(shaderSmoke>=0 && shaderSmoke+3<args.Length){
+                if(shaderSmoke>=0 && shaderSmoke+2<args.Length){
                     Application.runInBackground=true;for(int i=0;i<12;i++)yield return null;
-                    var verification=CheckOfficialShaders(destination,args[shaderSmoke+1],args[shaderSmoke+2],args[shaderSmoke+3]);
+                    var verification=CheckOfficialShaders(destination,args[shaderSmoke+1],args[shaderSmoke+2]);
                     while(!verification.IsCompleted)yield return null;
                     string verdict=verification.GetAwaiter().GetResult();
                     SaveSmokeVerdict(destination,"-avaOfficialShaderSmoke",null,verdict);
@@ -197,6 +216,19 @@ namespace AvaAvaDance
             if(latePack){shaderLibrary.Dispose();shaderLibrary=new ShaderLibrary();}
             var loadPack = !latePack && packArg>=0 && packArg+1<args.Length ? LoadShaderFile(args[packArg+1]) : null;
             while (loadPack != null && !loadPack.IsCompleted) yield return null;
+            if (args.Contains("-avaShaderComparison"))
+            {
+                var comparison = CompareImportedAvatar(args,input,directory,loadPack);
+                while (!comparison.IsCompleted) yield return null;
+                if (comparison.IsFaulted)
+                {
+                    var failure=comparison.Exception.GetBaseException();
+                    Debug.LogException(failure);
+                    SaveSmokeVerdict(directory,"shader comparison",args[input+1],"FAIL "+failure);
+                    Application.Quit(1);
+                }
+                yield break;
+            }
             int wavArg = Array.IndexOf(args, "-avaSmokeWav");
             if (wavArg >= 0) yield return LoadWave(args[wavArg + 1]);
             try
@@ -206,7 +238,7 @@ namespace AvaAvaDance
                 if(loadPack != null) Debug.Log(loadPack.GetAwaiter().GetResult());
                 var package=UnityPackageReader.Read(args[input+1]);
                 int fbxArg = Array.IndexOf(args, "-avaSmokeFbx");
-                var model = package.First(a => a.HasAsset && a.Path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)
+                var model = package.First(a => a.HasFile(".fbx")
                     && (fbxArg < 0 || Path.GetFileName(a.Path).Equals(args[fbxArg + 1], StringComparison.OrdinalIgnoreCase)));
                 int prefabArg=Array.IndexOf(args,"-avaSmokePrefab");
                 var prefab=prefabArg>=0 ? PackageAvatar.Choices(package,new[]{model})
@@ -237,13 +269,14 @@ namespace AvaAvaDance
                 Debug.Log("AVA_MOTION_TRACKS bones=" + actor.bones.Count + " morphs=" + morphGroups.Sum(g => g.Tracks.Count) +
                     " skippedShapes=" + actor.avatar.GetComponent<FbxOwnedResources>().SkippedShapes);
                 int expected=Array.IndexOf(args,"-avaExpectedShader");
-                if(expected>=0 && expected+1<args.Length) { var mat=actor.avatar.GetComponentInChildren<Renderer>().sharedMaterial; if(mat.shader.name!=args[expected+1]) throw new Exception("Unexpected shader: "+mat.shader.name); if(mat.shader.name=="lilToon" && mat.FindPass("FORWARD")<0) throw new Exception("lilToon FORWARD pass missing"); Debug.Log("AVA_SHADER_VALIDATED "+mat.shader.name+" passes="+mat.passCount+" color="+mat.GetColor("_Color")); }
+                if(expected>=0 && expected+1<args.Length) { var mat=actor.avatar.GetComponentInChildren<Renderer>().sharedMaterial; if(mat.shader.name!=args[expected+1]) throw new Exception("Unexpected shader: "+mat.shader.name); Debug.Log("AVA_SHADER_VALIDATED "+mat.shader.name+" passes="+mat.passCount); }
                 int renderers=actor.avatar.GetComponentsInChildren<Renderer>().Length;
                 if(renderers<1) throw new Exception("No renderers");
                 var skin=actor.avatar.GetComponentsInChildren<SkinnedMeshRenderer>().FirstOrDefault(s => s.bones.Length > 1);
                 if(skin!=null) { var before=new Mesh(); var after=new Mesh(); skin.BakeMesh(before); var rotation=skin.bones[0].localRotation; skin.bones[0].localRotation=Quaternion.Euler(0,0,25)*rotation; skin.BakeMesh(after); bool changed=false; for(int v=0;v<before.vertexCount;v++) if(Vector3.Distance(before.vertices[v],after.vertices[v])>.001f) changed=true; skin.bones[0].localRotation=rotation; Destroy(before); Destroy(after); if(!changed) throw new Exception("Skin did not deform when bone rotated"); }
                 bool motionTest = Array.IndexOf(args, "-avaMotionSmoke") >= 0;
                 if (args.Contains("-avaProfileOutputSmoke")) CheckProfileOutput(directory);
+                if (args.Contains("-avaPostEffectsSmoke")) CheckPostEffects(directory);
                 if (args.Contains("-avaWorkspaceSmoke")) CheckWorkspace(directory);
                 if (args.Contains("-avaSurfaceSmoke")) CheckSurfaceOutput(directory);
                 if (args.Contains("-avaScreenHistorySmoke")) CheckScreenHistory(directory);
@@ -263,6 +296,11 @@ namespace AvaAvaDance
                 result="PASS standalone package->FBX->Renderer; renderers="+renderers+"; skins="+actor.avatar.GetComponentsInChildren<SkinnedMeshRenderer>().Length+"; frame=12" + (motionTest ? "; registered bone/morph/camera/light, playback, history, files" : "");
             }
             catch(Exception ex) { result="FAIL "+ex; Debug.LogException(ex); }
+            if (result.StartsWith("PASS") && args.Contains("-avaPostEffectsSmoke"))
+            {
+                yield return CheckPostEffectMovies(directory);
+                if (movieError != null) result = "FAIL " + movieError;
+            }
             if(result.StartsWith("PASS") && Array.IndexOf(args,"-avaProductionSmoke")>=0) {
                 try { CheckProduction(directory); } catch(Exception ex) { result="FAIL "+ex;Debug.LogException(ex); }
                 if(result.StartsWith("PASS")) {
@@ -377,6 +415,38 @@ namespace AvaAvaDance
             Debug.Log(result); Application.Quit(result.StartsWith("PASS")?0:1);
         }
 
+        async System.Threading.Tasks.Task CompareImportedAvatar(string[] args,int input,string directory,System.Threading.Tasks.Task<string> loadPack)
+        {
+            if (loadPack != null) Debug.Log(await loadPack);
+            string path=args[input+1];
+            string comparisonMeta=null;
+            if (IsVrm(path))
+            {
+                var asset=ReadVrmFile(path);
+                ImportModel(asset,new List<UnityPackageReader.PackageAsset>{asset},null);
+            }
+            else
+            {
+                var package=await System.Threading.Tasks.Task.Run(()=>UnityPackageReader.Read(path));
+                int fbx=Array.IndexOf(args,"-avaSmokeFbx"), selected=Array.IndexOf(args,"-avaSmokePrefab");
+                var model=package.First(a=>a.HasFile(".fbx") &&
+                    (fbx<0 || Path.GetFileName(a.Path).Equals(args[fbx+1],StringComparison.OrdinalIgnoreCase)));
+                var prefab=selected<0 ? PackageAvatar.LegacyPrefab(package,model) : PackageAvatar.Choices(package,new[]{model})
+                    .Single(a=>a.Prefab!=null && Path.GetFileName(a.Prefab.Path)==args[selected+1]).Prefab;
+                comparisonMeta=model.Meta;
+                await ImportPackageAvatarAsync(model,package,prefab,false);
+            }
+            FinishShaderComparison(directory,path,comparisonMeta);
+        }
+
+        void FinishShaderComparison(string directory,string path,string meta)
+        {
+            if (actor.missingShaders.Count != 0) throw new InvalidDataException("Comparison avatar has unresolved shaders.");
+            AvatarShaderComparison.Capture(actor.avatar, front, Path.Combine(directory,"comparison.png"),meta);
+            SaveSmokeVerdict(directory,"shader comparison",path,"PASS avatar shader comparison");
+            Application.Quit(0);
+        }
+
         void CheckPrefabMaterials(UnityPackageReader.PackageAsset model, UnityPackageReader.PackageAsset prefab,
             System.Collections.Generic.List<UnityPackageReader.PackageAsset> assets, string directory)
         {
@@ -398,7 +468,7 @@ namespace AvaAvaDance
                     var guid=slots.Materials[i];
                     if(guid==null){Require(mats[i]==null,r.name+" empty slot");continue;}
                     var entry=source[guid];var data=UnityMaterialData.Parse(Encoding.UTF8.GetString(entry.Data));
-                    var mat=mats[i];var expected=shaderLibrary.ResolveMaterial(data.ShaderGuid,data.ShaderFileId,null);
+                    var mat=mats[i];var expected=shaderLibrary.ResolveMaterial(data.ShaderGuid,data.ShaderFileId,null,data.Keywords);
                     Require(expected!=null && mat.shader==expected && mat.name==data.Name,entry.Path+" material");
                     Require(mat.renderQueue==(data.CustomRenderQueue<0?expected.renderQueue:data.CustomRenderQueue),entry.Path+" renderQueue");
                     foreach(var p in data.Floats.Where(p=>mat.HasProperty(p.Key)))

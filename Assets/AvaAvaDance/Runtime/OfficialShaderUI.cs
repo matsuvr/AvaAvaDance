@@ -66,9 +66,8 @@ namespace AvaAvaDance
         static string ShaderInstallResult(string message,int applied) =>
             applied==0 ? message : message+" シーンの材質 "+applied+" 件に適用しました。";
 
-        bool OfficialShaderLoaded(OfficialShaderRelease release) => release == OfficialShaderCatalog.LilToon
-            ? shaderLibrary.LoadedLilToon?.version == release.Version
-            : shaderLibrary.Resolve(null, "VRM/MToon") != null && shaderLibrary.Resolve(null, "VRM10/MToon10") != null;
+        bool OfficialShaderLoaded(OfficialShaderRelease release) => release == OfficialShaderCatalog.Vrm &&
+            shaderLibrary.Resolve(null, "VRM/MToon") != null && shaderLibrary.Resolve(null, "VRM10/MToon10") != null;
 
         void OpenShaderMenu()
         {
@@ -117,9 +116,9 @@ namespace AvaAvaDance
                     Line(dep.Name==null ? "参照に名前が記録されていません。配布元の案内か GUID で特定できます。" :
                         "配布元でこの"+dep.KindLabel+"を含むパッケージを確認してください。");
                 else { Line("Unity 内蔵シェーダーの参照をこの Player で解決できません。"); continue; }
-                if (dep.OfficialPack!=null)
+                if (dep.OfficialPack == OfficialShaderCatalog.Vrm.Id)
                 {
-                    var release=dep.OfficialPack=="liltoon" ? OfficialShaderCatalog.LilToon : OfficialShaderCatalog.Vrm;
+                    var release = OfficialShaderCatalog.Vrm;
                     Action(body,release.Title+" を導入…",true,()=>ShowShaderLicense(release));
                 }
                 string url=dep.SearchUrl;
@@ -139,10 +138,8 @@ namespace AvaAvaDance
                 if (string.IsNullOrEmpty(path)) return;
                 shaderInstalling = true; shaderAddButton.SetEnabled(false);
                 status.text = "シェーダーを読み込み中…";
-                OfficialShaderRelease pendingLicense=null;
                 using (BeginProjectOperation())
-                    status.text = await LoadShaderFile(path,release=>pendingLicense=release);
-                if (pendingLicense!=null) ShowShaderLicense(pendingLicense);
+                    status.text = await LoadShaderFile(path);
             }
             catch (Exception ex) { if (this != null) status.text = "シェーダー追加中止: " + ex.Message; }
             finally { shaderInstalling = false; shaderAddButton?.SetEnabled(true); }
@@ -153,13 +150,11 @@ namespace AvaAvaDance
             ShowDialog(release.Title + " " + release.Version + " のライセンス", out var body);
             body.GetFirstAncestorOfType<ScrollView>().AddToClassList("shader-license-dialog");
             var description = new Label(release.Title + " " + release.Version + " を " +
-                (release == OfficialShaderCatalog.LilToon ? "公式VPM" : "UniVRM の GitHub リリース") +
+                "UniVRM の GitHub リリース" +
                 " からダウンロードします。導入後は読み込み済みの対応する材質にも適用します。\nライセンス本文と第三者の権利表示を確認してください。");
             description.AddToClassList("shader-license-description"); body.Add(description);
             var links = Box(body, "shader-links", "row");
             Action(links, "公式配布ページ", true, () => Application.OpenURL(release.Page));
-            if (release == OfficialShaderCatalog.LilToon)
-                Action(links, "公式VPM", true, () => Application.OpenURL(VpmInstaller.OfficialRepository));
             var license = Resources.Load<TextAsset>("ShaderLicenses/" + release.Id);
             var scroll = new ScrollView(ScrollViewMode.Vertical); scroll.AddToClassList("shader-license-text"); body.Add(scroll);
             var text = new Label(license?.text ?? "ライセンス文書が見つかりません。アプリ一式を再配置してください。");
