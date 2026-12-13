@@ -128,6 +128,11 @@ def make_fixture(path, unconstrained=False, motion=False, forearm_scale=1, skele
         document["meshes"][0].update(weights=[0], extras=dict(targetNames=["Blink"]))
         document["extensions"]["VRMC_vrm"]["expressions"] = dict(
             preset=dict(blink=dict(morphTargetBinds=[dict(node=mesh, index=0, weight=1)])))
+    write_glb(path, document, binary)
+    return document, binary
+
+
+def write_glb(path, document, binary):
     encoded = json.dumps(document, separators=(",", ":")).encode()
     encoded += b" " * (-len(encoded) % 4)
     path.write_bytes(struct.pack("<4sII", b"glTF", 2, 28+len(encoded)+len(binary)) +

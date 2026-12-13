@@ -308,16 +308,12 @@ namespace AvaAvaDance
             ctx.Item(AnimationLabel($"{at} F にキーを登録", $"Set key at frame {at}"), () => AtClick(() => CommitKeys(rows.SelectMany(RegistrationEdits))), canRegister);
             ctx.Item(AnimationLabel("キーを切り取り", "Cut keys"), CutKeys, canRemove);
             ctx.Item(AnimationLabel("キーをコピー", "Copy keys"), CopyKey, selectedKeys.Count > 0);
-            bool oneSource = keyClipboard.Count > 0 && keyClipboard.All(k => k.Track == keyClipboard[0].Track);
-            bool oneRow = oneSource && !ruler && rows.Length == 1;
-            ctx.Item(AnimationLabel("キーを貼り付け", "Paste keys"), () => AtClick(() => {
-                if (oneRow) PasteKeys(); else PasteOriginalKeys(false);
-            }), oneRow ? CanPaste(at) : PreparePaste(false, destination: at));
+            ctx.Item(AnimationLabel("キーを貼り付け", "Paste keys"), () => AtClick(PasteKeys), CanPaste(at));
             ctx.Item(AnimationLabel("キーを削除", "Delete keys"), DeleteKeys, canRemove);
             ctx.Item(AnimationLabel("選択区間の動きを整える…", "Clean up motion in range…"), () => ShowMotionCleanup(motionRange), canClean);
             ctx.Item(AnimationLabel("選択区間の足IKを自動設定…", "Set foot IK for a range…"), () => ShowFootPlant(motionRange), canPlant);
             ctx.Group(AnimationLabel("キーの編集", "Edit keys"), () => {
-                if (oneRow) ctx.Item(AnimationLabel("元の行に貼り付け", "Paste to original tracks"), () => AtClick(() => PasteOriginalKeys(false)), PreparePaste(false, destination: at));
+                if (SingleClipboardTrack) ctx.Item(AnimationLabel("元の行に貼り付け", "Paste to original tracks"), () => AtClick(() => PasteOriginalKeys(false)), PreparePaste(false, destination: at));
                 ctx.Item(AnimationLabel("左右反転して貼り付け", "Paste mirrored keys"), () => AtClick(() => PasteOriginalKeys(true)),
                     keyClipboard.Any(k => k.Track is MotionTrack<BonePose>) && PreparePaste(true, destination: at));
                 ctx.Item(AnimationLabel("選択キーの時間伸縮…", "Scale selected keys…"), ShowTimeScaleDialog, selectedKeys.Count > 0 && CanScaleKeyframes());

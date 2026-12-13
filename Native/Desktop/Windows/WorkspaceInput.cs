@@ -119,9 +119,12 @@ internal sealed partial class WorkspaceView
                 if (revision.HasValue && revision == dropRevision && generation == document)
                     bridge.Send(new { document = generation, window, windowId, id = windowId, action = "window.drop", revision, path = paths[0] });
                 else if (item != null && item.Document == document)
-                    bridge.Send(new { document = item.Document, window, windowId, id = item.Id, action = "drop", paths });
+                {
+                    var point = e.GetPosition(item.Layout);
+                    bridge.Send(new { document = item.Document, window, windowId, id = item.Id, action = "drop", paths, x = point.X, y = point.Y });
+                }
                 else if (window == "main" && paths.FirstOrDefault(Package) is string package)
-                    bridge.Send(new { document = generation, window, windowId, id = 0, action = "package.drop", path = package });
+                    bridge.Send(new { document = generation, window, windowId, id = 0, action = "package.drop", path = package, paths });
                 else return;
                 e.Effects = DragDropEffects.Copy;
             }

@@ -135,7 +135,7 @@ namespace AvaAvaDance
                 AvaGlb.WriteHeader(stream, gltf, 4096, 4);
                 stream.Write(new byte[4], 0, 4);
             }
-            var vrm = ReadVrmFile(externalVrm);
+            var vrm = ReadModelFile(externalVrm);
             ExpectFileError<InvalidDataException>(() => ImportModel(vrm, new() { vrm }, null));
             Check(actor == originalActor && drawOrder.SequenceEqual(order) && MaterialShader() == "AvaAvaDance/GrabFixture", "Rejected model changed actors");
 
@@ -143,6 +143,33 @@ namespace AvaAvaDance
             Check(shaderLibrary.Load(unrelated) > 0 && ReapplyPackageShaders() == 0 &&
                 actor.avatar.GetComponentInChildren<Renderer>().sharedMaterial == applied, "Unrelated pack changed an existing material");
             count = shaderLibrary.Count;
+            var slot = EnumerateMaterials().First(e => e.renderer.sharedMaterials[e.index] == applied);
+            var toon = shaderLibrary.MaterialShaders().First(e => e.name.Contains("MToon") &&
+                new MaterialProperties(shaderLibrary.Resolve(e.guid)).Color != null);
+            FocusMaterial(slot.slot.Id);
+            materialFields.Q<Bindings.DropdownField>("material-shader").value = toon.name;
+            materialFields.Q<Bindings.TextField>("material-BaseColor").value = "#336699";
+            void CheckAssignedShader()
+            {
+                PrepareRenderLooks();
+                try
+                {
+                    var material = actor.avatar.GetComponentInChildren<Renderer>().sharedMaterial;
+                    Check(material.shader == shaderLibrary.Resolve(toon.guid), "Imported shader selection");
+                    var color = material.GetColor(new MaterialProperties(material.shader).Color);
+                    Check(ColorUtility.ToHtmlStringRGB(color) == "336699", "Imported shader color");
+                }
+                finally { RestoreRenderLooks(); }
+                Check(MaterialShader() == "AvaAvaDance/GrabFixture", "Source material was changed");
+            }
+            CheckAssignedShader();
+            ApplyHistory(false);
+            ApplyHistory(false);
+            Check(!slotLooks.ContainsKey(slot.slot.Id), "Undo shader and base color");
+            ApplyHistory(true);
+            ApplyHistory(true);
+            CheckAssignedShader();
+            SelectInspector(InspectorTab.Channels);
 
             ChangeMode(false);
             string motion = PathInRun("scene.avamotion"), project = PathInRun("saved.avaproject");
@@ -155,6 +182,7 @@ namespace AvaAvaDance
             CheckLockedDestination(project, () => SaveProject(project));
             Check(ProjectChanged() && projectPath == project, "Failed save changed the saved baseline");
             SaveMotion(motion);
+            front = Vector3.right;
             SaveProject(project);
             Check(!ProjectChanged(), "Successful overwrite did not update the saved baseline");
 
@@ -171,15 +199,33 @@ namespace AvaAvaDance
             ExpectFileError<InvalidDataException>(() => LoadMotion(motion));
             ChangeMode(false);
             WriteKey(cameraTrack, null);
+            SetShotRig(true);
+            shotTrack.Write(3, .5f);
+            SetFrame(13);
+            Check(OutputCamera == cameraB, "Existing scene uses the second camera");
+            var exposure = finishTracks[FinishChannel(nameof(CameraLook.exposure))];
+            exposure.Restore(new FinishValue(.75f));
+            string cameraId = cameraTrack.Id;
+            history = undo.Count;
             LoadMotion(motion);
-            Check(cameraTrack.KeyAt(13) != null, "Overwritten motion lost its key");
+            Check(cameraTrack.KeyAt(13) != null && undo.Count == history + 1 &&
+                OutputCamera == cameraTrack && shotTrack.KeyAt(3) == null, "Single-camera motion replaces the cut list");
+            Check(exposure.Draft == .75f, "Scene overwrite preserves the finish draft");
+            ApplyHistory(false);
+            Check(cameraTrack.KeyAt(13) == null && cameraTrack.Id == cameraId && OutputCamera == cameraB && exposure.Draft == .75f,
+                "Scene overwrite Undo");
+            ApplyHistory(true);
+            Check(cameraTrack.KeyAt(13) != null && cameraTrack.Id == cameraId && OutputCamera == cameraTrack && exposure.Draft == .75f,
+                "Scene overwrite Redo");
 
             ClearAllActors();
             shaderLibrary.Dispose();
             shaderLibrary = new ShaderLibrary();
             OpenProject(project);
+            Check(front == Vector3.right, "Project did not restore camera orientation independently of the active actor");
             Check(cameraTrack.KeyAt(13) != null && shaderLibrary.Count == count && MaterialShader() == "AvaAvaDance/GrabFixture",
                 "Project did not restore motion, model and embedded shader");
+            CheckAssignedShader();
             string badProject = PathInRun("broken.avaproject");
             File.Copy(project, badProject);
             using (var stream = File.Open(badProject, FileMode.Open, FileAccess.ReadWrite))
@@ -196,6 +242,21 @@ namespace AvaAvaDance
             Check(actor.id == actorId && drawOrder.Count == order.Length && MaterialShader() == "AvaAvaDance/GrabFixture" &&
                 shaderLibrary.Count == count && projectPath == project && ProjectChanged() && undo.Count == history &&
                 cameraTrack.KeyAt(18) != null, "Failed project shader restore lost workspace state");
+            var invalidOrder = CaptureProject();
+            invalidOrder.renderOrder = Array.Empty<string>();
+            WriteProjectFile(badProject, invalidOrder);
+            ExpectFileError<InvalidDataException>(() => OpenProject(badProject));
+            Check(actor.id == actorId && undo.Count == history, "Invalid render order changed the active project");
+            var invalidMaterialProject = CaptureProject();
+            var badLook = invalidMaterialProject.materialLooks.Single().Copy();
+            badLook.assignment = Guid.NewGuid().ToString("N");
+            badLook.changed |= LookProperty.Assignment;
+            invalidMaterialProject.materialLooks = new[] { badLook };
+            WriteProjectFile(badProject, invalidMaterialProject);
+            ExpectFileError<InvalidDataException>(() => OpenProject(badProject));
+            CheckAssignedShader();
+            Check(actor.id == actorId && projectPath == project && undo.Count == history && cameraTrack.KeyAt(18) != null,
+                "Failed material assignment restore lost workspace state");
             ApplyHistory(false);
             Check(cameraTrack.KeyAt(18) == null && cameraTrack.KeyAt(13) != null, "Undo was not restored");
             Debug.Log("AVA_FILE_IO PASS");

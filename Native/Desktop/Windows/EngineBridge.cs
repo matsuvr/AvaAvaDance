@@ -71,6 +71,8 @@ internal sealed unsafe class EngineBridge
         Environment.SetEnvironmentVariable("AVA_DESKTOP_PID", Environment.ProcessId.ToString());
         Environment.SetEnvironmentVariable(WorkspaceLanguages.HostVariable, WorkspaceLanguages.Startup);
         Export("AVA_DESKTOP_CHOOSE_FILE", WorkspaceFileDialog.Callback);
+        Export("AVA_DESKTOP_FONTS", LyricFonts.ListCallback);
+        Export("AVA_DESKTOP_RENDER_TEXT", LyricFonts.RenderCallback);
         Export("AVA_DESKTOP_POLL", (nint)(delegate* unmanaged[Cdecl]<nint, int, int>)&Poll);
         Export("AVA_DESKTOP_PUBLISH", (nint)(delegate* unmanaged[Cdecl]<nint, int, void>)&Publish);
         Export("AVA_DESKTOP_FRAME", (nint)(delegate* unmanaged[Cdecl]<nint, int, int, long, long, void>)&PublishFrame);
@@ -86,7 +88,7 @@ internal sealed unsafe class EngineBridge
             {
                 const int WS_POPUP = unchecked((int)0x80000000);
                 const int WS_CHILD = 0x40000000;
-                const int WS_VISIBLE = 0x10000000, WS_CLIPCHILDREN = 0x02000000, SS_BLACKRECT = 4;
+                const int WS_CLIPCHILDREN = 0x02000000;
                 const int WS_DISABLED = 0x08000000;
                 const int WS_EX_TOOLWINDOW = 0x00000080;
                 const int WS_EX_NOACTIVATE = 0x08000000;
@@ -94,7 +96,7 @@ internal sealed unsafe class EngineBridge
                     WS_POPUP | WS_DISABLED, 0, 0, 640, 480, 0, 0, 0, 0);
                 if (parkingWindow == 0) throw new Win32Exception();
                 int width = Math.Max(1, bounds.Right), height = Math.Max(1, bounds.Bottom);
-                host = CreateWindowEx(WS_EX_NOACTIVATE, "STATIC", "", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SS_BLACKRECT,
+                host = CreateWindowEx(WS_EX_NOACTIVATE, "STATIC", "", WS_CHILD | WS_CLIPCHILDREN,
                     0, 0, width, height, surface, 0, 0, 0);
                 if (host == 0) throw new Win32Exception();
                 lock (gate) unityParent = host;
@@ -151,9 +153,9 @@ internal sealed unsafe class EngineBridge
         if ((flags & 1) == 0 || !GetClientRect(startupArea, out var bounds) ||
             bounds.Right <= 0 || bounds.Bottom <= 0 ||
             (bounds.Right == splashWidth && bounds.Bottom == splashHeight)) return;
-        const uint SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10;
-        if (SetWindowPos(unityParent, 0, 0, 0, bounds.Right, bounds.Bottom, SWP_NOZORDER | SWP_NOACTIVATE) &&
-            SetWindowPos(player, 0, 0, 0, bounds.Right, bounds.Bottom, SWP_NOZORDER | SWP_NOACTIVATE))
+        const uint SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
+        if (SetWindowPos(player, 0, 0, 0, bounds.Right, bounds.Bottom, SWP_NOZORDER | SWP_NOACTIVATE) &&
+            SetWindowPos(unityParent, 0, 0, 0, bounds.Right, bounds.Bottom, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW))
         {
             splashWidth = bounds.Right;
             splashHeight = bounds.Bottom;

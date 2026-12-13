@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Native/Desktop/Windows/WorkspacePlot.cs" Link="WorkspacePlot.cs" />
+    <Compile Include="../../Native/Desktop/Windows/LyricFonts.cs" Link="LyricFonts.cs" />
     <Compile Include="../../Native/Desktop/Windows/WorkspaceFileDialog.cs" Link="WorkspaceFileDialog.cs" />
     <Compile Include="../../Native/Desktop/Windows/WorkspaceStyle.cs" Link="WorkspaceStyle.cs" />
     <Compile Include="../../Native/Desktop/Windows/WorkspacePanel.cs" Link="WorkspacePanel.cs" />

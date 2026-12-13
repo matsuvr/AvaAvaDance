@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using AvaAvaDance.Bindings;
 using UnityEngine;
 
 namespace AvaAvaDance
@@ -16,6 +17,7 @@ namespace AvaAvaDance
             var originals = EditableTracks().Select(e => e.track).Distinct()
                 .Select(t => (track: t, draft: t.CurrentValue, revision: t.Revision)).ToArray();
             var oldUndo = undo.ToArray(); var oldRedo = redo.ToArray();
+            var oldClipboard = keyClipboard.ToArray();
             var oldKeys = selectedKeys.ToArray(); var oldRows = selectedRows.ToArray(); var oldBones = boneSelection.ToArray();
             var old = (modelMode, selectedTrack, sceneSelection, activeProp, frame, firstFrame, firstRow,
                 rangeSelected, physicsMode, forceOnPlayback, scrubSound);
@@ -36,6 +38,14 @@ namespace AvaAvaDance
                 var beforeBone = bone.Frames.ToDictionary(f => f, bone.SnapshotKey);
                 var beforeMorph = morph.Frames.ToDictionary(f => f, morph.SnapshotKey);
                 ChangeMode(false); SelectTrack(bone); SetFrame(0);
+                SelectTrack(morph);
+                SelectKeys(2, 2, false);
+                AdjustKeys(Command.AdjustMorphs);
+                modal.Query<FloatField>().ToList().Single().value = .5f;
+                ClickSmokeButton(modal.Query<Button>().ToList().Single(b => b.text == "OK"));
+                Check(Equals(morph.KeyAt(2), .4f) && morph.CurveAt(2).Equals(curve), "scale a curved expression without losing its interpolation");
+                ApplyHistory(false);
+                SelectTrack(bone);
                 var selected = new MotionTrack[] { bone, morph }.SelectMany(t => new[] { 1, 2, 4 }.Select(f => (track: t, frame: f))).ToArray();
                 var batch = PlanTimeScale(selected, 0, .5);
                 Check(batch.MergedCount == 2 && batch.OverwrittenCount == 0, "dense compression reports merged keys");
@@ -71,6 +81,36 @@ namespace AvaAvaDance
                 var second = new ClipPlacement { start = 20, source = shared.id, sourceEnd = 4, cycles = 1 };
                 layer.clips.Add(first); layer.clips.Add(second); layer.Validate();
                 bone.Layers.Add(layer); bone.ActiveLayer = layer.id; bone.ActiveClip = first.id;
+                SetFrame(2); SelectKeys(2, 2, false);
+                Check(selectedKeys.Count == 0, "source frame outside its placement must not be selected");
+                SetFrame(12); SelectKeys(12, 12, false);
+                Check(selectedKeys.SetEquals(new[] { ((MotionTrack)bone, 2) }), "column selection maps document time to clip time");
+                AdjustKeys(Command.AdjustBones);
+                modal.Query<FloatField>().ToList().First().value = 2;
+                ClickSmokeButton(modal.Query<Button>().ToList().Single(b => b.text == "OK"));
+                Check(shared.At(2).Value.position == 2 * Pose(2).Position && Equals(bone.SnapshotKey(2), baseKeys[2]),
+                    "clip adjustment only affects the selected source");
+                ApplyHistory(false);
+                morph.Write(12, .7f);
+                SelectKeys(12, 12, false);
+                SelectDocumentKeys(morph, 12, 12);
+                CopyKey();
+                SetFrame(13);
+                PasteKeys();
+                Check(shared.At(3).Value.position == Pose(2).Position && Equals(morph.KeyAt(13), .7f) && morph.KeyAt(23) == null,
+                    "pasting a column keeps clip and base keys aligned in document time");
+                ApplyHistory(false);
+                morph.Write(12, null);
+                SelectTrack(bone);
+                layer.Write(0, Pose(1));
+                second.parent = first.id;
+                EditClip();
+                ClickSmokeButton(modal.Q<Button>("clip-delete"));
+                Check(bone.Target.clips.Count == 0 && bone.Target.muted && bone.Target.keys.Count == 1 &&
+                    bone.Sample(0).Position == ((BonePose)baseKeys[0]).Position, "deleting last placement keeps source motion inactive");
+                ApplyHistory(false);
+                second.parent = null;
+                layer.keys.Clear();
                 SetFrame(10); history = undo.Count;
                 ApplyTimeScale(PlanTimeScale(bone.EditFrames.Select(f => (track: (MotionTrack)bone, frame: f)), 0, .5));
                 Check(undo.Count == history + 1 && shared.keys.Select(k => k.frame).SequenceEqual(new[] { 0, 1, 2 }), "clip source is the edited layer");
@@ -109,6 +149,7 @@ namespace AvaAvaDance
                 selectedRows.Clear(); selectedRows.UnionWith(oldRows); boneSelection.Clear(); boneSelection.AddRange(oldBones);
                 undo.Clear(); foreach (var change in oldUndo.Reverse()) undo.Push(change);
                 redo.Clear(); foreach (var change in oldRedo.Reverse()) redo.Push(change);
+                keyClipboard.Clear(); keyClipboard.AddRange(oldClipboard);
                 firstRow = old.firstRow; SetFirstFrame(old.firstFrame);
                 ForEachActor(calculationOrder, RefreshRigPreview); RestoreSolvedPose(); ApplyView(); SyncControls(); RefreshKeyButtons();
                 playbackRange = playback.playbackRange; playStart = playback.playStart; playEnd = playback.playEnd; audioCycle = playback.audioCycle;
@@ -146,9 +187,13 @@ namespace AvaAvaDance
             var arrival = CameraPose.Initial; arrival.Distance = 72;
             camera.Write(cut, dormant); camera.Write(35, arrival);
             var distances = Enumerable.Range(0, 48).Select(i => camera.Sample(i).Distance).ToArray();
+            var exposure = finishTracks[FinishIndex(3, 0)];
+            var originalExposure = exposure.Capture();
             try
             {
                 sceneTracks.Add(camera);
+                exposure.Write(cut, new FinishValue(.5f));
+                exposure.Write(cut + length, new FinishValue(1.5f));
                 soundtrack.clip = sample; audioStartFrame = 0;
                 source.playOnAwake = false; source.clip = sample; mixTracks.Add((mix, source));
                 bookmarks.Clear(); bookmarkMemos.Clear();
@@ -168,6 +213,8 @@ namespace AvaAvaDance
                     Check(bookmarks.SetEquals(new[] { cut + length, cut + length * 2 }) && bookmarkMemos[cut + length] == "目印",
                         "bookmarks and memos shift together");
                     Check(audioStartFrame == 0 && mix.start == cut + length, "crossing soundtrack stays in place and a later cue moves");
+                    Check(exposure.KeyAt(cut) == null && ((FinishValue)exposure.KeyAt(cut + length)).Number == .5f &&
+                        ((FinishValue)exposure.KeyAt(cut + 2 * length)).Number == 1.5f, "finish keys shift together, including overlapping destinations");
                     Check(camera.KeyAt(cut + length) is CameraPose inactive && inactive.Inactive && inactive.Distance == dormant.Distance,
                         "disabled camera key retains its value at its new frame");
                     Check(observer.Target.clips[1].start == 20 + length && observer.EditFrames.SequenceEqual(new[] { 0, 1, 2 }),
@@ -191,11 +238,55 @@ namespace AvaAvaDance
                     observer.Target.clips[1].start == 20 && bookmarks.Contains(cut) && bookmarkMemos[cut] == "目印" &&
                     mix.start == cut && audioStartFrame == 0, "undo restores owners and metadata");
                 ApplyHistory(true); CheckInserted();
+                ApplyHistory(false);
+                Check(((FinishValue)exposure.KeyAt(cut)).Number == .5f && ((FinishValue)exposure.KeyAt(cut + length)).Number == 1.5f,
+                    "undo restores finish timing");
+                exposure.Write(0, new FinishValue(.1f));
+                exposure.Write(cut, new FinishValue(.5f, Controls(64, 0, 64, 127)));
+                var levels = Enumerable.Range(0, cut + length + 1).Select(f => exposure.Sample(f)).ToArray();
+                foreach (int split in new[] { cut - 3, cut })
+                {
+                    CommitMaterialInsertion(split, length, edits.Select(e => new KeyChange {
+                        Track = target, Frame = e.Frame + split - cut, After = e.After
+                    }));
+                    for (int i = 0; i < levels.Length; ++i)
+                        Check(Mathf.Abs(exposure.Sample(i < split ? i : i + length) - levels[i]) < .001f,
+                            "finish interpolation changed across insertion at " + split + ", original " + i);
+                    ApplyHistory(false);
+                    Check(exposure.Frames.Count == 3 && ((FinishValue)exposure.KeyAt(cut)).Curve.custom, "undo split finish curve");
+                }
+                SetFrame(cut);
+                var draft = target.Sample(cut);
+                draft.Position += Vector3.up * .045f;
+                target.Preview(draft);
+                CommitMaterialInsertion(cut, length, edits);
+                Check(!target.HasDraft(cut), "insert shows the inserted pose");
+                ApplyHistory(false);
+                Check(target.Current.Position == draft.Position, "insert undo restores the unregistered pose");
+                PlaceMotion(MotionPlacement.Overwrite, cut, length, edits.ToList());
+                Check(target.KeyAt(cut) != null && exposure.KeyAt(cut) != null && mix.start == cut, "overwrite is local to the target");
+                ApplyHistory(false);
+                Check(target.Current.Position == draft.Position, "overwrite undo restores the unregistered pose");
+                PlaceMotion(MotionPlacement.Layer, cut, 1, edits.Take(1).ToList());
+                Check(!target.HasDraft(cut), "the new layer is visible immediately");
+                before.TryGetValue(cut, out object basePose);
+                Check(target.Layers.Count > 1 && target.Target != targetLayer && Equals(target.KeyAt(cut), basePose) &&
+                    Vector3.Distance(target.Sample(cut).Position, ((BonePose)edits[0].After).Position) < .0001f, "single pose layer preserves base");
+                var single = target.Target.clips.Single();
+                Check(single.FirstFrame == cut && single.EndFrame == cut && single.Map(cut, out float local, out _) &&
+                    local == cut && !single.Map(cut + 1, out _, out _), "pose occupies a single frame");
+                PlaceMotion(MotionPlacement.Layer, cut, 1, edits.Take(1).ToList());
+                Check(target.Layers.Count == 3 && undo.Count == history + 2, "an explicit identical pose layer gets its own undo");
+                ApplyHistory(false);
+                ApplyHistory(false);
+                Check(!target.Layers.Any(layer => layer.name == AnimationLabel("モーション素材", "Motion material")), "undo pose layer");
+                Check(target.Current.Position == draft.Position, "layer undo restores the unregistered pose");
             }
             finally
             {
                 if (undo.Count > history) ApplyHistory(false);
                 target.Layers.Remove(targetLayer);
+                exposure.Load(originalExposure);
                 sceneTracks.Remove(camera);
                 mixTracks.Remove((mix, source)); soundtrack.clip = oldAudio; audioStartFrame = oldStart;
                 Destroy(source); Destroy(sample);

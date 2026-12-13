@@ -194,7 +194,12 @@ namespace AvaAvaDance
             int size = (int)args["size"];
             if (size < 64 || size > 1600) throw new ArgumentOutOfRangeException("size");
             string surface = (string)args["surface"];
-            if (surface == "camera") return McpImage(previewTexture, size);
+            if (surface == "camera")
+            {
+                if (!playing && !exporting && !importing && previewTexture != null && previewTexture.IsCreated())
+                    RenderDesktopPreview();
+                return McpImage(previewTexture, size);
+            }
             int windowId = 0;
             if (surface != "workspace")
             {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using UnityEngine;
 using AvaAvaDance.Bindings;
 
@@ -57,8 +58,11 @@ namespace AvaAvaDance
             public int Frame;
             public object Before, After;
             public Action<MotionTrack,bool> Replay;
+            public Func<bool,Task> ReplayAsync;
+            public Prop Placement;
             public bool IsDraft;
-            public bool WasMaterialGuard;
+            public bool WasMaterialGuard, IsMaterialGuard;
+            public Action<bool> MaterialEdit;
             public string Layer,Clip,SourceId;
             public int? DocumentFrame;
             public object PreviousDraft;
@@ -146,7 +150,7 @@ namespace AvaAvaDance
             horizontal.RegisterValueChangedCallback(e => SetFirstFrame(e.newValue));
             var edit = Box(tools, "key-edit", "row");
             copyButton = Action(edit, "コピー", false, CopyKey);
-            pasteButton = Action(edit, "ペースト", false, () => PasteOriginalKeys(false));
+            pasteButton = Action(edit, "ペースト", false, PasteKeys);
             Action(edit, "縦選択", true, () => SelectKeys(frame, frame, true));
             deleteButton = Action(edit, "削除", false, DeleteKeys);
             var range = Box(tools, "key-range", "row");
@@ -232,14 +236,17 @@ namespace AvaAvaDance
 
         void SelectTrack(MotionTrack track)
         {
-            if (track != selectedTrack) ClearFinishDrafts();
             selectedRibbonGroup = null;
             selectedKeys.Clear(); rangeSelected = false;
             boneSelection.Clear(); selectedRows.Clear();if(track!=null)selectedRows.Add(track); selectedTrack = track;
-            if (track is MotionTrack<AccessoryPose>) activeProp=props.Find(p=>p.Track==track);
+            if (track is MotionTrack<AccessoryPose>)
+            {
+                activeProp = props.Find(p => p.Track == track);
+                propParent.GetFirstAncestorOfType<Foldout>()?.SetValueWithoutNotify(true);
+            }
             if (modelMode && !compositionTracks.Contains(track)) actor.modelSelection = track;
-            if (modelMode && track is MotionTrack<BonePose>)
-                actor.selectedBone = actor.bones.Find(b => b.Track == track);
+            if (modelMode)
+                actor.selectedBone = track is MotionTrack<BonePose> ? actor.bones.Find(b => b.Track == track) : null;
             if (!modelMode) { if (!compositionTracks.Contains(track)) sceneSelection = track; if (shotTrack != null) ApplyView(); }
             int index = ribbonProfile ? ribbonRows.FindIndex(row=>track!=null && row.track==track && row.layer==track.Target) : TrackRowIndex(track);
             if (index >= 0 && (index < firstRow || index >= firstRow + VisibleRows))
@@ -255,7 +262,8 @@ namespace AvaAvaDance
         void RefreshViewportTitle()
         {
             if (viewportTitle == null || cameraTrack == null) return;
-            string view = WorkCameraVisible ? "作業視点" : !playing && ViewCamera != OutputCamera ? "編集中 " + ShotLetter(EditingCamera) : "";
+            string view = WorkCameraVisible ? "作業視点" : !playing && EditingShotView ? "編集中 " + ShotLetter(EditingCamera) :
+                !playing && ViewCamera != OutputCamera ? "表示中 " + ShotLetter(ViewCamera) : "";
             string output = "出力カメラ " + ShotLetter(OutputCamera);
             bool showingOutput = !WorkCameraVisible && (playing || previewOutput);
             outputViewButton?.EnableInClassList("active-tool", showingOutput);
@@ -313,13 +321,19 @@ namespace AvaAvaDance
         {
             StopPlayback();
             selectedKeys.Clear(); rangeSelected = true;
-            foreach (var track in VisibleTracks)
+            foreach (var track in allTracks && ribbonProfile ? DisplayedKeyTracks() : VisibleTracks)
             {
                 if (!allTracks && track != selectedTrack) continue;
-                foreach (int key in track.EditFrames.Between(start, end)) selectedKeys.Add((track, key));
+                SelectDocumentKeys(track, start, end);
             }
             RefreshKeyButtons(); timeline.MarkDirtyRepaint();
             status.text = selectedKeys.Count + " 個のキーを選択";
+        }
+
+        void SelectDocumentKeys(MotionTrack track, int start, int end)
+        {
+            foreach (int at in DocumentKeys(track, track.Target, start, end))
+                if (track.LocalTime(at, out int local)) selectedKeys.Add((track, local));
         }
 
         IEnumerable<(MotionTrack track, int frame)> EditKeys()
@@ -332,35 +346,31 @@ namespace AvaAvaDance
         void CopyKey()
         {
             keyClipboard.Clear();
-            foreach (var key in EditKeys().OrderBy(k => k.frame))
-                keyClipboard.Add(new KeyChange { Track = key.track, Frame = key.frame, After = key.track.EditKey(key.frame) });
+            foreach (var group in EditKeys().GroupBy(k => k.track, k => k.frame))
+            {
+                var track = group.Key;
+                var times = new Dictionary<int, int>();
+                if (track.Target?.clips.Count > 0)
+                {
+                    var selected = group.ToHashSet();
+                    foreach (int at in DocumentKeys(track, track.Target, 0, Math.Max(frame, track.LastFrame)))
+                        if (track.LocalTime(at, out int local) && selected.Contains(local) &&
+                            (!times.TryGetValue(local, out int previous) || Math.Abs(at - frame) < Math.Abs(previous - frame)))
+                            times[local] = at;
+                }
+                foreach (int local in group)
+                    keyClipboard.Add(new KeyChange { Track = track, Frame = times.TryGetValue(local, out int at) ? at : local,
+                        After = track.EditKey(local) });
+            }
+            keyClipboard.Sort((a, b) => a.Frame.CompareTo(b.Frame));
             RefreshKeyButtons();
         }
 
-        bool CanPaste(int? destination = null)
-        {
-            if(keyClipboard.Count==0)return false;
-            bool one=keyClipboard.All(k=>k.Track==keyClipboard[0].Track);
-            if(one && (selectedTrack==null || selectedTrack.GetType()!=keyClipboard[0].Track.GetType()))return false;
-            if(one && IsFinishTimelineTrack(selectedTrack) && selectedTrack != keyClipboard[0].Track)return false;
-            return keyClipboard.All(k=>{
-                var target=one?selectedTrack:k.Track;
-                return (one || VisibleTracks.Contains(target)) && target.LocalTime(destination ?? frame,out int local) &&
-                    local+k.Frame-keyClipboard[0].Frame<=MaxFrame;
-            });
-        }
+        bool SingleClipboardTrack => keyClipboard.Count > 0 && keyClipboard.All(k => k.Track == keyClipboard[0].Track);
 
-        void PasteKeys()
-        {
-            if (!CanPaste()) return;
-            bool oneTrack = keyClipboard.All(k => k.Track == keyClipboard[0].Track);
-            var edits=keyClipboard.Select(k=>{
-                var target=oneTrack?selectedTrack:k.Track;target.LocalTime(frame,out int local);
-                return new KeyChange{Track=target,Layer=target.ActiveLayer,Frame=local+k.Frame-keyClipboard[0].Frame,
-                    DocumentFrame=frame,After=k.After};
-            });
-            ReportPaste(CommitKeys(edits));
-        }
+        bool CanPaste(int? destination = null) => PreparePaste(false, destination: destination, toSelection: SingleClipboardTrack);
+
+        void PasteKeys() => PasteClipboard(false, SingleClipboardTrack);
 
         void ReportPaste(IReadOnlyList<KeyChange> changes, IReadOnlyList<string> missing = null) =>
             status.text = PasteFeedback.Message<MotionTrack>(
@@ -371,25 +381,43 @@ namespace AvaAvaDance
             CommitKeys(EditKeys().Where(CanRemoveKey).Select(k => new KeyChange { Track = k.track, Layer=k.track.ActiveLayer, Frame = k.frame, DocumentFrame=frame }));
         }
 
-        IReadOnlyList<KeyChange> CommitKeys(IEnumerable<KeyChange> edits, IEnumerable<KeyChange> draftEdits = null)
+        IReadOnlyList<KeyChange> CommitKeys(IEnumerable<KeyChange> edits, IEnumerable<KeyChange> draftEdits = null,
+            Func<MotionTrack, int, int?> move = null, MaterialSpan? placement = null, int? draftFrame = null)
         {
             var changes = new List<KeyChange>();
+            var captured = (draftFrame ?? placement?.first) == frame ? new HashSet<MotionTrack>() : null;
             foreach (var edit in edits)
             {
                 var change = edit;
                 var layer=change.Layer==null?null:change.Track.Layers.Find(l=>l.id==change.Layer);
+                if (layer == null && change.After is AccessoryPose prop && !ValidPose(prop))
+                {
+                    status.text = "アクセサリの登録値が範囲外です。画面座標の Z は 0 より大きい値を指定してください。";
+                    return Array.Empty<KeyChange>();
+                }
                 if(layer!=null){
                     change.Clip=change.Track.ActiveClip;change.SourceId=layer.SourceFor(change.Clip).id;
                 }
                 change.Before=layer==null?change.Track.SnapshotKey(change.Frame):
                     layer.Source(change.SourceId).At(change.Frame)?.Into(change.Track.CurrentValue,true);
                 change.WasMaterialGuard = layer == null && change.Track.MaterialGuards.Contains(change.Frame);
-                if (!Equals(change.Before, change.After)) changes.Add(change);
+                if (!Equals(change.Before, change.After) || placement.HasValue && change.WasMaterialGuard != change.IsMaterialGuard)
+                {
+                    if (captured != null && captured.Add(change.Track) && change.Track.HasDraft(frame))
+                        change.PreviousDraft = change.Track.CurrentValue;
+                    changes.Add(change);
+                }
             }
             if (draftEdits != null) changes.AddRange(draftEdits);
             if (changes.Count == 0) return changes;
             StopPlayback();
+            var first = changes[0];
+            first.MaterialEdit = placement is { } span
+                ? PlanMaterialSpans(span.first, span.last - span.first + 1, changes.Select(c => c.Track), shift: false)
+                : PlanMaterialEdit(changes, move);
+            changes[0] = first;
             ApplyTimelineKeyChanges(changes, true);
+            first.MaterialEdit?.Invoke(true);
             selectedKeys.Clear(); rangeSelected = false;
             var affected=InvalidateChangedActors(changes);
             foreach (var track in changes.Where(c => !c.IsDraft).Select(c => c.Track).Distinct()) track.Seek(frame);
@@ -428,11 +456,28 @@ namespace AvaAvaDance
             SelectTrack(track);
         }
 
+        async Task ReplayHistoryAsync(Func<bool, Task> replay, bool forward)
+        {
+            try
+            {
+                using var operation = BeginProjectOperation();
+                await replay(forward);
+                (forward ? undo : redo).Push((forward ? redo : undo).Pop());
+                RefreshKeyButtons();
+            }
+            catch (Exception ex) { if (this != null) ReportActionError("", ex); }
+        }
+
         void ApplyHistory(bool forward)
         {
             var source = forward ? redo : undo;
             if (source.Count == 0) return;
             var changes = source.Peek();
+            if (changes[0].ReplayAsync != null)
+            {
+                RunProjectAction(ReplayHistoryAsync(changes[0].ReplayAsync, forward));
+                return;
+            }
             if (changes[0].Replay != null)
             {
                 changes[0].Replay(changes[0].Track,forward);
@@ -441,20 +486,19 @@ namespace AvaAvaDance
                 return;
             }
             ApplyTimelineKeyChanges(changes, forward);
+            changes[0].MaterialEdit?.Invoke(forward);
             (forward ? undo : redo).Push(source.Pop());
             InvalidateChangedActors(changes);
             var first = changes[0];
             int destination=first.DocumentFrame??first.Frame;
-            var changedTracks=destination==frame?new HashSet<MotionTrack>(changes.Select(c=>c.Track)):null;
-            var held=destination==frame?EditableTracks().Select(entry=>entry.track).Where(t=>!changedTracks.Contains(t) && t.HasDraft(frame))
-                .ToDictionary(t=>t,t=>t.CurrentValue):null;
+            var held = HoldOtherDrafts(destination, changes.Select(c => c.Track));
             var owner=drawOrder.Find(item=>item.modelTracks.Contains(first.Track));
             if(owner!=null && owner!=actor){actor=owner;RefreshActorUI();}
             if (!compositionTracks.Contains(first.Track)) ChangeMode(owner!=null);
             SelectTrack(first.Track);
             if(!first.IsDraft){first.Track.ActiveLayer=first.Layer;first.Track.ActiveClip=first.Clip;}
             SetFrame(destination);
-            if(held!=null)foreach(var draft in held)draft.Key.Restore(draft.Value);
+            RestoreHeldDrafts(held);
             foreach (var change in changes)
             {
                 if (change.IsDraft) change.Track.Restore(forward ? change.After : change.Before);
@@ -470,7 +514,7 @@ namespace AvaAvaDance
             SyncRegistrationSummary();
             RefreshMotionStarter();
             copyButton.SetEnabled(EditKeys().Any());
-            pasteButton.SetEnabled(CanPasteOriginal());
+            pasteButton.SetEnabled(CanPaste());
             deleteButton.SetEnabled(EditKeys().Any(CanRemoveKey));
             undoButton.SetEnabled(undo.Count != 0);
             redoButton.SetEnabled(redo.Count != 0);
@@ -541,7 +585,7 @@ namespace AvaAvaDance
         {
             selectedKeys.Clear(); rangeSelected = true;
             foreach (var track in GroupTracks(secondary))
-                foreach (int f in string.IsNullOrEmpty(track.Target?.group) ? new KeyFrames(track.Frames) : track.EditFrames) selectedKeys.Add((track, f));
+                foreach (int f in track.EditFrames) selectedKeys.Add((track, f));
             RefreshKeyButtons(); timeline.MarkDirtyRepaint();
             status.text = selectedKeys.Count + " 個のキーを選択";
         }
@@ -564,7 +608,9 @@ namespace AvaAvaDance
                 foreach (var entry in result)
                     edits.Add(new KeyChange { Track = track, Layer=track.ActiveLayer, Frame = entry.Key, DocumentFrame=frame, After = entry.Value});
             }
-            CommitKeys(edits);
+            CommitKeys(edits, move: (track, at) => at >= Math.Max(1, frame)
+                ? insert ? at + 1 : at > frame ? at - 1 : -1
+                : (int?)null);
         }
 
         void BuildPlayback(WorkspaceNode parent)

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using AvaAvaDance.Import;
 using UnityEngine;
 using AvaAvaDance.Bindings;
@@ -30,19 +31,45 @@ namespace AvaAvaDance
                 if(!ValidImageSize(working.width,working.height)) {
                     error.text="幅・高さは1～"+SystemInfo.maxTextureSize+"で指定してください。";return;
                 }
-                try {
-                    WriteOutputImage(path,working.width,working.height);
-                    movie.imageWidth=working.width;movie.imageHeight=working.height;
-                    CloseDialog();status.text="画像出力　"+Path.GetFileName(path)+"　"+working.width+" × "+working.height;
-                } catch(Exception ex) { error.text="画像出力失敗　"+ex.Message; }
+                RunProjectAction(ExportAsync());
             });
-            Action(row,"キャンセル",true,CloseDialog);
+            Action(row,"キャンセル",true,()=> {
+                if (exporting) cancelExport = true;
+                else CloseDialog();
+            });
+
+            async Task ExportAsync()
+            {
+                int width = working.width, height = working.height;
+                try
+                {
+                    await WriteOutputImageAsync(path, width, height);
+                    movie.imageWidth=width;movie.imageHeight=height;
+                    CloseDialog();status.text="画像出力　"+Path.GetFileName(path)+"　"+width+" × "+height;
+                }
+                catch (OperationCanceledException) { CloseDialog(); }
+                catch(Exception ex) { error.text="画像出力失敗　"+ex.Message; ReportActionError("画像出力失敗　", ex); }
+            }
         }
 
         void ExportImage(string path) => WriteOutputImage(path,movie.ImageWidth,movie.ImageHeight);
 
         static bool ValidImageSize(int width,int height) => width>0 && height>0 &&
             width<=SystemInfo.maxTextureSize && height<=SystemInfo.maxTextureSize;
+
+        async Task WriteOutputImageAsync(string path,int width,int height)
+        {
+            if(exporting)throw new InvalidOperationException("出力中です。");
+            exporting = true;
+            cancelExport = false;
+            try
+            {
+                await WaitForBackdropAsync(evaluationTime);
+                if (cancelExport) throw new OperationCanceledException();
+            }
+            finally { exporting = false; }
+            WriteOutputImage(path, width, height);
+        }
 
         void WriteOutputImage(string path,int width,int height)
         {
@@ -55,7 +82,7 @@ namespace AvaAvaDance
             bool previousGrid=floor.activeSelf;
             var previousClockState=(previousClock,previousSample,renderSeconds,renderDelta,syncedSeconds,syncedDelta,outputDelta);
             RenderTexture target=null;Texture2D image=null;
-            CancelCutDrag(); ClearFinishDrafts();
+            CancelCutDrag();
             movieHistory.Dispose();exporting=true;outputDelta=0;
             try {
                 var descriptor=new RenderTextureDescriptor(width,height,RenderTextureFormat.ARGB32,24) {
@@ -67,8 +94,7 @@ namespace AvaAvaDance
                 image=new Texture2D(width,height,TextureFormat.RGB24,false);
                 previewCamera.targetTexture=target;previewCamera.aspect=(float)width/height;
                 floor.SetActive(false);UpdateBackdrop();
-                ApplyView();
-                previewCamera.Render();RenderTexture.active=target;
+                RenderOutputFrame();RenderTexture.active=target;
                 image.ReadPixels(new Rect(0,0,width,height),0,0);image.Apply();
                 string extension=Path.GetExtension(path).ToLowerInvariant();
                 byte[] bytes=extension==".jpg" || extension==".jpeg"?image.EncodeToJPG(95):image.EncodeToPNG();

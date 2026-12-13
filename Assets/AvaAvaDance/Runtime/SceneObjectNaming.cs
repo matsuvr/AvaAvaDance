@@ -13,7 +13,8 @@ namespace AvaAvaDance
         {
             if (track is MotionTrack<SwitchPose>)
                 return name == SceneModeName || drawOrder.Any(a => a.modelSwitch != track && a.label == name);
-            return sceneTracks.Any(t => t != track && t.Name == name) ||
+            return ReservedCameraName(name) ||
+                sceneTracks.Any(t => t != track && t.Name == name) ||
                 retainedLights.Any(l => l.Track != track && l.Track.Name == name);
         }
 

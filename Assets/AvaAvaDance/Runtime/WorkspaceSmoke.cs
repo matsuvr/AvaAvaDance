@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 using AvaAvaDance.Bindings;
 
@@ -98,6 +99,18 @@ namespace AvaAvaDance
                     SelectViewportTrack(bones[0].Track, false, true);
                     Check(selectedRows.Count == 0 && actor.selectedBone == null, "Ctrl-click clears the last selected bone");
                     SelectTrack(bones[0].Track);
+                    var clipboard = keyClipboard.ToArray();
+                    var firstKey = bones[0].Track;
+                    var secondKey = bones[1].Track;
+                    SetFrame(0);
+                    CopyKey();
+                    SelectTrack(secondKey);
+                    SetFrame(54);
+                    Check(Execute(Command.PasteKeys) && secondKey.KeyAt(54) != null && firstKey.KeyAt(54) == null,
+                        "Paste uses the selected destination track for a single source");
+                    ApplyHistory(false);
+                    keyClipboard.Clear(); keyClipboard.AddRange(clipboard);
+                    SetFrame(0); SelectTrack(firstKey);
                     outlinerFilter.value = PoseFilterLabels[(int)PoseTrackFilter.Expressions];
                     Check(ribbonRows.All(r => r.track == null || r.track is MotionTrack<float>) &&
                         owner.modelTracks.SequenceEqual(allModelTracks), "Expression filter changes visible rows only");
@@ -140,7 +153,23 @@ namespace AvaAvaDance
                     Check(selectedTrack == bones[1].Track && !objectMenu.Valid(), "Outliner context uses the clicked row and rejects stale selection");
                     ClickSmokeButton(item.name);
                     Check(modelMode && selectedTrack == bones[1].Track, "Outliner search and click");
+                    SelectOutlinerItem(item.item, true, false);
+                    Check(selectedTrack == null && actor.selectedBone == null && !CanDragAxes && HandleTarget == null,
+                        "Removing the last Outliner selection clears the manipulator");
+                    SelectOutlinerItem(item.item, false, false);
+                    SelectViewportTrack(firstKey, true, false);
+                    SetFrame(53);
+                    ClickSmokeButton(bone.Q<Button>("bone-register"));
+                    Check(firstKey.KeyAt(53) != null && secondKey.KeyAt(53) != null, "Bone panel registers the whole selection");
+                    ApplyHistory(false);
+                    Check(firstKey.KeyAt(53) == null && secondKey.KeyAt(53) == null, "Undo all registered bones together");
                     outlinerSearch.value = "";
+                    var expression = owner.modelTracks.OfType<MotionTrack<float>>().First();
+                    var expressionItem = outlinerRoots.SelectMany(AllOutlinerItems).First(n => n.Track == expression);
+                    SelectOutlinerItem(expressionItem, false, false);
+                    Check(inspectorTab == InspectorTab.Expressions && !inspectorCollapsed && actor.selectedBone == null &&
+                        morphGroups.Any(group => group.Current == expression), "Outliner opens the selected expression in its editor");
+                    SelectOutlinerItem(item.item, false, false);
                     var root = outlinerRoots.First(node => node.Owner == owner);
                     SelectOutlinerItem(root, true, false);
                     Check(selectedRows.Contains(root.Track) && selectedRows.Contains(bones[1].Track), "Outliner multi-selection");
@@ -186,6 +215,16 @@ namespace AvaAvaDance
                     Check(track.KeyAt(17) == null && track.Current.Position.x != original.Position.x, "Channel registration undo");
                     ApplyHistory(true);
                     Check(track.KeyAt(17) != null && track.Current.Position.y != original.Position.y, "Channel registration redo");
+                    NativeDesktopSnapshot(MenuRoot.worldBound.width, MenuRoot.worldBound.height);
+                    int yField = McpId(transformFields[1]);
+                    NativeDesktopAction(new JObject { ["id"] = yField, ["action"] = "focus" });
+                    NativeDesktopAction(new JObject { ["id"] = yField, ["action"] = "unfocus" });
+                    Check(channelSelection.SetEquals(new[] { 1 }) && !transformFields[0].ClassListContains("channel-selected"),
+                        "Native numeric field focus replaces the previous channel selection");
+                    ClickSmokeButton(bone.Q<Button>("bone-register"));
+                    Check(((BonePose)track.KeyAt(17)).Position.y == track.Current.Position.y && !track.HasDraft(17),
+                        "The registration button uses the channel selected in the native field");
+                    ApplyHistory(false);
 
                     SetFrame(18);
                     var draft = track.Current;
@@ -238,6 +277,40 @@ namespace AvaAvaDance
 
                     var effect = compositionTracks.First(IsFinishTimelineTrack);
                     SetFrame(26); RegisterKey(effect);
+                    expression.Preview(.65f);
+                    RegisterKey(expression);
+                    SelectKeys(26, 26, true);
+                    outlinerFilter.value = PoseFilterLabels[(int)PoseTrackFilter.Expressions];
+                    Check(selectedKeys.SetEquals(new[] { ((MotionTrack)expression, 26) }), "A filter removes hidden keys from a column selection");
+                    ToggleAnimatedRows();
+                    Check(ribbonRows.All(row => row.track is MotionTrack<float>), "Animated-only respects the expression filter");
+                    Execute(Command.SelectColumn);
+                    Check(selectedKeys.SetEquals(new[] { ((MotionTrack)expression, 26) }), "Column selection follows both filters");
+                    SetFirstFrame(26);
+                    Execute(Command.SelectTimelineRange);
+                    DeleteKeys();
+                    Check(expression.KeyAt(26) == null && track.KeyAt(26) != null && effect.KeyAt(26) != null,
+                        "Deleting a visible range preserves hidden bones and effects");
+                    ApplyHistory(false);
+                    ApplyHistory(false);
+                    Check(expression.KeyAt(26) == null && expression.Current == .65f,
+                        "Undoing a new expression key restores its unregistered weight");
+                    ApplyHistory(true);
+                    Check(Equals(expression.KeyAt(26), .65f) && expression.CurveAt(26).Equals(curveSlots[0]),
+                        "Redo restores the expression key and its interpolation");
+                    ApplyHistory(false);
+                    ToggleAnimatedRows();
+                    outlinerFilter.value = PoseFilterLabels[(int)PoseTrackFilter.All];
+                    SelectTrack(track);
+                    var editLayer = new MotionLayer { name = "Layer above base" };
+                    editLayer.Write(26, BonePose.Rest);
+                    ApplyLayerEdit(track, track.Layers.Append(editLayer).ToList(), editLayer.id, null);
+                    ChooseGroup(new RibbonRow { members = new MotionTrack[] { track }, group = "腕" }, false, 26, false);
+                    DeleteKeys();
+                    Check(track.Target == null && track.KeyAt(26) == null && editLayer.At(26).HasValue,
+                        "A base group key edits the displayed base even after editing a layer");
+                    ApplyHistory(false);
+                    ApplyHistory(false);
                     RouteWorkspaceKey(new KeyDownEvent { keyCode = KeyCode.J, modifiers = InputModifiers.Control | InputModifiers.Alt,
                         target = timeline }, false);
                     Check(ribbonRows.Any(row => row.track == effect) && ribbonRows.Any(row => row.track == track) &&
@@ -601,14 +674,14 @@ namespace AvaAvaDance
             var effect=Path.Combine(folder,Path.GetFileNameWithoutExtension(model.Path)+".fx");
             const string fx="float4 Paint():COLOR{return float4(1,0,1,1);} technique Main{pass P{PixelShader=compile ps_3_0 Paint();}}";
             File.WriteAllText(effect,fx);
-            ImportModel(model,package,Import.PackageAvatar.LegacyPrefab(package,model));
+            ImportModel(model,package,SmokePrefab(package, model));
             var scope=extensions.Single(p=>p.manifest.id=="ava.mme");
             WritePreview(Path.Combine(dir,"automatic.png"));
             bool Assigned()=>scope.Materials().Where(slot=>slot.ActorId==actor.id).Any(slot=>surfaceProviders.Any(p=>p.Resolve(slot)?.Passes?.Length>0));
             if(Assigned())throw new Exception("UnityPackage auto assignment read a file next to the package");
             package.Add(new Import.UnityPackageReader.PackageAsset(Guid.NewGuid().ToString("N"),Path.ChangeExtension(model.Path,".fx"),
                 System.Text.Encoding.UTF8.GetBytes(fx),null));
-            ImportModel(model,package,Import.PackageAvatar.LegacyPrefab(package,model));
+            ImportModel(model,package,SmokePrefab(package, model));
             WritePreview(Path.Combine(dir,"automatic.png"));
             if(!Assigned() || scope.ReadState()==null)throw new Exception("Automatic material assignment");
             var scene=Path.Combine(dir,"automatic.avaproject");SaveProject(scene);File.Delete(effect);OpenProject(scene);
@@ -962,7 +1035,7 @@ namespace AvaAvaDance
                 new ControlBone{name="腕",parent="肩",position=new Vector3(.4f,-.2f,.03f)}},
                 morphs=new[]{new ControlMorph{name="発光",value=1.5f}}};
             var file=Path.Combine(dir,"control.avaeffect");File.WriteAllText(file,JsonUtility.ToJson(descriptor));
-            var asset=ReadVrmFile(file);
+            var asset=ReadModelFile(file);
             ImportModel(asset,new System.Collections.Generic.List<Import.UnityPackageReader.PackageAsset>{asset},null);
             CheckParentGestures();
             var morph=actor.modelTracks.OfType<MotionTrack<float>>().Single();

@@ -19,6 +19,7 @@ from pathlib import Path
 from PIL import Image
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from make_inbetween_fixture import avatar, write_package
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -120,27 +121,39 @@ async def exercise(session, pid, directory, vrm_files):
     assert (await call("state", section="render"))["output"]["width"] == 320
     print("Passed key edit, stale revision, undo/redo, preview and modal button", flush=True)
 
+    async def finished_import():
+        state = await call("state")
+        return state if not state["importing"] else None
+
     picker = await until(lambda: ui("モデル読込", "モデル読込", True), "Model import remained disabled")
     assert picker and picker["type"] == "Button"
     fixture = directory / "humanoid.unitypackage"
-    subprocess.run([sys.executable, str(ROOT / "Tests/make_inbetween_fixture.py"), str(fixture)],
-                   cwd=ROOT, check=True)
+    write_package(fixture, avatar)
     await call("control", id=picker["id"], action="activate", paths=[str(fixture)])
     consent = await until(lambda: ui("このアプリで利用できるアバターです", "このアプリで利用できるアバターです"), "No import dialog")
     await call("control", id=consent["id"], action="set", value=True)
     await click("読み込む", "読み込む")
+    state = await until(finished_import, "Humanoid avatar import did not finish")
+    assert state["modelMode"] and not state["dialog"], state
     scene = await call("state", section="scene")
     owner = scene["Objects"][0]["Id"]
     generic = directory / "generic.unitypackage"
-    subprocess.run([sys.executable, str(ROOT / "Tests/make_smoke_package.py"), "--output", str(generic)], check=True)
+    triangle = (ROOT / "Native/skinned-triangle.fbx").read_text(encoding="utf-8")
+    write_package(generic, [("Triangle.fbx", triangle, None)])
     prior = await call("state")
     await call("command", id="core.ImportModel", paths=[str(generic)])
-    consent = await until(lambda: ui("このアプリで利用できるアバターです"), "No generic avatar selection")
+    state = await until(finished_import, "Generic avatar validation did not finish")
+    assert not state["dialog"] and "Humanoid" in state["status"], state
+    assert all(state[key] == prior[key] for key in ("selectedOwner", "undo", "redo"))
+    missing = directory / "missing-bones.unitypackage"
+    write_package(missing, [("Triangle.fbx", triangle, "fileFormatVersion: 2\nModelImporter:\n  animationType: 3\n  avatarSetup: 1\n")])
+    await call("command", id="core.ImportModel", paths=[str(missing)])
+    consent = await until(lambda: ui("このアプリで利用できるアバターです"), "No Humanoid avatar selection")
     await call("control", id=consent["id"], action="set", value=True)
     load = await ui("読み込む", "読み込む")
-    rejected = await session.call_tool("ava_control", {"id": load["id"], "action": "activate"})
-    assert rejected.isError
-    state = await call("state")
+    await call("control", id=load["id"], action="activate")
+    state = await until(finished_import, "Missing bone validation did not finish")
+    assert state["dialog"], state
     assert "必須ボーン" in state["status"] and "Hips" in state["status"], state
     assert state["selectedOwner"] == owner and state["undo"] == prior["undo"] and state["redo"] == prior["redo"]
     assert (await call("state", section="scene"))["Objects"] == scene["Objects"]
@@ -256,7 +269,7 @@ async def exercise(session, pid, directory, vrm_files):
         return not any(w["window"] == hwnd for w in (await call("native_ui"))["windows"])
 
     await until(closed, "Native extension window did not close")
-    await check_avatar_dependencies(call, until, ui, click, directory, fixture)
+    await check_avatar_dependencies(call, until, ui, click, directory, fixture, finished_import)
     for i, source in enumerate(vrm_files):
         await call("command", id="core.New")
         await call("command", id="core.ToggleBookmark")
@@ -279,14 +292,17 @@ async def exercise(session, pid, directory, vrm_files):
     print("Passed native extension control, screenshot and quit", flush=True)
 
 
-async def check_avatar_dependencies(call, until, ui, click, directory, humanoid_package):
-    model, prefab, material, texture, unused = [str(i) * 32 for i in range(1, 6)]
+async def check_avatar_dependencies(call, until, ui, click, directory, humanoid_package, finished_import):
+    model, prefab, material, texture, unused, included, damaged = [str(i) * 32 for i in range(1, 8)]
 
     def package(name, assets):
         path = directory / (name + ".unitypackage")
         with tarfile.open(path, "w:gz", format=tarfile.USTAR_FORMAT) as archive:
             for guid, filename, payload in assets:
-                for member, data in [("pathname", ("Assets/" + filename).encode()), ("asset", payload)]:
+                members = [("pathname", ("Assets/" + filename).encode()), ("asset", payload)]
+                if filename.endswith(".fbx"):
+                    members.append(("asset.meta", skeleton_meta))
+                for member, data in members:
                     info = tarfile.TarInfo(guid + "/" + member)
                     info.size = len(data)
                     archive.addfile(info, io.BytesIO(data))
@@ -296,22 +312,30 @@ async def check_avatar_dependencies(call, until, ui, click, directory, humanoid_
         await click("保存しない", "保存しない")
     renderer = ("--- !u!1 &1\nGameObject:\n  m_Name: Triangle\n--- !u!137 &2\nSkinnedMeshRenderer:\n"
                 "  m_GameObject: {fileID: 1}\n  m_Mesh: {fileID: 4300000, guid: "+model+", type: 3}\n"
-                "  m_Materials:\n  - {fileID: 2100000, guid: "+material+", type: 2}\n")
+                "  m_Materials:\n  - {fileID: 2100000, guid: "+material+", type: 2}\n"
+                "  - {fileID: 2100000, guid: "+included+", type: 2}\n")
+    data = ("Material:\n  m_Name: Extra\n  m_Shader: {fileID: 46}\n  m_SavedProperties:\n    m_TexEnvs:\n"
+            "    - _MainTex:\n        m_Texture: {fileID: 2800000, guid: "+texture+", type: 3}\n")
+    tga = bytes([0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 24, 0, 131, 0, 129, 255])
     with tarfile.open(humanoid_package, "r:gz") as archive:
         skeleton = archive.extractfile("1" * 32 + "/asset").read()
+        skeleton_meta = archive.extractfile("1" * 32 + "/asset.meta").read()
     avatar = package("external", [(model, "Triangle.fbx", skeleton),
-                                  (prefab, "Triangle.prefab", renderer.encode())])
+                                  (prefab, "Triangle.prefab", renderer.encode()),
+                                  (included, "Included.mat", data.replace("Extra", "Included").replace(texture, damaged).encode()),
+                                  (damaged, "Included.tga", tga[:18] + bytes([132]) + tga[19:])])
     picker = await until(lambda: ui("モデル読込", "モデル読込", True), "Model import remained disabled")
     await call("control", id=picker["id"], action="activate", paths=[avatar])
     consent = await until(lambda: ui("このアプリで利用できるアバターです"), "No avatar selection")
     await call("control", id=consent["id"], action="set", value=True)
     await click("読み込む", "読み込む")
+    await until(finished_import, "Avatar with damaged texture did not finish loading")
     await click("不足の詳細", "不足の詳細")
     assert await ui(material)
-    data = ("Material:\n  m_Name: Extra\n  m_Shader: {fileID: 46}\n  m_SavedProperties:\n    m_TexEnvs:\n"
-            "    - _MainTex:\n        m_Texture: {fileID: 2800000, guid: "+texture+", type: 3}\n")
+    assert await ui(damaged) and await ui("画像をデコードできません")
     png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=")
-    supplement = package("supplement", [(material,"Extra.mat",data.encode()), (texture,"Extra.png",png), (unused,"Unused.png",png)])
+    supplement = package("supplement", [(material,"Extra.mat",data.encode()), (texture,"Extra.png",png),
+                                         (damaged,"Included.tga",tga), (unused,"Unused.png",png)])
     button = await ui("取得済みのパッケージを追加…", "取得済みのパッケージを追加…")
     await call("control", id=button["id"], action="activate", paths=[supplement])
 
@@ -325,7 +349,7 @@ async def check_avatar_dependencies(call, until, ui, click, directory, humanoid_
     await call("command", id="core.New")
     await call("command", id="core.Open", paths=[path])
     restored = {a["guid"] for a in (await call("state", section="project", pointer="/assets"))["items"]}
-    assert {material, texture} <= restored and unused not in restored
+    assert {material, texture, damaged} <= restored and unused not in restored
     assert (await ui("shader-add"))["label"] == "シェーダー追加"
     print("Passed missing material notice, supplemental material/texture application and project restore", flush=True)
 

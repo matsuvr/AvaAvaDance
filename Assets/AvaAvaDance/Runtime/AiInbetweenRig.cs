@@ -218,18 +218,15 @@ namespace AvaAvaDance
                 return keys;
             }
 
-            internal void RenderPreview(int at, LayerKey[] pose, Camera camera)
+            internal void RenderPreview(int at, LayerKey[] pose)
             {
-                At(at, () =>
+                app.RenderMotionScene(at, () =>
                 {
                     for (int i = 0; i < edited.Length; i++)
                     {
                         var track = edited[i].Track;
                         track.Preview((BonePose)pose[i].Into(track.Current));
                     }
-                    app.SolveIK(owner.modelSwitch?.Sample(at));
-                    ApplyVrmNodeConstraints(owner);
-                    camera.Render();
                 });
             }
 

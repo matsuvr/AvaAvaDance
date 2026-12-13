@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
+using UniGLTF;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -124,11 +126,14 @@ namespace AvaAvaDance.Import
         }
 
         public static GameObject Load(byte[] bytes, string name, bool unityAxes=false)
+            => LoadAsync(bytes, name, unityAxes, new ImmediateCaller()).GetAwaiter().GetResult();
+
+        internal static async Task<GameObject> LoadAsync(byte[] bytes, string name, bool unityAxes, IAwaitCaller caller)
         {
             if(bytes==null||bytes.Length==0||bytes.Length>256*1024*1024)throw new ArgumentException("FBX size must be 1 byte to 256 MiB.");
             if(Application.platform!=RuntimePlatform.WindowsPlayer && Application.platform!=RuntimePlatform.WindowsEditor)
                 throw new PlatformNotSupportedException("FBX runtime importer currently supports Windows x64 only.");
-            var error=new StringBuilder(2048); var scene=ava_load(bytes,bytes.Length,error,error.Capacity);
+            var error=new StringBuilder(2048); var scene = await caller.Run(() => ava_load(bytes, bytes.Length, error, error.Capacity));
             if(scene==IntPtr.Zero)throw new InvalidOperationException("FBX import failed or safety limit exceeded: "+error);
             var root=new GameObject(name); var assets=root.AddComponent<FbxOwnedResources>();
             try
@@ -149,7 +154,8 @@ namespace AvaAvaDance.Import
                     int vc=ava_vertices(scene,n);if(vc==0)continue;
                     var raw=new float[checked(vc*12)];var ids=new int[checked(vc*4)];var matIds=new int[vc];
                     var controlPoints = new int[vc];
-                    if(ava_mesh_with_indices(scene,n,raw,ids,matIds,controlPoints,vc)!=vc)throw new InvalidOperationException("FBX triangulation failed.");
+                    await caller.NextFrameIfTimedOut();
+                    if (await caller.Run(() => ava_mesh_with_indices(scene,n,raw,ids,matIds,controlPoints,vc)) != vc)throw new InvalidOperationException("FBX triangulation failed.");
                     var vertices=new Vector3[vc];var normals=new Vector3[vc];var uv=new Vector2[vc];
                     int sourceSlots=Math.Max(1,ava_materials(scene,n));
                     var submeshes=new Dictionary<int,int>();
@@ -157,6 +163,7 @@ namespace AvaAvaDance.Import
                     var shader=Shader.Find("AvaAvaDance/Preview");if(shader==null)throw new InvalidOperationException("Required preview shader missing from build.");
                     for(int v=0;v<vc;v++)
                     {
+                        if ((v & 16383) == 0) await caller.NextFrameIfTimedOut();
                         int a=v*12;
                         vertices[v]=new Vector3(raw[a],raw[a+1],raw[a+2])*unit;
                         normals[v]=new Vector3(raw[a+3],raw[a+4],raw[a+5]);uv[v]=new Vector2(raw[a+6],raw[a+7]);
@@ -183,7 +190,7 @@ namespace AvaAvaDance.Import
                             for(int i=0;i<indices.Count;i+=3) (indices[i+1],indices[i+2])=(indices[i+2],indices[i+1]);
                         mesh.SetTriangles(indices,m);
                     }
-                    AddBlendShapes(scene, n, mesh, controlPoints, ref morphBudget, assets,unit);
+                    morphBudget = await AddBlendShapesAsync(scene, n, mesh, controlPoints, morphBudget, assets, unit, caller);
                     mesh.RecalculateTangents();
                     mesh.RecalculateBounds();
                     if(bc>0)
@@ -208,10 +215,10 @@ namespace AvaAvaDance.Import
             catch { UnityEngine.Object.Destroy(root);throw; }
             finally { ava_free(scene); }
         }
-        static void AddBlendShapes(IntPtr scene, int node, Mesh mesh, int[] controlPoints, ref long budget, FbxOwnedResources owner,float unit)
+        static async Task<long> AddBlendShapesAsync(IntPtr scene, int node, Mesh mesh, int[] controlPoints, long budget, FbxOwnedResources owner, float unit, IAwaitCaller caller)
         {
             int channels = ava_blend_channels(scene, node);
-            if (channels == 0) return;
+            if (channels == 0) return budget;
             var names = new HashSet<string>();
             Vector3[] offsets = null;
             for (int c = 0; c < Mathf.Min(channels, 512); c++)
@@ -227,6 +234,7 @@ namespace AvaAvaDance.Import
                 float last = 0;
                 for (int f = 0; f < keys; f++)
                 {
+                    await caller.NextFrameIfTimedOut();
                     float weight = ava_blend_frame(scene, node, c, f, controlPoints, offsets.Length, offsets);
                     if (!float.IsFinite(weight) || weight <= last) continue;
                     if (unit != 1f) for (int v=0;v<offsets.Length;v++) offsets[v] *= unit;
@@ -236,6 +244,7 @@ namespace AvaAvaDance.Import
                 if (last == 0) owner.SkippedShapes++;
             }
             owner.SkippedShapes += Mathf.Max(0, channels - 512);
+            return budget;
         }
 
     }
@@ -243,6 +252,9 @@ namespace AvaAvaDance.Import
     {
         internal readonly Dictionary<(string guid,bool linear),Texture2D> PackageTextures = new();
         internal readonly Dictionary<Renderer,string[]> FbxMaterialNames = new();
+        internal readonly Dictionary<Renderer,string> ModelGuids = new();
+        internal readonly Dictionary<Renderer,long> InstanceIds = new();
+        internal readonly Dictionary<Renderer,string> RendererPaths = new();
         public int SkippedShapes { get; internal set; }
         readonly List<UnityEngine.Object> owned=new List<UnityEngine.Object>();
         public void Own(UnityEngine.Object resource){if(resource!=null)owned.Add(resource);}

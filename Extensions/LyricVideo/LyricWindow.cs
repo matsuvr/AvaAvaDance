@@ -7,13 +7,13 @@ using Ava.Extensions;
 
 namespace Ava.LyricVideo
 {
-    internal enum LyricAction { Draft, Put, Delete, Seek, Layer, AddLayer, DeleteLayer, Undo, Redo }
+    internal enum LyricAction { Draft, Put, Delete, Seek, Layer, AddLayer, DeleteLayer, Undo, Redo, Place }
 
     internal sealed class LyricView
     {
         public long Document;
         public int Frame, Limit, Selected;
-        public bool Editable, Mmm, Undo, Redo;
+        public bool Editable, Mmm, Undo, Redo, CanPlace, Placed;
         public string[] Layers;
         public int[] Keys;
         public LyricKey Value;
@@ -25,7 +25,10 @@ namespace Ava.LyricVideo
         const int Frame = 20, Jump = 21, Previous = 22, Next = 23, FrameLabel = 24;
         const int Header = 100, Cell = 120, Columns = 10;
         const int Caption = 30, Words = 31, X = 40, Y = 41, Size = 42, Opacity = 43, Rgb = 44;
-        const int DeleteKey = 50, Hint = 51;
+        const int DeleteKey = 50, Hint = 51, Placement = 52;
+        const int FontLabel = 32, FontChoice = 33;
+        const string DefaultFont = "標準";
+        readonly string[] fonts;
         readonly IPluginContext context;
         readonly Action<LyricView, LyricAction, int, LyricKey> apply;
         readonly string[] labels = { "横位置 (%)", "縦位置 (%)", "文字高 (%)", "不透明度 (%)", "文字色 (RGB)" };
@@ -36,6 +39,7 @@ namespace Ava.LyricVideo
             Action<LyricView, LyricAction, int, LyricKey> apply)
         {
             this.context = context; this.apply = apply; view = initial;
+            fonts = new[] { DefaultFont }.Concat((context as ISystemFontHost)?.InstalledFonts ?? Array.Empty<string>()).ToArray();
         }
 
         public void Present(LyricView next)
@@ -97,11 +101,14 @@ namespace Ava.LyricVideo
             }
             Add(Caption, "label", "歌詞　Enterで登録・Shift+Enterで改行・空欄で非表示");
             Add(Words, "multiline", "");
+            Add(FontLabel, "label", "フォント");
+            Add(FontChoice, "choice", "");
             for (int i = 0; i < labels.Length; i++)
             {
                 Add(60 + i, "label", labels[i]); Add(X + i, "text", "");
             }
             Add(Put, "button", "登録"); Add(DeleteKey, "button", "このキーを削除");
+            Add(Placement, "button", "3D配置");
             Add(Hint, "label", "");
             Display();
         }
@@ -124,8 +131,10 @@ namespace Ava.LyricVideo
                 Place(Header + i, x, 70, cellWidth, 20); Place(Cell + i, x, 90, cellWidth, 24);
             }
             Place(Caption, 10, 121, w, 19);
-            int wordsHeight = Math.Max(36, height - 262), bottom = 140 + wordsHeight;
+            int wordsHeight = Math.Max(36, height - 294), bottom = 172 + wordsHeight;
             Place(Words, 10, 140, w, wordsHeight);
+            Place(FontLabel, 10, bottom - 23, 76, 22);
+            Place(FontChoice, 90, bottom - 26, w - 80, 25);
             for (int i = 0; i < labels.Length; i++)
             {
                 int x = 10 + i * w / labels.Length, fieldWidth = w / labels.Length - 6;
@@ -133,6 +142,7 @@ namespace Ava.LyricVideo
                 Place(X + i, x, bottom + 25, fieldWidth, 23);
             }
             Place(Put, 10, bottom + 55, 88, 27); Place(DeleteKey, 104, bottom + 55, 112, 27);
+            Place(Placement, 222, bottom + 55, 130, 27);
             Place(Hint, 10, bottom + 88, w, 32);
         }
 
@@ -142,6 +152,10 @@ namespace Ava.LyricVideo
             fields[Layer].Choices = view.Layers;
             Text(Layer, view.Layers[view.Selected]);
             Text(Frame, view.Frame.ToString()); Text(Words, key.Text.Replace("\n", "\r\n"));
+            string font = key.FontName ?? DefaultFont;
+            fields[FontChoice].Choices = fonts.Contains(font) ? fonts : fonts.Append(font).ToArray();
+            Text(FontChoice, font);
+            Enable(FontChoice, view.Editable && fonts.Length > 1);
             Text(X, key.X.ToString()); Text(Y, key.Y.ToString());
             Text(Size, key.Size.ToString()); Text(Opacity, key.Opacity.ToString()); Text(Rgb, key.Rgb.ToString("X6"));
             for (int i = 0; i < Columns; i++)
@@ -158,6 +172,25 @@ namespace Ava.LyricVideo
             Enable(Next, view.Editable && view.Keys.Length > 0 && view.Keys[view.Keys.Length - 1] > view.Frame);
             Enable(Undo, view.Editable && view.Undo); Enable(Redo, view.Editable && view.Redo);
             Enable(DeleteKey, view.Editable && Array.BinarySearch(view.Keys, view.Frame) >= 0);
+            Enable(Placement, view.Editable && view.CanPlace);
+            Text(Placement, view.Placed ? "配置を選択" : "3D配置");
+            Enable(X, view.Editable && !view.Placed);
+            Enable(Y, view.Editable && !view.Placed);
+            DisplayHint();
+        }
+
+        void DisplayHint()
+        {
+            if (view.Editable && !fonts.Contains(Text(FontChoice)))
+            {
+                Text(Hint, "このフォントが見つからないため、標準フォントで表示します。");
+                return;
+            }
+            if (view.Placed && view.Editable)
+            {
+                Text(Hint, "位置・回転・親ボーンはアクセサリ操作で編集します。配置を削除すると画面表示に戻ります。");
+                return;
+            }
             Text(Hint, !view.Editable ? "再生・処理中" : view.Mmm ?
                 "MMM　数字で移動。キー欄のダブルクリック、または「登録」でキーを打ちます。" :
                 "MMD　数字で移動。歌詞を編集し、「登録」で現在フレームにキーを打ちます。");
@@ -166,9 +199,12 @@ namespace Ava.LyricVideo
         bool ReadValue(out LyricKey key)
         {
             key = new LyricKey { Frame = view.Frame, Text = Text(Words).Replace("\r\n", "\n").Replace('\r', '\n') };
+            key.FontName = Text(FontChoice) == DefaultFont ? null : Text(FontChoice);
             string rgb = Text(Rgb).Trim().TrimStart('#');
-            return int.TryParse(Text(X), out key.X) && int.TryParse(Text(Y), out key.Y) &&
-                int.TryParse(Text(Size), out key.Size) && int.TryParse(Text(Opacity), out key.Opacity) &&
+            bool Number(int field, out float value) =>
+                float.TryParse(Text(field), NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+            return Number(X, out key.X) && Number(Y, out key.Y) &&
+                Number(Size, out key.Size) && Number(Opacity, out key.Opacity) &&
                 rgb.Length == 6 && int.TryParse(rgb, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out key.Rgb) &&
                 key.Valid(view.Limit);
         }
@@ -196,7 +232,11 @@ namespace Ava.LyricVideo
                     int index = Array.IndexOf(view.Layers, value);
                     if (index >= 0 && index != view.Selected) Send(LyricAction.Layer, index);
                 }
-                else if (id == Words || (id >= X && id <= Rgb)) WriteKey(LyricAction.Draft, view.Frame);
+                else if (id == Words || id == FontChoice || (id >= X && id <= Rgb))
+                {
+                    if (id == FontChoice) DisplayHint();
+                    WriteKey(LyricAction.Draft, view.Frame);
+                }
                 return;
             }
             if (id == Words && action == "submit") { WriteKey(LyricAction.Put, view.Frame); return; }
@@ -211,6 +251,7 @@ namespace Ava.LyricVideo
             switch (id)
             {
                 case Put: WriteKey(LyricAction.Put, view.Frame); break;
+                case Placement: Send(LyricAction.Place); break;
                 case Jump:
                     if (int.TryParse(Text(Frame), out int at) && at >= 0 && at <= view.Limit) Send(LyricAction.Seek, at);
                     else Text(Hint, "フレームは0～" + view.Limit + "の整数で指定してください。");

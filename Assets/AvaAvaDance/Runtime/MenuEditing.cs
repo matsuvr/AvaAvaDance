@@ -75,30 +75,36 @@ namespace AvaAvaDance
             return matches.Length==1?matches[0].Track:null;
         }
 
-        bool PreparePaste(bool mirror,List<KeyChange> edits=null,List<string> missing=null, int? destination=null)
+        bool PreparePaste(bool mirror, List<KeyChange> edits = null, List<string> missing = null, int? destination = null,
+            bool toSelection = false)
         {
             if(keyClipboard.Count==0)return false;
             int first=keyClipboard[0].Frame;bool found=false;
             foreach(var group in keyClipboard.GroupBy(k=>k.Track)){
-                var track=OriginalTarget(group.Key);
+                var track = toSelection ? selectedTrack : OriginalTarget(group.Key);
+                if (toSelection && (track?.GetType() != group.Key.GetType() || IsFinishTimelineTrack(group.Key) && track != group.Key))
+                    return false;
                 if(mirror && track is MotionTrack<BonePose>)track=MirroredTrack(track);
-                if(track==null || !track.LocalTime(destination ?? frame,out int local)){missing?.Add(group.Key.Name);continue;}
+                if (track == null) { missing?.Add(group.Key.Name); continue; }
+                var localFrames = track.Target?.clips.Count > 0 ? new HashSet<int>() : null;
                 foreach(var key in group){
-                    int at=local+key.Frame-first;if(at<0 || at>MaxFrame)return false;
+                    int at = (destination ?? frame) + key.Frame - first;
+                    if (at < 0 || at > MaxFrame || !track.LocalTime(at, out int local) || localFrames?.Add(local) == false) return false;
                     if(edits!=null){
                         var value=mirror && key.After is BonePose pose?(object)MirrorPose(pose):key.After;
-                        edits.Add(new KeyChange{Track=track,Layer=track.ActiveLayer,Frame=at,DocumentFrame=destination ?? frame,After=value});
+                        edits.Add(new KeyChange{Track=track,Layer=track.ActiveLayer,Frame=local,DocumentFrame=destination ?? frame,After=value});
                     }
                     found=true;
                 }
             }
             return found;
         }
-        bool CanPasteOriginal()=>PreparePaste(false);
-        void PasteOriginalKeys(bool mirror)
+        void PasteOriginalKeys(bool mirror) => PasteClipboard(mirror, false);
+
+        void PasteClipboard(bool mirror, bool toSelection)
         {
             var edits=new List<KeyChange>();var missing=new List<string>();
-            var changes = PreparePaste(mirror, edits, missing) ? CommitKeys(edits) : Array.Empty<KeyChange>();
+            var changes = PreparePaste(mirror, edits, missing, toSelection: toSelection) ? CommitKeys(edits) : Array.Empty<KeyChange>();
             ReportPaste(changes, missing);
         }
 
@@ -152,7 +158,7 @@ namespace AvaAvaDance
             if (command == Command.CenterBias) {
                 var center = actor.bones.Find(b => b.Track.Name == "センター") ?? actor.bones.Find(b => b.Track.Name.Equals("hips", StringComparison.OrdinalIgnoreCase));
                 if (center == null) { status.text = "センターボーンがありません。"; return; }
-                keys = center.Track.Frames.Select(f => ((MotionTrack)center.Track, f)).ToArray();
+                keys = center.Track.EditFrames.Select(f => ((MotionTrack)center.Track, f)).ToArray();
             }
             bool morphs = command == Command.AdjustMorphs, centerOnly = command == Command.CenterBias;
             var title = MmdMenu.Bar.SelectMany(g => g.Children).First(e => e.Id == command).Label(englishMenus);
@@ -168,8 +174,8 @@ namespace AvaAvaDance
                     Vector3.Scale(value, Values(factor)) + Values(add);
                 var edits = new List<KeyChange>();
                 foreach (var (track, f) in keys) {
-                    object value = track.KeyAt(f);
-                    if (value is float weight && morphs) value = track.WithCurve(f, Mathf.Clamp01(weight * scale.value));
+                    object value = track.EditKey(f);
+                    if (morphs && track.KeyAt(f) is float weight) value = Mathf.Clamp01(weight * scale.value);
                     else if (value is BonePose bonePose && (command == Command.AdjustBones || centerOnly)) {
                         bonePose.Position = centerOnly ? bonePose.Position + Values(pos) : Adjust(bonePose.Position, pos, offset);
                         if (!centerOnly) bonePose.Rotation = Quaternion.Euler(Adjust(SignedAngles(bonePose.Rotation), rot, angleOffset));
@@ -179,7 +185,8 @@ namespace AvaAvaDance
                         cp.Center = Adjust(cp.Center, pos, offset); cp.Angles = Adjust(cp.Angles, rot, angleOffset); value = cp;
                     } else continue;
                     if (!ValidPose(value)) { status.text = "補正値が範囲外です。"; return; }
-                    edits.Add(new KeyChange { Track = track, Frame = f, After = value });
+                    edits.Add(new KeyChange { Track = track, Layer = track.ActiveLayer, Frame = f, DocumentFrame = frame,
+                        After = track.WithCurve(f, value) });
                 }
                 CommitKeys(edits); CloseDialog();
             });

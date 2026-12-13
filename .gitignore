@@ -171,6 +171,7 @@
 !/Tests/desktop_mcp.py
 !/Tests/desktop_ime_input.py
 !/Tests/check_main_window.py
+!/Tests/check_model_import.py
 !/Tests/check_lyric_video.py
 !/Tests/check_motion_mcp.py
 !/Tests/check_motion_suggestion.py
@@ -220,3 +221,4 @@
 !/ThirdPartyNotices/Unity-Mathematics-LICENSE.txt
 !/ThirdPartyNotices/Unity-Mathematics-Noise-LICENSE.txt
 !/ThirdPartyNotices/Unity-Timeline-LICENSE.txt
+/LocalVerification/

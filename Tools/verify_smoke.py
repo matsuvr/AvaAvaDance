@@ -36,12 +36,13 @@ CASES = {
     "vrm-constraints": Smoke("player", "vrm", ("-avaVrmConstraintSmoke",), "PASS VRM node and spring constraints", ("vrm-constraints.avaproject",)),
     "movie": Smoke("player", "rig", ("-avaProductionSmoke", "-avaMovieEdgeSmoke"), "project/IK/physics/shadows/MP4",
                    ("dance.avaproject", "dance.mp4", "segment.mp4"), ("AVA_PRODUCTION_OK",)),
+    "backdrop-video": Smoke("player", "backdrop-video", ("-avaBackdropVideoSmoke",), "background MP4/MOV"),
     "desktop-batch": Smoke("batch", "triangle", ("-avaMotionSmoke",), "registered bone/morph/camera/light"),
     "workspace-editing": Smoke("desktop", "triangle", ("-avaWorkspaceEditingSmoke",), "PASS workspace editing",
                                ("scaled.avaproject", "editing-workspace.png", "interpolation-curves.png")),
     "workspace-layout": Smoke("desktop", "triangle", ("-avaWorkspaceLayoutSmoke",), "PASS workspace layout: 156 ",
                               ("360x640-Channels.png", "1280x900-Materials.png", "1280x900-Post.png")),
-    "menu": Smoke("desktop", "rig", ("-avaMenuSmoke",), "MMD menus/keys/AvaMotion/VPD/AVI",
+    "menu": Smoke("desktop", "rig", ("-avaMenuSmoke",), "MMD menus/keys/AvaMotion/AVI",
                   ("menu.avi", "mmd-menu.png"), ("AVA_MOTION_PERFORMANCE PASS", "AVA_PRODUCTION_TOOLS PASS")),
     "bone-layers": Smoke("desktop", "rig", ("-avaBoneLayerSmoke",), "PASS standalone",
                          ("bone-layers.txt", "bone-layers.png")),
@@ -76,17 +77,18 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
         run([sys.executable, TESTS / "check_motion_suggestion.py", exe, out], log,
             env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8"), timeout=420)
         return
-    if name in {"vmc-capture", "foot-ik", "motion-cleanup"}:
+    if name in {"vmc-capture", "foot-ik", "motion-cleanup", "model-import"}:
         script = "check_" + name.replace("-", "_") + ".py"
         run([sys.executable, TESTS / script, exe, out], log,
             env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP"))
         return
-    if name in {"desktop-mcp", "motion-mcp", "motion-mcp-python", "lyric-video"}:
+    if name in {"desktop-mcp", "motion-mcp", "motion-mcp-python", "lyric-video", "lyric-placement"}:
         env = {k: v for k, v in os.environ.items() if k.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
         env.update(AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8")
         bridge = "python" if name == "motion-mcp-python" else "native"
-        if name == "lyric-video":
-            script, args = "check_lyric_video.py", []
+        if name in {"lyric-video", "lyric-placement"}:
+            script = "check_lyric_video.py"
+            args = ["--placement"] if name == "lyric-placement" else []
         elif name == "desktop-mcp":
             script, args = "test_ava_mcp.py", []
         else:
@@ -138,8 +140,16 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
         run([sys.executable, TESTS / "make_smoke_package.py", "--output", package], log)
         flags += ["-avaSmokePackage", package]
     elif case.fixture == "rig":
-        run([sys.executable, TESTS / "make_production_fixture.py", "--output", fixture], log)
+        options = ["--scene-models"] if name == "menu" else []
+        run([sys.executable, TESTS / "make_production_fixture.py", "--output", fixture, *options], log)
         flags += ["-avaSmokePackage", fixture / "rig.unitypackage", "-avaSmokeWav", fixture / "beat.wav"]
+    elif case.fixture == "backdrop-video":
+        for filename in ("source.mp4", "source.mov"):
+            source = fixture / filename
+            run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                 "color=red:s=160x90:r=30,drawbox=color=blue:t=fill:enable='mod(n,2)'",
+                 "-frames:v", "30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-bf", "0", source], log)
+            flags.append(source)
     elif case.fixture == "video-pose":
         from urllib.request import urlopen
         model = fixture / "humanoid.vrm"
@@ -214,6 +224,14 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
     for marker in case.markers:
         if marker not in trace:
             raise ValueError(f"Missing {marker} in player.log")
+    if name == "backdrop-video":
+        for source in ("source.mp4", "source.mov"):
+            for suffix, expected in ((".png", [2]), (".avi", [0, 2, 0, 2, 0, 2])):
+                data = subprocess.check_output(["ffmpeg", "-v", "error", "-i", out / (source + suffix),
+                                                "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+                if len(data) != 3 * len(expected) or any(data[3 * i + channel] < data[3 * i + 2 - channel] + 80
+                                                         for i, channel in enumerate(expected)):
+                    raise ValueError(f"Background frames out of sync in {source + suffix}: {list(data)}")
     if "-avaPostEffectsSmoke" in flags:
         def movie_frames(effect):
             data = subprocess.check_output(["ffmpeg", "-v", "error", "-i", out / (effect + ".avi"),

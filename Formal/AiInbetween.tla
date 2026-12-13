@@ -2,18 +2,23 @@
 EXTENDS Integers, FiniteSets
 
 Frames == 0..8
-Anchors == {1, 4, 7}
+Anchors == {1, 7}
 Interior == (2..6) \ Anchors
 Guards == {2, 6}
 Timeline(keys) == [f \in Frames |-> IF f \in Anchors THEN "authored" ELSE IF f \in keys THEN "generated"
                       ELSE IF f \in Guards THEN "guard" ELSE "empty"]
-VARIABLES job, current, cache, staged, base, undo, redo, accelerated, derivative, lifetime, gpuEnabled
-vars == <<job, current, cache, staged, base, undo, redo, accelerated, derivative, lifetime, gpuEnabled>>
+VARIABLES job, current, cache, staged, base, undo, redo, accelerated, derivative, lifetime, gpuEnabled, bounds
+vars == <<job, current, cache, staged, base, undo, redo, accelerated, derivative, lifetime, gpuEnabled, bounds>>
+Protected(request) == IF request = Anchors THEN request ELSE (Anchors \cup Guards) \cap request
 
 Init == /\ job = "idle" /\ current = TRUE /\ cache = "empty" /\ lifetime = "open"
         /\ gpuEnabled = TRUE /\ accelerated \in BOOLEAN /\ derivative \in {"missing", "verified", "invalid"}
         /\ staged = {} /\ base = Timeline({}) /\ undo = {} /\ redo = {}
+        /\ bounds \in {Anchors, {1, 2}}
+SetRange == /\ job = "idle" /\ bounds # Anchors /\ bounds' = Anchors
+            /\ UNCHANGED <<job, current, cache, staged, base, undo, redo, accelerated, derivative, lifetime, gpuEnabled>>
 Start == /\ job = "idle" /\ base = Timeline({}) /\ undo = {} /\ redo = {}
+         /\ bounds = Anchors
          /\ job' = "sampling" /\ current' = TRUE
          /\ UNCHANGED <<cache, staged, base, undo, redo>>
 Load == /\ job = "sampling" /\ current /\ ~(gpuEnabled /\ accelerated /\ derivative = "verified")
@@ -52,7 +57,7 @@ Redo == /\ job = "idle" /\ redo # {}
 
 Stop == /\ lifetime = "open" /\ lifetime' = "stopping" /\ current' = FALSE
         /\ UNCHANGED <<job, cache, staged, base, undo, redo>>
-Drain == /\ lifetime = "stopping" /\ UNCHANGED <<accelerated, derivative, gpuEnabled>>
+Drain == /\ lifetime = "stopping" /\ UNCHANGED <<accelerated, derivative, gpuEnabled, bounds>>
          /\ IF job # "idle" THEN Abort /\ UNCHANGED lifetime
                ELSE /\ lifetime' = "closed" /\ cache' = "empty"
                     /\ UNCHANGED <<job, current, staged, base, undo, redo>>
@@ -65,9 +70,10 @@ Advance == /\ UNCHANGED <<accelerated, derivative, gpuEnabled>>
            /\ (\/ /\ lifetime = "open" /\ UNCHANGED lifetime
                   /\ (Start \/ Load \/ UseDerivative \/ Publish \/ Decode \/ Invalidate \/ Abort \/ Commit \/ Undo \/ Redo)
                \/ Stop \/ Drain \/ (lifetime = "closed" /\ UNCHANGED vars))
-Next == ToggleGpu \/ RetryCpu \/ Advance
+Next == SetRange \/ (UNCHANGED bounds /\ (ToggleGpu \/ RetryCpu \/ Advance))
 Spec == Init /\ [][Next]_vars /\ WF_vars(Drain)
 PreservesKeys == /\ \A f \in Anchors : base[f] = "authored"
+                 /\ (job # "idle" => Protected(bounds) = Anchors /\ Protected(bounds) \cap Guards = {})
                  /\ \A f \in Frames \ Interior : base[f] = Timeline({})[f]
                  /\ (undo # {} => \A f \in Guards : base[f] = "generated")
 AtomicHistory == /\ base = Timeline(undo) /\ (redo # {} => base = Timeline({}))

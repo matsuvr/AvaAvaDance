@@ -135,7 +135,7 @@ namespace AvaAvaDance.Import
                 else if(t=="UsePass") Passes.Add(new Pass { Use=Unquote(r.Read()) });
                 else if(t=="GrabPass")
                 {
-                    r.Need("{"); string name=r.Peek.StartsWith("\"") ? Unquote(r.Read()) : ""; r.SkipBlock();
+                    r.Need("{"); string name=r.Peek?.StartsWith("\"") == true ? Unquote(r.Read()) : ""; r.SkipBlock();
                     Passes.Add(new Pass { Grab=name });
                 }
                 else if(t=="Pass")
@@ -151,6 +151,10 @@ namespace AvaAvaDance.Import
                         else ReadState(r,key,pass);
                     }
                     pass.Tags.TryGetValue("LightMode",out pass.Mode);
+                    if (pass.Code == null && pass.States.TryGetValue("ColorMask", out var mask) && mask[0] == "0")
+                        pass.Code = "#pragma vertex vert\n#pragma fragment frag\n#include \"UnityCG.cginc\"\n" +
+                            "float4 vert(float4 vertex : POSITION) : SV_POSITION { return UnityObjectToClipPos(vertex); }\n" +
+                            "float4 frag() : SV_Target { return 0; }\n";
                     Passes.Add(pass);
                 }
                 else ReadState(r,t,state);
@@ -192,7 +196,7 @@ namespace AvaAvaDance.Import
                 if(type=="range"){r.Need("(");values[1]=Number(r.Read());r.Need(",");values[2]=Number(r.Read());r.Need(")");}
                 r.Need(")"); r.Need("=");
                 if(r.Eat("(")){ int n=0;do { float value=Number(r.Read()); if(n<4) values[n++]=value; }while(r.Eat(","));r.Need(")"); }
-                else if(r.Peek.StartsWith("\"")) {texture=Unquote(r.Read());if(r.Eat("{")) r.SkipBlock();}
+                else if(r.Peek?.StartsWith("\"") == true) {texture=Unquote(r.Read());if(r.Eat("{")) r.SkipBlock();}
                 else values[0]=Number(r.Read());
                 if(!names.Add(name))continue;
                 int dim=type switch {"2d"=>2,"3d"=>3,"cube"=>4,"2darray"=>5,"cubearray"=>6,_=>1};

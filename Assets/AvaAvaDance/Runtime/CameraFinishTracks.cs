@@ -42,6 +42,12 @@ namespace AvaAvaDance
             public float[] values;
             public EaseCurve[] curves;
         }
+        [Serializable] struct FinishDraft
+        {
+            public string property;
+            public int camera;
+            public float value;
+        }
         readonly struct FinishValue
         {
             internal readonly float Number;
@@ -94,7 +100,12 @@ namespace AvaAvaDance
                 if (Draft.HasValue) { Draft = null; app.finishSampleDirty = true; }
                 SetCurrent(Sample(time));
             }
-            public override void Restore(object value) => SetCurrent(((FinishValue)value).Number);
+            public override void Restore(object value)
+            {
+                float number = ((FinishValue)value).Number;
+                Draft = number == Sample(app.frame) ? null : number;
+                app.finishSampleDirty = true;
+            }
             void SetCurrent(float value)
             {
                 if (value == current) return;
@@ -115,10 +126,10 @@ namespace AvaAvaDance
                 app.finishSampleDirty = app.finishInspectorRefresh = true;
                 app._historyView = default;
             }
-            internal void Load(FinishChannelData data, bool legacy)
+            internal void Load(FinishChannelData data)
             {
                 keys.Clear();
-                FromBaseline = data != null && (data.fromBaseline || legacy);
+                FromBaseline = data != null && data.fromBaseline;
                 if (data != null)
                     for (int i = 0; i < data.frames.Length; i++)
                         keys.Add(data.frames[i], new FinishValue(data.values[i], data.curves?.Length > 0 ? data.curves[i] : default));
@@ -195,7 +206,8 @@ namespace AvaAvaDance
             return true;
         }
         static KeyChange FinishEdit(FinishTrack track, int at, float number) => new KeyChange {
-            Track = track, Frame = at, DocumentFrame = at, After = track.WithNumber(at, number)
+            Track = track, Frame = at, DocumentFrame = at, After = track.WithNumber(at, number),
+            PreviousDraft = track.Draft.HasValue ? track.CurrentValue : null
         };
         void CommitFinishKeys(IEnumerable<KeyChange> edits)
         {
@@ -208,6 +220,27 @@ namespace AvaAvaDance
             var data = new List<FinishChannelData>();
             foreach (var track in finishTracks) if (track.Frames.Count != 0) data.Add(track.Capture());
             return data.Count == 0 ? null : data.ToArray();
+        }
+        FinishDraft[] CaptureFinishDrafts()
+        {
+            List<FinishDraft> drafts = null;
+            foreach (var track in finishTracks)
+                if (track.Draft.HasValue)
+                    (drafts ??= new List<FinishDraft>()).Add(new FinishDraft {
+                        property = FinishProperty(track.Channel), camera = track.Camera, value = track.Draft.Value
+                    });
+            return drafts?.ToArray();
+        }
+        void RestoreFinishDrafts(FinishDraft[] drafts)
+        {
+            if (drafts == null) return;
+            foreach (var draft in drafts)
+            {
+                int channel = FinishChannel(draft.property);
+                if (channel < 0 || draft.camera < 0 || draft.camera > (channel < 2 ? 2 : 0) ||
+                    !ValidFinishValue(channel, draft.value)) throw new InvalidDataException("撮影仕上げの未登録値が不正です。");
+                finishTracks[FinishIndex(channel, draft.camera)].Restore(new FinishValue(draft.value));
+            }
         }
         static void ValidateFinishChannels(FinishChannelData[] channels)
         {
@@ -231,13 +264,13 @@ namespace AvaAvaDance
                 }
             }
         }
-        void RestoreFinishChannels(FinishChannelData[] channels, bool legacy = false)
+        void RestoreFinishChannels(FinishChannelData[] channels)
         {
             foreach (var track in finishTracks)
             {
                 var data = channels == null ? null : Array.Find(channels, c => c.property == FinishProperty(track.Channel) &&
-                    c.camera == (legacy ? 0 : track.Camera));
-                track.Load(data, legacy);
+                    c.camera == track.Camera);
+                track.Load(data);
             }
         }
     }

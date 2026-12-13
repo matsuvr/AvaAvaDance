@@ -35,6 +35,7 @@ namespace AvaAvaDance
         sealed class BoneLayerMove
         {
             readonly (int frame, BonePose pose)[] originals;
+            readonly int[] materialGuards;
             readonly string layerId, layerName, activeLayer, activeClip;
 
             internal BoneLayerMove(MotionTrack<BonePose> track, string id, string name)
@@ -44,11 +45,12 @@ namespace AvaAvaDance
                 activeLayer = track.ActiveLayer;
                 activeClip = track.ActiveClip;
                 originals = track.Frames.Select(f => (f, (BonePose)track.KeyAt(f))).ToArray();
+                materialGuards = track.MaterialGuards.ToArray();
             }
 
             MotionLayer CreateLayer()
             {
-                var layer = new MotionLayer { id = layerId, name = layerName, group = layerName, keys = new List<LayerKey>(originals.Length) };
+                var layer = new MotionLayer { id = layerId, name = layerName, group = layerName, groupId = layerId, keys = new List<LayerKey>(originals.Length) };
                 foreach (var (at, pose) in originals)
                 {
                     var key = LayerKey.From(pose);
@@ -81,6 +83,7 @@ namespace AvaAvaDance
                     else track.Write(at, null);
                     physicsOff = pose.PhysicsOff;
                 }
+                if (!forward) track.MaterialGuards.UnionWith(materialGuards);
             }
         }
 
@@ -117,7 +120,7 @@ namespace AvaAvaDance
                 string id = prefix + assignment.Group;
                 if (track.GroupedLayer is MotionLayer existing)
                 {
-                    if (existing.id.StartsWith(prefix, StringComparison.Ordinal) && (existing.GroupId != id || existing.group != assignment.Name))
+                    if (existing.id.StartsWith(prefix, StringComparison.Ordinal) && (existing.groupId != id || existing.group != assignment.Name))
                         moves.Add((track, id, RegroupBoneLayer(existing, id, assignment.Name)));
                     continue;
                 }

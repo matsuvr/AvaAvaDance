@@ -238,6 +238,12 @@ namespace AvaAvaDance
             }
         }
 
+        void RenderDesktopPreview()
+        {
+            if (renderMotionPreview == null) previewCamera.Render();
+            else renderMotionPreview();
+        }
+
         void PresentDesktopPreview()
         {
             if (readbackSource != null)
@@ -258,8 +264,7 @@ namespace AvaAvaDance
             }
             if (previewTexture == null || !previewTexture.IsCreated() || exporting) return;
             int w = previewTexture.width, h = previewTexture.height;
-            if (renderMotionPreview == null) previewCamera.Render();
-            else renderMotionPreview();
+            RenderDesktopPreview();
             var resolved = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
             var previous = RenderTexture.active;
             try

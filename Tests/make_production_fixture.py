@@ -10,8 +10,23 @@ import wave
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path, default=root / "Builds" / "ProductionTest")
-out = parser.parse_args().output
+parser.add_argument("--scene-models", action="store_true")
+args = parser.parse_args()
+out = args.output
 out.mkdir(parents=True, exist_ok=True)
+if args.scene_models:
+    from make_spring_bone_fixture import make_fixture, write_glb
+    model, binary = make_fixture(out / "dancer.vrm", unconstrained=True, motion=True)
+    for key in ("extensions", "extensionsUsed", "skins"):
+        del model[key]
+    model["nodes"] = [dict(children=[1, 2]), dict(mesh=0), dict(mesh=0, translation=[1, 0, 0])]
+    model["scenes"] = [dict(nodes=[0])]
+    attributes = model["meshes"][0]["primitives"][0]["attributes"]
+    del attributes["JOINTS_0"], attributes["WEIGHTS_0"]
+    write_glb(out / "stage.glb", model, binary)
+    model["nodes"] = [dict(name="Empty")]
+    write_glb(out / "empty.glb", model, binary)
+    (out / "grip.fbx").write_bytes((root / "Native/skinned-triangle.fbx").read_bytes())
 fbx = (root / "Native" / "skinned-triangle.fbx").read_text()
 links = [(701, "LeftUpperLeg", "0,1,0"), (702, "LeftLowerLeg", "0,-0.5,0.05"),
          (703, "LeftFoot", "0,-0.5,-0.05"), (704, "Pendant", "0,0.1,0")]

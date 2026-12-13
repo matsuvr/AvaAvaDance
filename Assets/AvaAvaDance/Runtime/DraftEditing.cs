@@ -40,9 +40,9 @@ namespace AvaAvaDance
             return pose;
         }
 
-        void PushOperation(MotionTrack owner, Action<MotionTrack,bool> apply)
+        void PushOperation(MotionTrack owner, Action<MotionTrack,bool> apply, Prop placement = null)
         {
-            undo.Push(new[]{new KeyChange {Track=owner, Frame=frame, Replay=apply}});
+            undo.Push(new[]{new KeyChange {Track=owner, Frame=frame, Replay=apply, Placement=placement}});
             redo.Clear(); RefreshKeyButtons();
         }
 
@@ -154,6 +154,21 @@ namespace AvaAvaDance
                 context != (track.Revision, track.ActiveLayer, track.ActiveClip)) return;
             track.Restore(value);
             RefreshDraftPreview();
+        }
+
+        Dictionary<MotionTrack, object> HoldOtherDrafts(int destination, IEnumerable<MotionTrack> changing)
+        {
+            if (destination != frame) return null;
+            var excluded = changing.ToHashSet();
+            return EditableTracks().Select(entry => entry.track).Concat(compositionTracks)
+                .Where(track => !excluded.Contains(track) && track.HasDraft(frame))
+                .ToDictionary(track => track, track => track.CurrentValue);
+        }
+
+        static void RestoreHeldDrafts(Dictionary<MotionTrack, object> held)
+        {
+            if (held == null) return;
+            foreach (var draft in held) draft.Key.Restore(draft.Value);
         }
 
         void SetDraftValues(Dictionary<MotionTrack,object> values, bool allowAutoKey = false)

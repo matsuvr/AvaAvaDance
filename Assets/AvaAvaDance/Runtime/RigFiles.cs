@@ -42,22 +42,20 @@ namespace AvaAvaDance
                 }
                 return new[]{rig};
             }
-            if(!path.EndsWith(".vrm",StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("モデル形式を確認してください。");
-            var bytes=File.ReadAllBytes(path);
+            if (!GltfAvatar.Supports(path)) throw new InvalidDataException("モデル形式を確認してください。");
+            var bytes = GltfAvatar.Read(path);
             string originalHash;using(var hash=System.Security.Cryptography.SHA256.Create())originalHash=Convert.ToBase64String(hash.ComputeHash(bytes));
             using var data=new GlbBinaryParser(bytes,Path.GetFileName(path)).Parse();
             var nodes=data.GLTF.nodes;
-            int[] parents=Enumerable.Repeat(-1,nodes.Count).ToArray();
-            for(int i=0;i<nodes.Count;i++)
-                foreach(int child in nodes[i].children??Array.Empty<int>())
-                {
-                    if((uint)child>=nodes.Count || parents[child]!=-1) throw new InvalidDataException("リグの親子関係が不正です。");
-                    parents[child]=i;
-                }
+            var parents = GltfParents(nodes);
+            bool useMeshMorphs = GltfAvatar.ResolveHumanoid(data.GLTF, path);
             var rigProfile=Build(Path.GetFileName(path),"",parents,nodes.Select(n=>n.name).ToArray(),nodes.Select(VrmaClip.RestTransform).ToArray(),out var world);
             void Role(int node,string role) { if((uint)node<rigProfile.joints.Length) rigProfile.joints[node].role=role; }
             rigProfile.sourceHash=originalHash;
             var expressions=new SortedSet<string>(StringComparer.Ordinal);var shapes=new List<RigShape>();
+            if (useMeshMorphs)
+                foreach (var mesh in data.GLTF.meshes)
+                    if (gltf_mesh_extras_targetNames.TryGet(mesh, out var names)) expressions.UnionWith(names);
             foreach(var extension in ((glTFExtensionImport)data.GLTF.extensions).ObjectItems())
             {
                 void Shape(int node,Vector3 start,Vector3 end,float radius,bool capsule)
@@ -125,12 +123,26 @@ namespace AvaAvaDance
             return result.ToArray();
         }
 
-        static void ValidateHierarchy(int[] parents)
+        internal static int[] GltfParents(List<glTFNode> nodes)
+        {
+            var parents = Enumerable.Repeat(-1, nodes.Count).ToArray();
+            for (int i = 0; i < nodes.Count; i++)
+                foreach (int child in nodes[i].children ?? Array.Empty<int>())
+                {
+                    if ((uint)child >= nodes.Count || parents[child] != -1)
+                        throw new InvalidDataException("リグの親子関係が不正です。");
+                    parents[child] = i;
+                }
+            return parents;
+        }
+
+        internal static void ValidateHierarchy(int[] parents)
         {
             var done=new bool[parents.Length];
+            var chain = new Stack<int>();
             for(int i=0;i<parents.Length;i++)
             {
-                var chain=new Stack<int>();for(int n=i;n>=0 && !done[n];n=parents[n])
+                for(int n=i;n>=0 && !done[n];n=parents[n])
                 {if(chain.Count>=parents.Length)throw new InvalidDataException("リグ階層が循環しています。");chain.Push(n);}
                 while(chain.Count>0)done[chain.Pop()]=true;
             }

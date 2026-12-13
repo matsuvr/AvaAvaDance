@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AvaAvaDance.Import;
 using UniGLTF;
+using UniHumanoid;
 using UniVRM10;
 using UniJSON;
 using UnityEngine;
@@ -15,16 +16,14 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        static bool IsVrm(string path) => path.EndsWith(".vrm", StringComparison.OrdinalIgnoreCase);
-
-        static Asset ReadVrmFile(string path, string kind = "VRM")
+        static Asset ReadModelFile(string path, bool effect = false)
         {
-            using var stream = File.OpenRead(path);
-            if (stream.Length == 0 || stream.Length > UnityPackageReader.MaxFileBytes)
-                throw new InvalidDataException(kind + " のサイズが範囲外です。");
-            var bytes = new byte[(int)stream.Length];
-            ReadFully(stream, bytes, bytes.Length);
-            return new Asset(Guid.NewGuid().ToString("N"), Path.GetFileName(path), bytes, null){ContainerPath=Path.GetFullPath(path)};
+            var bytes = !effect && GltfAvatar.Supports(path) ? GltfAvatar.Read(path) :
+                Ava.Extensions.BoundedFile.Read(path, (int)UnityPackageReader.MaxFileBytes);
+            if (bytes.Length == 0) throw new InvalidDataException("ファイルが空です。");
+            string name = Path.GetFileName(path);
+            if (!effect && name.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase)) name = Path.ChangeExtension(name, ".glb");
+            return new Asset(Guid.NewGuid().ToString("N"), name, bytes, null) { ContainerPath = Path.GetFullPath(path) };
         }
 
         static IEnumerable<HumanBodyBones> MissingAvatarBones(Func<HumanBodyBones, bool> present)
@@ -40,12 +39,33 @@ namespace AvaAvaDance
                 throw new InvalidDataException("Humanoid アバターの必須ボーンがありません。 " + string.Join(", ", missing));
         }
 
-        async Task<Vrm10Instance> LoadVrmAsync(byte[] bytes, List<MissingMaterialShader> missing, IAwaitCaller caller, CancellationToken cancellation, bool requireHumanoid)
+        static void RequireHumanoid(GameObject root, Vrm10Instance vrm, Dictionary<HumanBodyBones, Transform> bones)
         {
-            using var data = await caller.Run(() => new GlbBinaryParser((byte[])bytes.Clone(), "avatar").Parse());
+            RequireAvatarBones(bones.ContainsKey);
+            var avatar = vrm != null
+                ? root.GetComponent<Animator>()?.avatar
+                : HumanoidLoader.BuildHumanAvatarFromMap(root.transform, bones.Select(b => (b.Value, b.Key)));
+            try { RequireValidHumanAvatar(avatar); }
+            finally
+            {
+                if (vrm == null) Destroy(avatar);
+            }
+        }
+
+        static void RequireValidHumanAvatar(Avatar avatar)
+        {
+            if (!avatar || !avatar.isValid || !avatar.isHuman)
+                throw new InvalidDataException("Unity Humanoid Avatar を構築できません。ボーンの割り当てと親子関係を確認してください。");
+        }
+
+        async Task<(Vrm10Instance vrm, bool useMeshMorphs)> LoadVrmAsync(Asset model, List<MissingMaterialShader> missing, IAwaitCaller caller, CancellationToken cancellation, bool requireHumanoid)
+        {
+            using var data = await caller.Run(() => new GlbBinaryParser((byte[])model.Data.Clone(), "avatar").Parse());
             cancellation.ThrowIfCancellationRequested();
             if (data.GLTF.buffers.Any(b => !Embedded(b.uri)) || data.GLTF.images.Any(i => !Embedded(i.uri)))
                 throw new InvalidDataException("画像とバッファを内蔵した VRM を選択してください。");
+            RigFiles.ValidateHierarchy(RigFiles.GltfParents(data.GLTF.nodes));
+            bool useMeshMorphs = GltfAvatar.ResolveHumanoid(data.GLTF, model.Path);
             if (requireHumanoid && data.GLTF.extensions is glTFExtensionImport extensions)
             {
                 foreach (var extension in extensions.ObjectItems())
@@ -68,7 +88,7 @@ namespace AvaAvaDance
                 missing.RemoveAll(request=>!used.Contains(request.Material));
             }
             if (vrm.TryGetComponent<Animator>(out var animator)) animator.enabled = false;
-            return vrm;
+            return (vrm, useMeshMorphs);
         }
 
         static bool Embedded(string uri) => string.IsNullOrEmpty(uri) || uri.StartsWith("data:", StringComparison.Ordinal);
@@ -79,8 +99,12 @@ namespace AvaAvaDance
             if (vrm == null)
             {
                 var nodes = root.GetComponentsInChildren<Transform>(true);
-                return HumanoidSkeletonMotion.Map(nodes.Select(t=>t.name).ToArray(),HumanoidPreview.BoneMap(meta))
-                    .ToDictionary(k=>k.Key,k=>nodes[k.Value]);
+                var names = nodes.Select(t => t.name).ToArray();
+                var mapping = HumanoidSkeletonMotion.ResolveFbxBoneNames(names, meta);
+                var bones = HumanoidSkeletonMotion.Map(names, mapping);
+                foreach (int i in bones.Values)
+                    if (nodes[i].name != names[i]) nodes[i].name = names[i];
+                return bones.ToDictionary(k => k.Key, k => nodes[k.Value]);
             }
             for (var id = HumanBodyBones.Hips; id < HumanBodyBones.LastBone; id++)
             {

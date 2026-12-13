@@ -17,7 +17,7 @@ namespace AvaAvaDance
 
         IEnumerable<(string window, WorkspaceNode root)> McpRoots()
         {
-            var overlay = (WorkspaceNode)MenuRoot.Q<BindingMenu>() ?? importDialog ?? modal ?? menuLayer;
+            var overlay = (WorkspaceNode)MenuRoot.Q<BindingMenu>() ?? modal ?? importDialog ?? menuLayer;
             yield return ("main", overlay ?? MenuRoot);
             if (overlay != null) yield break;
             if (operations?.Root?.panel != null) yield return ("operations", operations.Root);

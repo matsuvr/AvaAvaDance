@@ -20,17 +20,35 @@ static class PackageProbe
             else
             {
                 using var tar = new TarWriter(gzip, TarEntryFormat.Ustar, leaveOpen: true);
+                void Write(string path, byte[] bytes)
+                {
+                    using var data = new MemoryStream(bytes);
+                    tar.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, path) { DataStream = data });
+                }
                 foreach (int part in row.Skip(4))
                 {
+                    if (part is 7 or 8)
+                    {
+                        var appleDouble = new byte[26];
+                        if (part == 7) new byte[] { 0, 5, 22, 7, 0, 2, 0, 0 }.CopyTo(appleDouble, 0);
+                        Write($"{GuidOf(0)}/._asset.meta", appleDouble);
+                        continue;
+                    }
+                    if (part == 9)
+                    {
+                        var truncated = new byte[20];
+                        truncated[11] = 17;
+                        Write($"{GuidOf(1)}/pathname", Encoding.UTF8.GetBytes("Assets/broken.prefab"));
+                        Write($"{GuidOf(1)}/asset", truncated);
+                        continue;
+                    }
                     int owner = (part - 1) / 3;
                     var (name, bytes) = ((part - 1) % 3) switch {
                         0 => ("pathname", Encoding.UTF8.GetBytes(PathOf(owner, samePath))),
                         1 => ("asset", new byte[] {(byte)owner}),
                         _ => ("asset.meta", Encoding.UTF8.GetBytes(MetaOf(owner)))
                     };
-                    using var data = new MemoryStream(bytes);
-                    tar.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, $"{GuidOf(owner)}/{name}")
-                        {DataStream = data});
+                    Write($"{GuidOf(owner)}/{name}", bytes);
                 }
             }
         }

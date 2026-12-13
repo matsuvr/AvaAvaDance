@@ -141,22 +141,6 @@ namespace AvaAvaDance
             UpdateKeyMark(fieldOfViewMark, EditingCamera, EditingCamera.Current.ViewAngle != EditingCamera.Sample(frame).ViewAngle);
         }
 
-        void ClearFinishDrafts()
-        {
-            bool changed = false;
-            foreach (var track in finishTracks)
-            {
-                if (track?.Draft == null) continue;
-                track.Seek(frame);
-                changed = true;
-            }
-            if (changed)
-            {
-                SyncFinishInspector();
-                ApplyView();
-            }
-        }
-
         void ChangeStaticFinish(FinishTrack track, CameraLook next, LensSettings[] lenses)
         {
             var before = viewOptions.look;
@@ -195,14 +179,13 @@ namespace AvaAvaDance
                 return;
             }
             var track = InspectorFinish(channel);
-            if (track.KeyAt(frame) != null)
+            if (track.KeyAt(frame) != null || autoKey)
                 CommitFinishKeys(new[] { FinishEdit(track, frame, value) });
             else if (track.Frames.Count > 0)
             {
-                track.Draft = value == track.Sample(frame) ? null : value;
+                if (selectedTrack != track) SelectTrack(track);
                 compareLook.SetValueWithoutNotify(false);
-                finishSampleDirty = true;
-                SyncFinishInspector();
+                SetDraftValues(new Dictionary<MotionTrack, object> { [track] = new FinishValue(value) });
                 ApplyView();
             }
             else if (channel < 2)

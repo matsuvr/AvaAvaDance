@@ -54,7 +54,8 @@ namespace AvaAvaDance
                 Track = item.Track, Layer = item.Layer, Frame = change.Frame, DocumentFrame = frame,
                 After = change.HasAfter ? change.After : null
             })).ToArray();
-            CommitKeys(edits);
+            var plans = batch.Tracks.Where(item => item.Layer == null).ToDictionary(item => item.Track, item => item.Plan);
+            CommitKeys(edits, move: (track, at) => plans.TryGetValue(track, out var plan) ? plan.DestinationOf(at) : null);
             selectedKeys.Clear();
             foreach (var item in batch.Tracks)
                 foreach (int at in item.Plan.Destinations) selectedKeys.Add((item.Track, at));
@@ -69,7 +70,7 @@ namespace AvaAvaDance
             StopPlayback();
             var selection = EditKeys().ToArray();
             var target = selectedTrack;
-            var visible = VisibleTracks.ToArray();
+            var scopeTracks = MotionRows.ToArray();
             ShowDialog("フレームの時間伸縮", out var body);
             var scope = new DropdownField("対象", new List<string> {
                 "選択キー", "選択トラックの編集対象", modelMode ? "現在モデルの全トラックの編集対象" : "現在シーンの全トラックの編集対象"
@@ -82,12 +83,12 @@ namespace AvaAvaDance
             body.Add(scope); body.Add(origin); body.Add(factor);
             Label Note(string text) { var label = new Label(text); label.style.whiteSpace = WhiteSpace.Normal; body.Add(label); return label; }
             Note("ベースの0フレームは移動しません。同じ位置に重なるキーは、元の時刻が後のキーを使います。");
-            if (visible.Any(t => t.Target != null))
+            if (scopeTracks.Any(t => t.Target != null))
                 Note("レイヤーはソースのキーを伸縮します。共有するクリップにも反映されます。");
             var preview = Note(""); preview.name = "retime-preview";
 
             IEnumerable<(MotionTrack track, int frame)> Keys() => scope.index == 0 ? selection :
-                (scope.index == 1 ? target == null ? Array.Empty<MotionTrack>() : new[] { target } : visible)
+                (scope.index == 1 ? target == null ? Array.Empty<MotionTrack>() : new[] { target } : scopeTracks)
                     .SelectMany(t => t.EditFrames.Select(at => (t, at)));
             void DefaultOrigin() => origin.SetValueWithoutNotify(scope.index == 0 && selection.Length > 0 ? selection.Min(k => k.frame) : 0);
 

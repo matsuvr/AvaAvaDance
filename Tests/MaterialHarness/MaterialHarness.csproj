@@ -3,10 +3,13 @@
   <ItemGroup>
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/UnityMaterialData.cs"/>
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/PackageTextureSettings.cs"/>
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/PackageTexturePixels.cs"/>
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/AvatarMaterialBindings.cs"/>
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/ModelFileId.cs"/>
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/PackageDependency.cs"/>
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/PackageAvatar.cs"/>
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/LegacyUnityAsset.cs" />
+    <Reference Include="AssetsTools.NET" HintPath="../../Assets/Plugins/AssetsTools.NET.dll" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/UnityPackageReader.cs"/>
     <Compile Include="../UnityMaterialDataTests.cs"/>
     <Compile Include="Performance.cs"/>

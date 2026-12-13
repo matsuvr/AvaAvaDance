@@ -82,6 +82,7 @@ namespace AvaAvaDance
             foreach (var release in OfficialShaderCatalog.All)
                 menu.AddItem(release.Title + (OfficialShaderLoaded(release) ? "（導入済み・ライセンス）" : " を導入…"),
                     OfficialShaderLoaded(release), () => ShowShaderLicense(release));
+            menu.AddItem("lilToon の版を指定して導入…", false, SelectLilToonVersion);
             menu.AddSeparator("");
             menu.AddItem("シェーダー・素材のパッケージを追加…", false, PickShaderPackage);
             menu.DropDown(shaderAddButton.worldBound, shaderAddButton, false);
@@ -92,7 +93,7 @@ namespace AvaAvaDance
             ShowDialog("不足しているシェーダー・素材",out var body);
             body.GetFirstAncestorOfType<ScrollView>().AddToClassList("shader-license-dialog");
             var groups=drawOrder.SelectMany(model=>Dependencies(model).Select(d=>(model:model.label,dep:d)))
-                .GroupBy(row=>(row.dep.Kind,identity:row.dep.Guid??row.dep.Name)).ToArray();
+                .GroupBy(row=>(row.dep.Kind,identity:row.dep.Guid??row.dep.Name??row.dep.UsedBy)).ToArray();
             Label Line(string text)
             {
                 var label=new Label(text);
@@ -111,6 +112,9 @@ namespace AvaAvaDance
                 heading.AddToClassList("dependency-title");
                 Line("使用箇所　"+string.Join("、",group.Select(row=>row.model+" / "+row.dep.UsedBy).Distinct()));
                 if (dep.Guid!=null) Line("GUID　"+dep.Guid);
+                foreach (var failure in group.Select(row=>row.dep.TextureFailure).Where(text=>text!=null).Distinct())
+                    Line(failure);
+                if (dep.TextureFailure!=null) continue;
                 if (dep.Included) Line("参照先はアバターに同梱されています。対応するシェーダーパック、または ShaderLab ソースを含む元の .unitypackage を追加してください。");
                 else if (dep.Kind!=DependencyKind.Shader || PackageDependency.External(dep.Guid) || dep.Name!=null)
                     Line(dep.Name==null ? "参照に名前が記録されていません。配布元の案内か GUID で特定できます。" :
@@ -129,17 +133,54 @@ namespace AvaAvaDance
             }
         }
 
-        async void PickShaderPackage()
+        void SelectLilToonVersion()
+        {
+            shaderLibrary.EnsureRestored();
+            ShowDialog("lilToon の版を指定して導入", out var body);
+            body.Add(new Label("現在の版　" + (installedLilToonVersion ?? "未導入")));
+            body.Add(new Label("公式 VPM で確認するバージョンを入力してください。例　1.8.3"));
+            var input = new TextField { name = "liltoon-version" };
+            body.Add(input);
+            var row = Box(body, "liltoon-actions", "row");
+            Action(row, "キャンセル", true, CloseDialog);
+            var install = Action(row, "指定版を導入", false, () =>
+            {
+                string version = input.value.Trim();
+                CloseDialog();
+                PickShaderPackageVersion(version);
+            });
+            input.RegisterValueChangedCallback(e => install.SetEnabled(
+                System.Text.RegularExpressions.Regex.IsMatch(e.newValue.Trim(), @"\A[0-9]+\.[0-9]+\.[0-9]+\z")));
+            input.Focus();
+        }
+
+        void PickShaderPackage() => PickShaderPackageVersion(null);
+
+        async void PickShaderPackageVersion(string version)
         {
             if (shaderInstalling || importing || exporting) return;
             try
             {
-                string path = PackageFileDialog.Open("シェーダー・素材のパッケージを選択", "unitypackage;avadshader");
-                if (string.IsNullOrEmpty(path)) return;
+                string path = null;
+                if (version == null)
+                {
+                    path = PackageFileDialog.Open("シェーダー・素材のパッケージを選択", "unitypackage;avadshader;shader");
+                    if (string.IsNullOrEmpty(path)) return;
+                }
                 shaderInstalling = true; shaderAddButton.SetEnabled(false);
                 status.text = "シェーダーを読み込み中…";
-                using (BeginProjectOperation())
-                    status.text = await LoadShaderFile(path);
+                using var operation = BeginProjectOperation();
+                if (version == null) status.text = await LoadShaderFile(path);
+                else
+                {
+                    var request = new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["vpmRepositories"] = new Newtonsoft.Json.Linq.JArray(VpmInstaller.OfficialRepository),
+                        ["vpmDependencies"] = new Newtonsoft.Json.Linq.JObject { [VpmInstaller.LilToon] = version }
+                    };
+                    status.text = await InstallVpm(new UnityPackageReader.PackageAsset(null, VpmInstaller.ConfigPath,
+                        System.Text.Encoding.UTF8.GetBytes(request.ToString()), null));
+                }
             }
             catch (Exception ex) { if (this != null) status.text = "シェーダー追加中止: " + ex.Message; }
             finally { shaderInstalling = false; shaderAddButton?.SetEnabled(true); }
@@ -207,6 +248,10 @@ namespace AvaAvaDance
 
         int ReapplyPackageShaders()
         {
+            boundLookRevision = materialInspectorRevision = -1;
+            foreach (var item in sceneMaterials.Values.ToArray())
+                if (!string.IsNullOrEmpty(item.data.shaderGuid) && ImportedShader(item.data.shaderGuid) != item.material.shader)
+                    SetSceneMaterial(item.data.id, item.data);
             int changed = 0;
             var previous = actor;
             try

@@ -8,16 +8,21 @@
     Focusable="False" UseLayoutRounding="True">
     <Grid ClipToBounds="True">
         <Grid.Background>
-            <RadialGradientBrush Center="0.5,0.44" GradientOrigin="0.5,0.44" RadiusX="0.66" RadiusY="0.76">
-                <GradientStop Color="#203A49" Offset="0"/>
-                <GradientStop Color="#132530" Offset="0.52"/>
-                <GradientStop Color="#0C1821" Offset="1"/>
-            </RadialGradientBrush>
+            <SolidColorBrush Color="{x:Static local:StartupSplash.BaseColor}"/>
         </Grid.Background>
         <Grid.RowDefinitions>
             <RowDefinition Height="2.3*"/>
             <RowDefinition Height="*" MaxHeight="260"/>
         </Grid.RowDefinitions>
+        <Rectangle>
+            <Rectangle.Fill>
+                <RadialGradientBrush RadiusX="0.66" RadiusY="0.5">
+                    <GradientStop Color="#203A49" Offset="0"/>
+                    <GradientStop Color="#132530" Offset="0.52"/>
+                    <GradientStop Color="{x:Static local:StartupSplash.BaseColor}" Offset="1"/>
+                </RadialGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
         <Viewbox Stretch="Uniform" StretchDirection="DownOnly" Margin="24,24,24,16">
             <StackPanel Width="280" HorizontalAlignment="Center">
                 <Image x:Name="AppMark" Source="/StartupIcon.png" Width="136" Height="136"

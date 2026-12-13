@@ -65,7 +65,7 @@ namespace AvaAvaDance
             string ownerId=name=="(OffscreenOwner)"?self.OwnerSlot?.Split('/')[0]:self.ActorId;
             bool own=string.IsNullOrEmpty(name) || name=="(self)" || name=="(OffscreenOwner)";
             var targets=drawOrder.Select(a=>(id:a.id,file:a.modelAssets.FirstOrDefault(m=>m.Guid==a.modelGuid)?.Path,actor:a,prop:(Prop)null))
-                .Concat(props.Select(p=>(id:p.Data.id,file:p.Data.EffectFile,actor:(Actor)null,prop:p))).ToList();
+                .Concat(props.Select(p=>(id:p.Data.id,file:p.Data.sourceName,actor:(Actor)null,prop:p))).ToList();
             int owner=targets.FindIndex(o=>o.id==ownerId);
             bool Matches(int n)=>own?targets[n].id==ownerId:string.Equals(targets[n].actor?.controller?.alias,name,StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(Path.GetFileName(targets[n].file),name,StringComparison.OrdinalIgnoreCase);

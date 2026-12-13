@@ -38,7 +38,7 @@ edits = [{Owner: "scene", Track: トラックID, Revision: revision,
 
 編集後は `ava_sample` で値を読み戻し、`ava_transport(action="seek", frame=30)` と `ava_preview` で見た目を確認できます。一括編集は一度の Undo で戻せます。他のクライアントや手操作でリビジョンが変わった場合は、キーを読み直してから再編集します。
 
-**モデルを読み込む。** `ava_ui(query="unitypackage")` でモデル読込ボタンの ID を探し、`ava_control(action="activate", id=…, paths=[絶対パス])` で押します。パッケージの検査中は `summary.importing` が真です。検査後に `ava_ui` で候補・利用確認を読み、対象を選び「読み込む」を押します。結果は `scene`、`materials`、対象モデルの `rig` で確認できます。
+**モデルを読み込む。** `ava_ui(query="unitypackage")` でモデル読込ボタンの ID を探し、`ava_control(action="activate", id=…, paths=[絶対パス])` で押します。パッケージの検査中は `summary.importing` が真です。検査後に `ava_ui` で候補・利用確認を読み、対象を選び「読み込む」を押します。モデルの追加中も `summary.importing` が真になります。シェーダー切り替えの確認画面が開いたら操作し、処理が完了するまで待ちます。結果は `scene`、`materials`、対象モデルの `rig` で確認できます。
 
 **作品を保存し、動画を出力する。** `core.SaveAs` に保存先の絶対パスを渡します。`core.ExportMp4` にも出力先を渡し、表示された設定画面を `ava_ui` で読み、FPS・開始終了フレーム・音声を設定して「OK」を押します。`summary.exporting` が偽に戻ったときの `exportError` と `status` で結果を確認できます。
 

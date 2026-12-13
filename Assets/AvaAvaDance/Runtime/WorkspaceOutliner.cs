@@ -32,7 +32,7 @@ namespace AvaAvaDance
         readonly HashSet<OutlinerItem> outlinerExpanded = new();
         readonly HashSet<MotionTrack> hiddenBoneMarkers = new();
         MotionTrack[] outlinerTracks = Array.Empty<MotionTrack>();
-        (Prop prop, BoneBinding parent)[] outlinerParents = Array.Empty<(Prop, BoneBinding)>();
+        (Prop prop, BoneBinding parent, int camera)[] outlinerParents = Array.Empty<(Prop, BoneBinding, int)>();
 
         void BuildOutliner(WorkspaceNode stage)
         {
@@ -81,7 +81,7 @@ namespace AvaAvaDance
                 if (selectedTrack == null || !Included(selectedTrack) || selectedRows.Any(t => !Included(t)))
                     SelectTrack(actor.modelTracks.FirstOrDefault(Included));
             }
-            RefreshTimelineLabels();
+            RefreshFilteredRows();
         }
 
         void ShowOutliner()
@@ -89,7 +89,7 @@ namespace AvaAvaDance
             outlinerOpen = !outlinerOpen;
             if (!outlinerOpen)
             {
-                outlinerTracks = Array.Empty<MotionTrack>(); outlinerParents = Array.Empty<(Prop, BoneBinding)>();
+                outlinerTracks = Array.Empty<MotionTrack>(); outlinerParents = Array.Empty<(Prop, BoneBinding, int)>();
                 outlinerRoots.Clear(); outlinerRows.Clear(); outlinerExpanded.Clear(); outlinerScroll.Clear();
                 outlinerAnchor = null;
             }
@@ -111,7 +111,7 @@ namespace AvaAvaDance
             if ((!outlinerOpen && !forNavigation) || cameraTrack == null) return;
             outlinerFilter.EnableInClassList("hidden", !modelMode);
             var tracks = drawOrder.SelectMany(owner => owner.modelTracks).Concat(sceneTracks).ToArray();
-            var parents = props.Select(prop => (prop, ResolvePropParent(prop.Track.Current))).ToArray();
+            var parents = props.Select(prop => (prop, ResolvePropParent(prop.Track.Current), prop.Track.Current.CameraSlot)).ToArray();
             if (!tracks.SequenceEqual(outlinerTracks) ||
                 !parents.SequenceEqual(outlinerParents))
             {
@@ -149,18 +149,26 @@ namespace AvaAvaDance
                 outlinerRoots.Add(scene); outlinerExpanded.Add(scene);
                 foreach (var track in sceneTracks.Where(t => !(t is MotionTrack<AccessoryPose>)))
                 {
-                    if (track == cameraB || track == cameraC) continue;
+                    if (track == cameraB || track == cameraC || track == shotTrack) continue;
                     if (track == cameraTrack)
                     {
-                        for (int i = 0; i < 3; i++)
-                            scene.Children.Add(new OutlinerItem { Name = "撮影カメラ " + "ABC"[i], Track = CameraAtIndex(i), CameraSlot = i + 1 });
+                        for (int slot = 1; slot < SceneParents.Length; slot++)
+                        {
+                            var camera = new OutlinerItem { Name = SceneParents[slot], CameraSlot = slot,
+                                Track = slot == AccessoryPose.OutputSlot ? shotTrack : CameraAtIndex(slot - 1) };
+                            scene.Children.Add(camera);
+                            if (expanded.Contains(camera.Track)) outlinerExpanded.Add(camera);
+                        }
                     }
                     else scene.Children.Add(new OutlinerItem { Name = track.Name, Track = track });
                 }
-                foreach (var (prop, parent) in parents)
+                foreach (var (prop, parent, camera) in parents)
                 {
                     var item = new OutlinerItem { Name = prop.Data.name, Track = prop.Track };
-                    (parent != null && bones.TryGetValue(parent, out var node) ? node : scene).Children.Add(item);
+                    var group = camera > 0 ? scene.Children.First(child => child.CameraSlot == camera) :
+                        parent != null && bones.TryGetValue(parent, out var node) ? node : scene;
+                    group.Children.Add(item);
+                    if (camera > 0 && prop == activeProp) outlinerExpanded.Add(group);
                 }
                 DrawOutlinerRows();
             }
@@ -215,7 +223,8 @@ namespace AvaAvaDance
                 name.AddToClassList("outliner-name");
                 if (item.CameraSlot > 0)
                 {
-                    name.name = "outliner-camera-" + "ABC"[item.CameraSlot - 1];
+                    name.name = item.CameraSlot == AccessoryPose.OutputSlot ? "outliner-camera-output" :
+                        "outliner-camera-" + "ABC"[item.CameraSlot - 1];
                     name.RegisterCallback<ClickEvent>(e => {
                         if (CanEditCuts) SelectOutlinerItem(item, e.ctrlKey, e.shiftKey);
                     });
@@ -287,17 +296,29 @@ namespace AvaAvaDance
         void SelectOutlinerItem(OutlinerItem item, bool toggle, bool extend)
         {
             if (importing || exporting || KeysCaptured() || modal != null) return;
+            bool parentPair = selectedTrack is MotionTrack<AccessoryPose> && (item.Track is MotionTrack<BonePose> || item.CameraSlot > 0);
+            if (item.CameraSlot > 0 && parentPair && (toggle || extend) && item.Track == null)
+            {
+                SetShotRig(true);
+                item.Track = item.CameraSlot == AccessoryPose.OutputSlot ? shotTrack : CameraAtIndex(item.CameraSlot - 1);
+            }
             if (item.CameraSlot > 0 && (item.Track == null || !toggle && !extend))
             {
                 selectedCut = -1;
-                SelectCameraAttributes(item.CameraSlot - 1, false);
+                if (item.CameraSlot == AccessoryPose.OutputSlot)
+                {
+                    if (modelMode) ChangeMode(false);
+                    SelectTrack(shotTrack ?? (MotionTrack)OutputCamera);
+                    ShowOutputCamera();
+                }
+                else SelectCameraAttributes(item.CameraSlot - 1, false);
                 outlinerAnchor = selectedTrack;
                 return;
             }
             var current = new HashSet<MotionTrack>(toggle || extend ? selectedRows : Enumerable.Empty<MotionTrack>());
             var flat = outlinerRows.Select(row => row.item).Where(row => row.Track != null).ToList();
             int anchor = flat.FindIndex(row => row.Track == outlinerAnchor);
-            if (extend && anchor >= 0)
+            if (extend && anchor >= 0 && !parentPair)
             {
                 int at = flat.IndexOf(item);
                 for (int i = Math.Min(anchor, at); i <= Math.Max(anchor, at); i++) current.Add(flat[i].Track);
@@ -320,7 +341,8 @@ namespace AvaAvaDance
             selectedRows.UnionWith(current);
             if (modelMode) boneSelection.AddRange(actor.bones.Where(b => current.Contains(b.Track)));
             if (lead?.Owner != null && lead.Track == lead.Owner.modelSwitch) ShowModelProperties();
-            else if (lead != null) SelectInspector(InspectorTab.Channels);
+            else if (lead != null) SelectInspector(lead.Owner != null && lead.Track is MotionTrack<float>
+                ? InspectorTab.Expressions : InspectorTab.Channels);
             RefreshKeyButtons(); RefreshTimelineLabels(); RedrawOverlay();
         }
     }

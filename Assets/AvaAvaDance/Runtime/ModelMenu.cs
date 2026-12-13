@@ -175,7 +175,9 @@ namespace AvaAvaDance
             RestoreModelDisplay();var resources=new List<UnityEngine.Object>();
             try {
                 var model=actor.modelAssets.First(a=>a.Guid==actor.modelGuid);var prefab=actor.modelAssets.Find(a=>a.Guid==actor.prefabGuid);
-                int count=ApplyPackageMaterials(actor.avatar,resources,model,actor.modelAssets,prefab,actor.missingShaders,actor.missingAssets);
+                int count = ApplyPackageMaterialsAsync(actor.avatar, resources, model, actor.modelAssets,
+                    Import.PackageAvatar.ExpandedPrefab(actor.modelAssets, prefab),
+                    actor.missingShaders, actor.missingAssets, new UniGLTF.ImmediateCaller()).GetAwaiter().GetResult();
                 var live=actor.shadowCasters.SelectMany(r=>r.sharedMaterials).Where(m=>m!=null)
                     .SelectMany(m=>m.GetTexturePropertyNames().Select(m.GetTexture)).ToHashSet();
                 foreach(var old in actor.importedResources.OfType<Texture2D>().Where(t=>!live.Contains(t)).ToArray()) {

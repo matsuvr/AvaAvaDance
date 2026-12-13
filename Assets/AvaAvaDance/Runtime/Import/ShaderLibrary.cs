@@ -13,48 +13,59 @@ namespace AvaAvaDance.Import
     {
         readonly Dictionary<string, Shader> byGuid = new Dictionary<string, Shader>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, (Shader shader, ShaderPackEntry entry)> byName = new(StringComparer.Ordinal);
-        readonly Dictionary<string, (AssetBundle bundle, ShaderPackManifest manifest, byte[] bytes)> packs = new();
-        readonly Dictionary<string, (ShaderPackManifest manifest, byte[] bytes)> selected = new();
+        readonly Dictionary<string, (AssetBundle bundle, ShaderPackManifest manifest, byte[] bytes, long order)> packs = new();
+        readonly Dictionary<string, (ShaderPackManifest manifest, byte[] bytes, long order)> selected = new();
+        long loadOrder;
         readonly Dictionary<string, OfficialShaderRelease> official = new();
         readonly Dictionary<string, ShaderLibrary> localSources = new(StringComparer.OrdinalIgnoreCase);
         internal ShaderLibrary LocalSource(string key) => localSources.TryGetValue(key,out var existing) ? existing : null;
+        internal bool ContainsPack(string digest) => packs.ContainsKey(digest);
+        internal string LocalSourceDigest => packs.Values.Single().manifest.variantSource;
         internal ShaderLibrary ReplaceLocalSource(string key, ShaderLibrary next)
         {
             localSources.TryGetValue(key, out var previous);
-            localSources[key] = next;
+            if (next == null) localSources.Remove(key);
+            else localSources[key] = next;
             return previous;
         }
         internal void LoadLocalBytes(byte[] bytes) =>
             LoadPackAsync(bytes, OfficialShaderCatalog.Hash(bytes), false, false).GetAwaiter().GetResult();
         partial void ReadCompiledPasses(ShaderPackManifest manifest,byte[] data);
         Action pendingRestore;
-        Func<int> pendingPackCount;
-        internal void SetDeferredRestore(Action restore, Func<int> expectedPendingCount = null)
+        Func<string[]> pendingDigests;
+        internal void SetDeferredRestore(Action restore, Func<string[]> expectedDigests = null)
         {
             pendingRestore = restore;
-            pendingPackCount = restore != null ? expectedPendingCount : null;
+            pendingDigests = expectedDigests;
         }
         internal void EnsureRestored()
         {
             var restore = pendingRestore;
             if (restore == null) return;
             pendingRestore = null;
-            pendingPackCount = null;
+            pendingDigests = null;
             restore();
         }
-        internal int ProjectPackCount
+        string[] PendingPacks()
         {
-            get
-            {
-                if (pendingRestore != null && pendingPackCount != null)
-                {
-                    int pending = pendingPackCount();
-                    if (pending >= 0) return packs.Count + pending;
-                }
-                EnsureRestored();
-                return packs.Count;
-            }
+            var pending = pendingDigests?.Invoke();
+            if (pending != null) return pending;
+            EnsureRestored();
+            return Array.Empty<string>();
         }
+        internal int ProjectPackCount => PendingPacks().Length + packs.Count;
+        internal string ProjectPackIdentity => string.Concat(packs.OrderBy(pair => pair.Value.order)
+            .Select(pair => pair.Key).Concat(PendingPacks()));
+        internal IEnumerable<ShaderPackEntry> MaterialShaders()
+        {
+            EnsureRestored();
+            return localSources.Values.SelectMany(local => local.byName.Values).Concat(byName.Values)
+                .Where(item => item.shader != null && item.shader.isSupported && Resolve(item.entry.guid) == item.shader)
+                .Select(item => item.entry)
+                .OrderBy(entry => entry.name.StartsWith("Hidden/", StringComparison.Ordinal))
+                .ThenBy(entry => entry.name, StringComparer.Ordinal);
+        }
+
         internal ShaderPackEntry GetEntry(string shaderName)
         {
             EnsureRestored();
@@ -64,7 +75,7 @@ namespace AvaAvaDance.Import
         }
         internal IEnumerable<byte[]> ProjectPacks
         {
-            get { EnsureRestored(); return packs.Values.Select(pack => pack.bytes); }
+            get { EnsureRestored(); return packs.Values.OrderBy(pack => pack.order).Select(pack => pack.bytes); }
         }
         bool disposed, quitting;
         public ShaderLibrary() { Application.quitting += OnQuitting; }
@@ -80,11 +91,31 @@ namespace AvaAvaDance.Import
                 approveSelection: true).GetAwaiter().GetResult();
         }
 
-        internal int LoadCompiledPackage(byte[] bytes, Dictionary<Material, Shader> replacements, Material[] active, MissingMaterialShader[] pending)
+        internal sealed class PackageChange : IDisposable
+        {
+            internal Action<bool> Finish;
+            internal string Digest;
+            internal void Approve()
+            {
+                if (Digest != null) ApproveSelection(Digest);
+            }
+
+            internal void Commit()
+            {
+                Finish?.Invoke(true);
+                Finish = null;
+            }
+
+            public void Dispose() => Finish?.Invoke(false);
+        }
+
+        internal int StageCompiledPackage(byte[] bytes, Dictionary<Material, Shader> replacements, Material[] active,
+            MissingMaterialShader[] pending, PackageChange change)
         {
             EnsureRestored();
-            return LoadPackAsync(bytes, OfficialShaderCatalog.Hash(bytes), true, false,
-                approveSelection:true, replacements:replacements, active:active, pending:pending).GetAwaiter().GetResult();
+            change.Digest = OfficialShaderCatalog.Hash(bytes);
+            return LoadPackAsync(bytes, change.Digest, true, false, replacements:replacements, active:active,
+                pending:pending, change:change).GetAwaiter().GetResult();
         }
 
         static string ApprovalPath(string digest) => Path.Combine(OfficialShaderStore.VerificationCacheRoot ??
@@ -125,15 +156,16 @@ namespace AvaAvaDance.Import
             var bytes = saved.ToArray();
             keys ??= await CheckProjectPacksAsync(bytes, asynchronous);
             bool Needed(string key, ShaderPackManifest manifest) => !packs.ContainsKey(key) &&
-                (official.ContainsKey(key) || manifest.shaders.Any(entry => Resolve(entry.guid) == null));
-            if (packs.Keys.SequenceEqual(keys) && !selected.Any(pair => Needed(pair.Key, pair.Value.manifest))) return;
+                (bytes.Length == 0 || official.ContainsKey(key) || manifest.shaders.Any(entry => Resolve(entry.guid) == null));
+            if (packs.OrderBy(p => p.Value.order).Select(p => p.Key).SequenceEqual(keys) &&
+                !selected.Any(pair => Needed(pair.Key, pair.Value.manifest))) return;
 
             ClearPacks();
             for (int i = 0; i < bytes.Length; i++)
                 await LoadPackAsync(bytes[i], keys[i], false, asynchronous, restoreSourceOverrides:true);
-            foreach (var pair in selected)
+            foreach (var pair in selected.OrderBy(p => p.Value.order))
                 if (Needed(pair.Key, pair.Value.manifest))
-                    await LoadPackAsync(pair.Value.bytes, pair.Key, false, asynchronous);
+                    await LoadPackAsync(pair.Value.bytes, pair.Key, false, asynchronous, restoreSourceOverrides: bytes.Length == 0);
         }
 
         static Task WaitForCompletion(AsyncOperation request)
@@ -145,19 +177,23 @@ namespace AvaAvaDance.Import
         }
 
         async Task<int> LoadPackAsync(byte[] bytes, string key, bool rememberSelection, bool asynchronous, object preParsedPasses = null,
-            bool approveSelection = false, OfficialShaderRelease verifiedRelease = null, Dictionary<Material,Shader> replacements = null, Material[] active = null, MissingMaterialShader[] pending = null, bool restoreSourceOverrides = false)
+            bool approveSelection = false, OfficialShaderRelease verifiedRelease = null, Dictionary<Material,Shader> replacements = null,
+            Material[] active = null, MissingMaterialShader[] pending = null, bool restoreSourceOverrides = false, PackageChange change = null)
         {
             ThrowIfDisposed();
             if(bytes==null || bytes.Length==0 || bytes.LongLength>MaxBytes) throw new InvalidDataException("Invalid shader pack size.");
             void Remember(ShaderPackManifest manifest)
             {
-                if (rememberSelection) selected[key] = (manifest, bytes);
+                if (rememberSelection) selected[key] = (manifest, bytes, ++loadOrder);
                 if (verifiedRelease != null) official[key] = verifiedRelease;
             }
-            if (packs.TryGetValue(key, out var existing))
+            bool loaded = packs.TryGetValue(key, out var existing);
+            if (loaded && (replacements == null || existing.manifest.shaders.All(entry =>
+                GetEntry(entry.name)?.variantSource == existing.manifest.variantSource)))
             {
                 if (approveSelection) ApproveSelection(key);
-                Remember(existing.manifest);
+                if (change == null) Remember(existing.manifest);
+                else change.Finish = commit => { if (commit) Remember(existing.manifest); };
                 return 0;
             }
             if (Application.platform != RuntimePlatform.WindowsPlayer && Application.platform != RuntimePlatform.WindowsEditor)
@@ -170,7 +206,8 @@ namespace AvaAvaDance.Import
             var staged = new List<(Shader shader, ShaderPackEntry entry)>();
             try
             {
-                if (asynchronous)
+                if (loaded) bundle = existing.bundle;
+                else if (asynchronous)
                 {
                     var request = AssetBundle.LoadFromMemoryAsync(bytes);
                     await WaitForCompletion(request);
@@ -191,7 +228,7 @@ namespace AvaAvaDance.Import
                 if (replacements != null)
                 {
                     var ids = new HashSet<string>(manifest.shaders.Select(s => s.guid),StringComparer.OrdinalIgnoreCase);
-                    superseded = packs.Where(p => !string.IsNullOrEmpty(p.Value.manifest.variantSource) &&
+                    superseded = packs.Where(p => p.Key != key && !string.IsNullOrEmpty(p.Value.manifest.variantSource) &&
                         !official.ContainsKey(p.Key) && p.Value.manifest.shaders.All(s => ids.Contains(s.guid)))
                         .Select(p => p.Key).ToArray();
                 }
@@ -220,29 +257,59 @@ namespace AvaAvaDance.Import
                             Specialize(shader, entry, request.Keywords);
                 }
                 if (approveSelection) ApproveSelection(key);
-                foreach (var item in staged) {
-                    if(byGuid.TryGetValue(item.entry.guid,out var old)){
-                        DiscardVariants(old,false);
+                var prior = new List<(Shader shader, ShaderPackEntry entry)>();
+                foreach (var item in staged)
+                {
+                    if (byGuid.TryGetValue(item.entry.guid, out var old))
+                    {
+                        prior.Add(byName[old.name]);
                         byName.Remove(old.name);
                     }
                     byGuid[item.entry.guid]=item.shader;
                     byName[item.entry.name]=item;
                 }
-                foreach(var previous in superseded){
-                    packs[previous].bundle.Unload(false);
-                    packs.Remove(previous);
-                    selected.Remove(previous);
+                var prepared = bundle;
+                void Finish(bool commit)
+                {
+                    if (commit)
+                    {
+                        foreach (var item in prior)
+                            if (byGuid[item.entry.guid] != item.shader) DiscardVariants(item.shader, false);
+                        foreach (var previous in superseded)
+                        {
+                            packs[previous].bundle.Unload(false);
+                            packs.Remove(previous);
+                            selected.Remove(previous);
+                        }
+                        packs[key] = (prepared, manifest, bytes, ++loadOrder);
+                        Remember(manifest);
+                    }
+                    else
+                    {
+                        foreach (var item in staged)
+                        {
+                            byGuid.Remove(item.entry.guid);
+                            byName.Remove(item.entry.name);
+                            if (!loaded) DiscardVariants(item.shader, true);
+                        }
+                        foreach (var item in prior)
+                        {
+                            byGuid[item.entry.guid] = item.shader;
+                            byName[item.entry.name] = item;
+                        }
+                        if (!loaded && !quitting) prepared.Unload(true);
+                    }
+                    foreach (var stale in compilers.Keys.Where(k => !byName.Values.Any(item => item.entry.variantSource == k)).ToArray())
+                        compilers.Remove(stale);
                 }
-                foreach (var stale in compilers.Keys.Where(k => !byName.Values.Any(item => item.entry.variantSource == k)).ToArray())
-                    compilers.Remove(stale);
-                packs.Add(key, (bundle, manifest, bytes));
+                if (change == null) Finish(true);
+                else change.Finish = Finish;
                 bundle = null;
-                Remember(manifest);
                 return staged.Count;
             }
             finally
             {
-                if (bundle != null)
+                if (bundle != null && !loaded)
                 {
                     foreach (var item in staged) DiscardVariants(item.shader, true);
                     bundle.Unload(true);
@@ -282,11 +349,25 @@ namespace AvaAvaDance.Import
 
         internal Shader ForKeywords(Shader shader, IReadOnlyList<string> keywords)
         {
+            var owner = VariantOwner(shader, out var entry);
+            return owner == null ? shader : owner.Specialize(owner.BaseOf(shader), entry, keywords);
+        }
+
+        ShaderLibrary VariantOwner(Shader shader, out ShaderPackEntry entry)
+        {
             foreach (var local in localSources.Values)
                 if (local.byName.TryGetValue(shader.name, out var source) && source.shader == local.BaseOf(shader))
-                    return local.Specialize(source.shader, source.entry, keywords);
-            return byName.TryGetValue(shader.name, out var item) && item.shader == BaseOf(shader)
-                ? Specialize(item.shader, item.entry, keywords) : shader;
+                {
+                    entry = source.entry;
+                    return local;
+                }
+            if (byName.TryGetValue(shader.name, out var item) && item.shader == BaseOf(shader))
+            {
+                entry = item.entry;
+                return this;
+            }
+            entry = null;
+            return null;
         }
         void ThrowIfDisposed() { if (disposed) throw new ObjectDisposedException(nameof(ShaderLibrary)); }
         /// <summary>Destroy all materials using these shaders before disposing the library.</summary>

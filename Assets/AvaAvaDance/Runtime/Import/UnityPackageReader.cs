@@ -27,6 +27,8 @@ namespace AvaAvaDance.Import
             public string Meta { get; }
             public bool HasAsset => Data != null;
             internal bool HasFile(string extension) => HasAsset && Path.EndsWith(extension, StringComparison.OrdinalIgnoreCase);
+            internal bool IsMaterial => HasFile(".mat") || HasFile(".asset") &&
+                Encoding.UTF8.GetString(Data, 0, Math.Min(Data.Length, 256)).Contains("--- !u!21 &");
             internal PackageAsset(string guid, string path, byte[] data, string meta)
             { Guid = guid; Path = path; Data = data; Meta = meta; }
         }
@@ -95,6 +97,8 @@ namespace AvaAvaDance.Import
                     ParseMemberName(name, type == (byte)'5', out guid, out member);
                     if (!seen.Add(name)) throw Bad("Duplicate tar member.");
                     if (directory) continue;
+                    bool appleDouble = member.StartsWith("._", StringComparison.Ordinal);
+                    if (appleDouble && size > 65536) throw Bad("Oversized AppleDouble metadata.");
                     if (member == "pathname" && size > 4096) throw Bad("Pathname is too long.");
                     byte[] payload = null;
                     if (member == "preview.png")
@@ -119,6 +123,12 @@ namespace AvaAvaDance.Import
                         for (int i = 0; i < padding; i++)
                             if (header[i] != 0) throw Bad("Nonzero tar member padding.");
                     }
+                    if (appleDouble)
+                    {
+                        if (payload.Length < 26 || payload[0] != 0 || payload[1] != 5 || payload[2] != 22 || payload[3] != 7)
+                            throw Bad("Invalid AppleDouble metadata.");
+                        continue;
+                    }
                     Parts parts;
                     if (!entries.TryGetValue(guid, out parts)) entries.Add(guid, parts = new Parts());
                     switch (member)
@@ -136,7 +146,10 @@ namespace AvaAvaDance.Import
                     if (!paths.Add(pair.Value.Path)) throw Bad("Multiple GUIDs use the same asset path.");
                     if (pair.Value.Data == null && pair.Value.Meta == null)
                         throw Bad("GUID entry contains neither asset nor metadata.");
-                    result.Add(new PackageAsset(pair.Key, pair.Value.Path, pair.Value.Data, pair.Value.Meta == null ? null : Decode(pair.Value.Meta)));
+                    byte[] data = LegacyUnityAsset.Decode(pair.Value.Path, pair.Value.Data);
+                    if (data != pair.Value.Data && data.Length > pair.Value.Data.Length)
+                        Count(data.Length - pair.Value.Data.Length, ref expanded);
+                    result.Add(new PackageAsset(pair.Key, pair.Value.Path, data, pair.Value.Meta == null ? null : Decode(pair.Value.Meta)));
                 }
                 result.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
                 return result;
@@ -158,7 +171,8 @@ namespace AvaAvaDance.Import
             {
                 if (member.Length != 0) throw Bad("Only GUID directories are allowed.");
             }
-            else if (member != "asset" && member != "asset.meta" && member != "pathname" && member != "preview.png")
+            else if (member != "asset" && member != "asset.meta" && member != "pathname" && member != "preview.png" &&
+                     member != "._asset" && member != "._asset.meta" && member != "._pathname" && member != "._preview.png")
                 throw Bad("Unexpected Unity package member.");
         }
 

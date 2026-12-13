@@ -78,6 +78,39 @@ namespace AvaAvaDance.Import
             return names;
         }
 
+        internal static Dictionary<string, string> ResolveFbxBoneNames(string[] names, string meta)
+        {
+            var mapping = HumanoidPreview.BoneMap(meta);
+            var missing = mapping.Values.Except(names).ToHashSet();
+            if (missing.Count == 0) return mapping;
+
+            var duplicates = new Dictionary<string, int>();
+            for (int i = 1; i < names.Length; i++)
+            {
+                string name = names[i];
+                if (duplicates.TryAdd(name, 0)) continue;
+                string numbered = name + " " + ++duplicates[name];
+                if (missing.Contains(numbered)) names[i] = numbered;
+            }
+            return mapping;
+        }
+
+        static string SkeletonPrefix(string[] names)
+        {
+            var nodes = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            string prefix = null;
+            foreach (var name in nodes)
+            {
+                if (!name.EndsWith("_Hips", StringComparison.OrdinalIgnoreCase)) continue;
+                string candidate = name.Substring(0, name.Length - "Hips".Length);
+                bool HasLeg(string side) => nodes.Contains(candidate + side + "UpLeg") || nodes.Contains(candidate + side + "UpperLeg");
+                if (!nodes.Contains(candidate + "Spine") || !HasLeg("Left") || !HasLeg("Right")) continue;
+                if (prefix != null) return null;
+                prefix = candidate;
+            }
+            return prefix;
+        }
+
         internal static Dictionary<HumanBodyBones,int> Map(string[] names, Dictionary<string,string> meta)
         {
             var result = new Dictionary<HumanBodyBones,int>();
@@ -91,9 +124,15 @@ namespace AvaAvaDance.Import
             var explicitRoles = result.Keys.ToHashSet();
             var explicitNodes = result.Values.ToHashSet();
             var ambiguous = new HashSet<HumanBodyBones>();
+            string prefix = SkeletonPrefix(names);
             for (int i=0; i<names.Length; i++)
             {
-                string name = names[i].Substring(names[i].LastIndexOf(':')+1).Replace("_","").Replace(" ","");
+                int start = prefix != null && names[i].StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    ? prefix.Length : names[i].LastIndexOf(':') + 1;
+                string name = names[i].Substring(start).Replace("_","").Replace(" ","");
+                if (name.StartsWith("JBipC", StringComparison.Ordinal)) name = name.Substring(5);
+                else if (name.StartsWith("JBipL", StringComparison.Ordinal)) name = "Left" + name.Substring(5);
+                else if (name.StartsWith("JBipR", StringComparison.Ordinal)) name = "Right" + name.Substring(5);
                 if (!aliases.TryGetValue(name, out var id) || explicitRoles.Contains(id) || explicitNodes.Contains(i)) continue;
                 if (!result.TryAdd(id, i)) ambiguous.Add(id);
             }

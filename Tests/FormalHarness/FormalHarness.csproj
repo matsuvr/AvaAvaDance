@@ -18,8 +18,12 @@
     <Compile Include="../../Assets/AvaAvaDance/Runtime/OutputPreset.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/MovieOutputView.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/PasteFeedback.cs" />
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/LegacyUnityAsset.cs" />
+    <Reference Include="AssetsTools.NET" HintPath="../../Assets/Plugins/AssetsTools.NET.dll" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/UnityPackageReader.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/PackageAvatar.cs" />
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/UnityMaterialData.cs" />
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/ModelFileId.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/ShaderPackManifest.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/AvaGlb.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/ProjectResources.cs" />

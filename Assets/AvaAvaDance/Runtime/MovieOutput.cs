@@ -162,6 +162,22 @@ namespace AvaAvaDance
             finally { if (pixels != null) Destroy(pixels); }
         }
 
+        void RenderOutputFrame()
+        {
+            var drafts = props.Where(p => p.Track.HasDraft(evaluationTime))
+                .Select(p => (p.Track, p.Track.Current)).ToArray();
+            try
+            {
+                foreach (var draft in drafts) draft.Track.Seek(evaluationTime);
+                ApplyView();
+                previewCamera.Render();
+            }
+            finally
+            {
+                foreach (var draft in drafts) draft.Track.Preview(draft.Current);
+            }
+        }
+
         string RenderMoviePreview(MovieSettings settings, int width, int height, ref Texture2D image)
         {
             if (exporting) throw new InvalidOperationException("出力中です。");
@@ -182,8 +198,7 @@ namespace AvaAvaDance
                     image = new Texture2D(width, height, TextureFormat.RGB24, false);
                 }
                 ApplyMovieOutputView(target, settings);
-                ApplyView();
-                previewCamera.Render();
+                RenderOutputFrame();
                 RenderTexture.active = target;
                 image.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
                 return Convert.ToBase64String(image.EncodeToPNG());
@@ -280,7 +295,8 @@ namespace AvaAvaDance
             var progress=new Label(); body.Add(progress); cancelExport=false;
             Action(body,"キャンセル",true,()=>cancelExport=true);
             var priorClock=(previousClock,previousSample,renderSeconds,renderDelta,syncedSeconds,syncedDelta,outputDelta);
-            CancelCutDrag(); ClearFinishDrafts();
+            CancelCutDrag();
+            var finishDrafts = CaptureFinishDrafts();
             movieHistory.Dispose();exporting=true; movieError=null;
             int count=(int)Math.Ceiling((last-first+1)*config.fps/30.0);
             string temp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),Guid.NewGuid()+Path.GetExtension(path));
@@ -309,7 +325,11 @@ namespace AvaAvaDance
                 for(int i=0;i<count && movieError==null && !cancelExport;i++) {
                     try { EvaluateAnimation(first+i*30f/config.fps,true); }
                     catch(Exception ex) { movieError=ex.Message; break; }
+                    var backdrop = WaitForBackdropAsync(evaluationTime);
                     yield return null;
+                    while (!backdrop.IsCompleted) yield return null;
+                    try { backdrop.GetAwaiter().GetResult(); }
+                    catch (Exception ex) { movieError = ex.Message; break; }
                     yield return new WaitForEndOfFrame();
                     if(cancelExport)break;
                     try {
@@ -343,6 +363,7 @@ namespace AvaAvaDance
                 (previousClock,previousSample,renderSeconds,renderDelta,syncedSeconds,syncedDelta,outputDelta)=priorClock;
                 ResizePreview(); UpdateBackdrop(); ForEachActor(calculationOrder,InvalidateDynamics);
                 Seek(frame);
+                RestoreFinishDrafts(finishDrafts);
                 for(int i=0;i<tracks.Length;i++)tracks[i].Restore(drafts[i]);
                 RefreshRigPreview(); RestoreSolvedPose(); ApplyView(); SyncControls(); CloseDialog();
             }

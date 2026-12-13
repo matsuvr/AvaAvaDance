@@ -39,16 +39,18 @@ namespace AvaAvaDance.Import
             return new Version(version.Major, version.Minor, Math.Max(0, version.Build));
         }
 
-        public static async Task<string> Install(byte[] config, string engine, string root, CancellationToken token, Func<string,Task> prepare = null)
+        public static async Task<string> Install(byte[] config, string engine, string root, CancellationToken token, Func<string,Task> prepare = null,
+            Func<string,string,Task<bool>> confirm = null, string cache = null)
         {
             using var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("AvaAvaDance/1.0");
             return await Install(config, engine, root, (url, limit, cancellation) =>
-                OfficialShaderCatalog.Get(client, url, limit, TimeSpan.FromMinutes(3), cancellation), token, prepare).ConfigureAwait(false);
+                OfficialShaderCatalog.Get(client, url, limit, TimeSpan.FromMinutes(3), cancellation), token, prepare, confirm, cache).ConfigureAwait(false);
         }
 
         internal static async Task<string> Install(byte[] config, string engine, string root,
-            Func<string, int, CancellationToken, Task<byte[]>> get, CancellationToken token, Func<string,Task> prepare = null)
+            Func<string, int, CancellationToken, Task<byte[]>> get, CancellationToken token, Func<string,Task> prepare = null,
+            Func<string,string,Task<bool>> confirm = null, string cache = null)
         {
             var request = Json(config, 64 * 1024);
             var dependencies = request["vpmDependencies"] as JObject;
@@ -67,9 +69,7 @@ namespace AvaAvaDance.Import
             if (request["minimumUnity"] != null && UnityVersion((string)request["minimumUnity"]) > unity)
                 throw new InvalidDataException("このインストーラーには新しい Unity バージョンが必要です。");
             token.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(root);
-            using var installLock = new FileStream(Path.Combine(root, LilToon + ".lock"), FileMode.OpenOrCreate,
-                FileAccess.Write, FileShare.None, 4096, FileOptions.DeleteOnClose);
+            using var install = new PendingInstall(root);
             var index = Json(await get(OfficialRepository, IndexLimit, token).ConfigureAwait(false), IndexLimit);
             var versions = index["packages"]?[LilToon]?["versions"] as JObject;
             JObject latest = null;
@@ -93,63 +93,118 @@ namespace AvaAvaDance.Import
             if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme != Uri.UriSchemeHttps ||
                 !Regex.IsMatch(checksum ?? "", @"\A[0-9a-fA-F]{64}\z"))
                 throw new InvalidDataException("公式 VPM の配布 URL または SHA-256 が不正です。");
-            var bytes = await get(url, ArchiveLimit, token).ConfigureAwait(false);
+            string selected = newest.ToString();
+            if (!await Approved(root, selected, checksum, confirm).ConfigureAwait(false)) return null;
+            token.ThrowIfCancellationRequested();
+            string path = cache == null ? null : Path.Combine(cache, LilToon + "-" + selected + "-" + checksum + ".zip");
+            bool cached = path != null && OfficialShaderCatalog.Matches(path, checksum, ArchiveLimit);
+            var bytes = cached ? BoundedFile.Read(path, ArchiveLimit) : await get(url, ArchiveLimit, token).ConfigureAwait(false);
             if (bytes.Length > ArchiveLimit || !string.Equals(OfficialShaderCatalog.Hash(bytes), checksum, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("公式 VPM の SHA-256 とダウンロードした ZIP が一致しません。");
-            string selected = newest.ToString();
-            await Task.Run(() => InstallArchive(bytes, selected, root, token, prepare), token).ConfigureAwait(false);
+            await Task.Run(async () =>
+            {
+                string stage = install.CreateStage();
+                Extract(bytes, selected, stage, token);
+                File.WriteAllText(Path.Combine(stage, "AvaAvaDance.sha256"), checksum);
+                if (prepare != null) await prepare(stage).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                install.Commit();
+            }, token).ConfigureAwait(false);
+            if (path != null && !cached)
+            {
+                try
+                {
+                    Directory.CreateDirectory(cache);
+                    AtomicFile.Write(path, temp => File.WriteAllBytes(temp, bytes));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
             return selected;
         }
 
-        static async Task InstallArchive(byte[] bytes, string version, string root, CancellationToken token, Func<string,Task> prepare)
+        static FileStream Lock(string root)
         {
-            string destination = Path.Combine(root, LilToon);
-            string stage = destination + ".installing", previous = destination + ".previous";
-            if (Directory.Exists(previous))
-            {
-                if (Directory.Exists(destination)) Directory.Delete(previous, true);
-                else Directory.Move(previous, destination);
-            }
-            if (Directory.Exists(stage)) Directory.Delete(stage, true);
-            Directory.CreateDirectory(stage);
+            Directory.CreateDirectory(root);
+            return new FileStream(Path.Combine(root, LilToon + ".lock"), FileMode.OpenOrCreate,
+                FileAccess.Write, FileShare.None, 4096, FileOptions.DeleteOnClose);
+        }
+
+        internal static string InstalledVersion(string root)
+        {
+            string manifest = Path.Combine(root, LilToon, "package.json");
+            return File.Exists(manifest) ? LocalVersion(BoundedFile.Read(manifest, 65536)) : null;
+        }
+
+        static Task<bool> Approved(string root, string version, string checksum, Func<string,string,Task<bool>> confirm)
+        {
+            string previous = InstalledVersion(root);
+            if (confirm == null || previous == null) return Task.FromResult(true);
+            string receipt = Path.Combine(root, LilToon, "AvaAvaDance.sha256");
+            string priorHash = File.Exists(receipt) ? Utf8.GetString(BoundedFile.Read(receipt, 64)) : null;
+            return previous == version && string.Equals(checksum, priorHash, StringComparison.OrdinalIgnoreCase)
+                ? Task.FromResult(true) : confirm(previous, version);
+        }
+
+        internal static string LocalVersion(byte[] manifest)
+        {
+            var identity = Json(manifest, 65536);
+            string version = (string)identity["version"];
+            if ((string)identity["name"] != LilToon || !Regex.IsMatch(version ?? "", @"\A\d+\.\d+\.\d+\z"))
+                throw new InvalidDataException("lilToon の package.json を確認してください。");
+            return version;
+        }
+
+        internal static async Task<PendingInstall> PrepareLocal(byte[] manifest, string checksum, string root, CancellationToken token,
+            Func<string,Task> prepare, Func<string,string,Task<bool>> confirm)
+        {
+            string version = LocalVersion(manifest);
+            var install = new PendingInstall(root);
             try
             {
-                using var zip = new ZipArchive(new MemoryStream(bytes, false), ZipArchiveMode.Read);
-                if (zip.Entries.Count > 8192) throw new InvalidDataException("VPM ZIP の項目数が多すぎます。");
-                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                long remaining = ExpandedLimit;
-                var buffer = new byte[65536];
-                foreach (var entry in zip.Entries)
+                if (!await Approved(root, version, checksum, confirm).ConfigureAwait(false))
                 {
-                    token.ThrowIfCancellationRequested();
-                    bool directory = entry.FullName.EndsWith("/", StringComparison.Ordinal);
-                    string relative = directory ? entry.FullName.Substring(0, entry.FullName.Length - 1) : entry.FullName;
-                    if (relative.Contains("\\") || relative.Split('/').Any(s => s == "" || s == "." || s == ".." || s.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) ||
-                        !names.Add(relative) || ((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000)
-                        throw new InvalidDataException("VPM ZIP に不正なパスがあります。");
-                    string path = BoundedFile.ResolveRelative(stage, stage, relative);
-                    if (directory) { Directory.CreateDirectory(path); continue; }
-                    if (entry.Length > remaining) throw new InvalidDataException("VPM ZIP の展開サイズが上限を超えました。");
-                    Directory.CreateDirectory(Path.GetDirectoryName(path));
-                    using var input = entry.Open();
-                    using var output = new FileStream(path, FileMode.CreateNew);
-                    int count;
-                    while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        if ((remaining -= count) < 0 || output.Length + count > entry.Length)
-                            throw new InvalidDataException("VPM ZIP の展開サイズが不正です。");
-                        output.Write(buffer, 0, count);
-                    }
-                    if (output.Length != entry.Length) throw new InvalidDataException("VPM ZIP が途中で終了しました。");
+                    install.Dispose();
+                    return null;
                 }
-                var identity = Json(BoundedFile.Read(Path.Combine(stage, "package.json"), 64 * 1024), 64 * 1024);
-                if ((string)identity["name"] != LilToon || (string)identity["version"] != version ||
-                    (string)identity["repo"] != OfficialRepository)
-                    throw new InvalidDataException("ZIP の package.json が公式 VPM の配布情報と一致しません。");
+                await Task.Run(() =>
+                {
+                    string stage = install.CreateStage();
+                    File.WriteAllBytes(Path.Combine(stage, "package.json"), manifest);
+                    File.WriteAllText(Path.Combine(stage, "AvaAvaDance.sha256"), checksum);
+                    return prepare(stage);
+                }, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                if(prepare!=null)await prepare(stage).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
+                return install;
+            }
+            catch { install.Dispose(); throw; }
+        }
+
+        internal sealed class PendingInstall : IDisposable
+        {
+            readonly FileStream installLock;
+            readonly string destination, stage, previous;
+            internal PendingInstall(string root)
+            {
+                destination = Path.Combine(root, LilToon);
+                stage = destination + ".installing";
+                previous = destination + ".previous";
+                installLock = Lock(root);
+            }
+
+            internal string CreateStage()
+            {
+                if (Directory.Exists(previous))
+                {
+                    if (Directory.Exists(destination)) Directory.Delete(previous, true);
+                    else Directory.Move(previous, destination);
+                }
+                if (Directory.Exists(stage)) Directory.Delete(stage, true);
+                Directory.CreateDirectory(stage);
+                return stage;
+            }
+
+            internal void Commit()
+            {
                 if (Directory.Exists(destination)) Directory.Move(destination, previous);
                 try { Directory.Move(stage, destination); }
                 catch
@@ -157,9 +212,53 @@ namespace AvaAvaDance.Import
                     if (Directory.Exists(previous)) Directory.Move(previous, destination);
                     throw;
                 }
-                if (Directory.Exists(previous)) Directory.Delete(previous, true);
+                try { if (Directory.Exists(previous)) Directory.Delete(previous, true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
-            finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
+
+            public void Dispose()
+            {
+                try { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
+                finally { installLock.Dispose(); }
+            }
+        }
+
+        static void Extract(byte[] bytes, string version, string stage, CancellationToken token)
+        {
+            using var zip = new ZipArchive(new MemoryStream(bytes, false), ZipArchiveMode.Read);
+            if (zip.Entries.Count > 8192) throw new InvalidDataException("VPM ZIP の項目数が多すぎます。");
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            long remaining = ExpandedLimit;
+            var buffer = new byte[65536];
+            foreach (var entry in zip.Entries)
+            {
+                token.ThrowIfCancellationRequested();
+                bool directory = entry.FullName.EndsWith("/", StringComparison.Ordinal);
+                string relative = directory ? entry.FullName.Substring(0, entry.FullName.Length - 1) : entry.FullName;
+                if (relative.Contains("\\") || relative.Split('/').Any(s => s == "" || s == "." || s == ".." || s.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) ||
+                    !names.Add(relative) || ((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000)
+                    throw new InvalidDataException("VPM ZIP に不正なパスがあります。");
+                string path = BoundedFile.ResolveRelative(stage, stage, relative);
+                if (directory) { Directory.CreateDirectory(path); continue; }
+                if (entry.Length > remaining) throw new InvalidDataException("VPM ZIP の展開サイズが上限を超えました。");
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                using var input = entry.Open();
+                using var output = new FileStream(path, FileMode.CreateNew);
+                int count;
+                while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if ((remaining -= count) < 0 || output.Length + count > entry.Length)
+                        throw new InvalidDataException("VPM ZIP の展開サイズが不正です。");
+                    output.Write(buffer, 0, count);
+                }
+                if (output.Length != entry.Length) throw new InvalidDataException("VPM ZIP が途中で終了しました。");
+            }
+            var identity = Json(BoundedFile.Read(Path.Combine(stage, "package.json"), 64 * 1024), 64 * 1024);
+            if ((string)identity["name"] != LilToon || (string)identity["version"] != version ||
+                (string)identity["repo"] != OfficialRepository)
+                throw new InvalidDataException("ZIP の package.json が公式 VPM の配布情報と一致しません。");
+            token.ThrowIfCancellationRequested();
         }
     }
 }

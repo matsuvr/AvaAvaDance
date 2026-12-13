@@ -10,6 +10,8 @@
     <Reference Include="Newtonsoft.Json" HintPath="$(MSBuildToolsPath)/Newtonsoft.Json.dll" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/AvaGlb.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/ProjectResources.cs" />
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/LegacyUnityAsset.cs" />
+    <Reference Include="AssetsTools.NET" HintPath="../../Assets/Plugins/AssetsTools.NET.dll" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/Import/UnityPackageReader.cs" />
   </ItemGroup>
 </Project>

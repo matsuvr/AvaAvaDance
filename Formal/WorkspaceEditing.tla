@@ -91,6 +91,7 @@ KeyBudget ==
 
 WellFormed ==
     /\ saved \in [Frames -> [Destinations -> Pose]] /\ draft \in Pose
+    /\ history.oldDraft \in Pose /\ history.newDraft \in Pose
     /\ gesture # NoGesture => <<gesture.frame, gesture.target>> = <<frame, destination>>
     /\ history # NoHistory => saved = (IF history.undone THEN history.before ELSE history.after)
 
@@ -105,6 +106,7 @@ Editing ==
           /\ ((~gesture.auto \/ ~writable \/ ~ok) => saved' = saved)
     /\ \A axes \in (SUBSET Channels) \ {{}} : RegisterChannels(axes) =>
           /\ OnlyCurrentKey
+          /\ history'.oldDraft = draft /\ history'.newDraft = draft
           /\ \A a \in Channels :
                  /\ saved'[frame][destination][a] = (IF a \in axes THEN draft[a] ELSE CurrentKey[a])
                  /\ draft'[a] = draft[a]

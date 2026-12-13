@@ -12,10 +12,13 @@ namespace Ava.LyricVideo
     {
         [DataMember] public int Frame;
         [DataMember] public string Text;
-        [DataMember] public int X, Y, Size, Opacity, Rgb;
+        [DataMember(EmitDefaultValue = false)] public string FontName;
+        [DataMember] public float X, Y, Size, Opacity;
+        [DataMember] public int Rgb;
 
         public static LyricKey Blank => new LyricKey { Text = "", X = 50, Y = 82, Size = 6, Opacity = 100, Rgb = 0xffffff };
         public bool Valid(int limit) => Frame >= 0 && Frame <= limit && Text != null && Text.Length <= 4096 &&
+            (FontName == null || FontName.Length is > 0 and <= 256) &&
             X >= 0 && X <= 100 && Y >= 0 && Y <= 100 && Size >= 1 && Size <= 40 &&
             Opacity >= 0 && Opacity <= 100 && Rgb >= 0 && Rgb <= 0xffffff;
     }
@@ -80,8 +83,8 @@ namespace Ava.LyricVideo
         {
             var key = Sample(frame, out var x, out var y, out var size, out var opacity);
             key.Frame = (int)Math.Round(frame);
-            key.X = (int)Math.Round(x); key.Y = (int)Math.Round(y);
-            key.Size = (int)Math.Round(size); key.Opacity = (int)Math.Round(opacity);
+            key.X = x; key.Y = y;
+            key.Size = size; key.Opacity = opacity;
             return key;
         }
     }

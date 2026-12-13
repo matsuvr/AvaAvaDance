@@ -36,6 +36,7 @@ namespace UnityEngine
         public Vector3 position;
         public Quaternion rotation = Quaternion.identity;
         public static implicit operator bool(Transform t) => t != null;
+        public bool IsChildOf(Transform other) => this == other || parent != null && parent.IsChildOf(other);
         public Vector3 TransformPoint(Vector3 p) => p;
         public Vector3 InverseTransformPoint(Vector3 p) => p;
     }
@@ -82,7 +83,8 @@ namespace AvaAvaDance
         public long Revision => 0;
         public string ActiveLayer => null;
         public string ActiveClip => null;
-        public bool HasDraft(int at) => throw new NotSupportedException();
+        public int DraftFrame = -1;
+        public bool HasDraft(int at) => at == DraftFrame;
         public string Name;
         public object CurrentValue;
         public virtual void Restore(object value) { CurrentValue = value; }
@@ -107,6 +109,7 @@ namespace AvaAvaDance
         {
             public GameObject avatar = new GameObject { transform = new Transform { name = "Avatar" } };
             public List<BoneBinding> bones = new List<BoneBinding>();
+            public List<(Transform Tip, BoneBinding Handle)> ikChains = new();
             public List<MotionTrack> modelTracks = new List<MotionTrack>();
             public MotionTrack<SwitchPose> modelSwitch;
             public Dictionary<HumanBodyBones, Transform> humanBones;
@@ -119,9 +122,15 @@ namespace AvaAvaDance
             public Dictionary<Transform,Vector3> bindPositions=new();
             public Matrix hipsParentInverse;
         }
-        sealed class KeyChange { public MotionTrack Track; public int Frame, DocumentFrame; public object Before, After, PreviousDraft; public bool IsDraft; public Action<MotionTrack, bool> Replay; }
+        sealed class Prop { }
+        sealed class KeyChange { public MotionTrack Track; public int Frame, DocumentFrame; public object Before, After, PreviousDraft; public bool IsDraft; public Action<MotionTrack, bool> Replay; public Prop Placement; }
         sealed class Label { public string text; }
         Actor actor = new Actor();
+        readonly List<MotionTrack> compositionTracks = new();
+        IEnumerable<(string owner, MotionTrack track)> EditableTracks()
+        {
+            foreach (var track in actor.modelTracks) yield return ("model", track);
+        }
         readonly List<BoneBinding> boneSelection = new List<BoneBinding>();
         readonly Stack<KeyChange[]> undo = new Stack<KeyChange[]>(), redo = new Stack<KeyChange[]>();
         readonly Label status = new Label();

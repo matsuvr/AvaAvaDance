@@ -147,9 +147,10 @@ namespace AvaAvaDance
             }
             if (hasRig)
             {
-                var facing = Quaternion.Inverse(owner.humanForward);
+                var unplace = owner.placementRoot ? Quaternion.Inverse(owner.placementRoot.rotation) : Quaternion.identity;
+                var facing = Quaternion.Inverse(owner.humanForward) * unplace;
                 var root = owner.avatar.transform;
-                float unit = owner.vrm != null ? 1f/root.lossyScale.y : 1f/owner.hipsHeight;
+                float unit = owner.vrm != null ? 1f / root.lossyScale.y : 1f / (owner.hipsHeight * owner.placementScale);
                 var indices = human.Select((h, i) => (h.Value, i)).ToDictionary(k => k.Value, k => k.i);
                 var parents = new int[human.Length];
                 var rotations = human.Select(_ => new RotationSamples()).ToArray();
@@ -166,8 +167,7 @@ namespace AvaAvaDance
                     while (parent != null && !indices.ContainsKey(parent)) parent = parent.parent;
                     parents[i] = parent == null ? -1 : indices[parent];
                     var rest = owner.bindPositions[joint] - (parent == null ? Vector3.zero : owner.bindPositions[parent]);
-                    var name = id.ToString().Replace("ThumbProximal", "ThumbMetacarpal").Replace("ThumbIntermediate", "ThumbProximal");
-                    name = char.ToLowerInvariant(name[0]) + name.Substring(1);
+                    var name = Import.GltfAvatar.BoneName(id);
                     NodeRef(name, Node(name, facing * root.TransformVector(rest) * unit));
                     if (parents[i] < 0) roots.Add(i);
                 }

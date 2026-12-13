@@ -40,10 +40,17 @@ Close == /\ phase \in {"failed","complete"} /\ phase' = "idle" /\ UNCHANGED <<se
 Import(m,s) == /\ phase = "idle" /\ desired' = [desired EXCEPT ![m] = s]
                /\ bound' = [bound EXCEPT ![m] = IF s \in loaded THEN s ELSE 0]
                /\ actor' = m /\ UNCHANGED <<phase,loaded,receipts,request>>
+SelectShader(m,s) == /\ phase = "idle" /\ s \in loaded
+                     /\ desired' = [desired EXCEPT ![m] = s]
+                     /\ bound' = [bound EXCEPT ![m] = s]
+                     /\ UNCHANGED <<phase,loaded,receipts,actor,request>>
 Next == (\E s \in Shaders : Begin(s)) \/ Accept \/ VerifyPack \/ Install \/ Remember \/ RestoreSelection
         \/ Fail \/ Close \/ (\E i \in {1,2} : CheckSource(i)) \/ (\E m \in Models : Apply(m))
-        \/ (\E m \in Models, s \in Shaders : Import(m,s))
+        \/ (\E m \in Models, s \in Shaders : Import(m,s) \/ SelectShader(m,s))
 Spec == Init /\ [][Next]_vars
+SelectedOnly == [][(\A m \in Models, s \in Shaders : SelectShader(m,s) =>
+                    /\ bound'[m] = s /\ s \in loaded /\ actor' = actor
+                    /\ \A n \in Models \ {m} : bound'[n] = bound[n])]_vars
 CorrectMaterial == \A m \in Models : bound[m] = 0 \/ (bound[m] = desired[m] /\ bound[m] \in loaded)
 VerifiedInstall == phase # "idle" /\ pack \in loaded \ priorLoaded =>
                    approved /\ payloadOK /\ checked = Sources(pack)

@@ -45,7 +45,7 @@ namespace AvaAvaDance
         {
             var overlay = root.Q(className: CommandMenuBuilder.PopupClass);
             if (overlay != null) return overlay;
-            foreach (var candidate in new[] { importDialog, modal, menuLayer })
+            foreach (var candidate in new[] { modal, importDialog, menuLayer })
                 if (candidate != null && root.Contains(candidate)) return candidate;
             return root;
         }
@@ -356,6 +356,11 @@ namespace AvaAvaDance
             var kind = (string)args["kind"];
             bool key = action == "input" && (kind == "keyDown" || kind == "keyUp");
             WorkspaceNode e;
+            if ((action == "drop" || action == "package.drop") && args["paths"] is JArray { Count: > 1 })
+            {
+                status.text = AnimationLabel("ファイルは1件ずつドロップしてください。", "Drop one file at a time.");
+                return;
+            }
             if (action == "package.drop" && name == "main" && root == main && active == main && id == 0)
             {
                 string path = (string)args["path"];
@@ -406,28 +411,36 @@ namespace AvaAvaDance
             if (action == "drop")
             {
                 if (!AcceptsMotionDrop(e) || importing || shaderInstalling || exporting || physicsBaking || importDialog != null || active != root) return;
-                foreach (string path in args["paths"]?.Values<string>() ?? Enumerable.Empty<string>())
+                var point = new Vector2((float?)args["x"] ?? 0, (float?)args["y"] ?? 0);
+                int dropFrame = e == viewport || point.x < NameWidth ? frame : TimeAt(point.x, e == floatingTime?.Board ? floatingTime : null);
+                string path = args["paths"]?.Values<string>().FirstOrDefault();
+                if (string.IsNullOrEmpty(path) || !System.IO.Path.IsPathRooted(path)) return;
+                if (UnsupportedMmdFile(path))
                 {
-                    if (string.IsNullOrEmpty(path) || !System.IO.Path.IsPathRooted(path)) continue;
-                    bool package = path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase);
-                    if (package)
-                    {
-                        ImportPickedPackage(path, e, windowDrop: true);
-                        break;
-                    }
-                    if (IsMotionMaterialPath(path))
-                    {
-                        OpenMotionMaterial(path);
-                        break;
-                    }
-                    if (e != viewport) continue;
-                    if (FindModelEffect(path) != null) { ImportModelEffect(path); continue; }
-                    if (IsVrm(path) || IsController(path))
-                    {
-                        ImportPickedPackage(path);
-                        break;
-                    }
+                    status.text = UnsupportedMmdMessage;
+                    return;
                 }
+                Actor dropOwner = e.userData as Actor;
+                if (e == viewport && args["x"] != null && IsMotionMaterialPath(path))
+                    PickSceneTrack(point, out dropOwner, out _, includeRig: false);
+                if (path.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase))
+                    ImportPickedPackage(path, e, windowDrop: true, drop: (dropOwner, dropFrame));
+                else if (e == viewport && IsSceneModelPath(path))
+                    DropSceneModel(path, dropOwner);
+                else if (IsMotionMaterialPath(path))
+                    OpenMotionMaterial(path, null, (dropOwner, dropFrame));
+                else if (e != viewport)
+                    status.text = AnimationLabel("ここにはモーションまたはポーズをドロップしてください。モデルや小物はビューポートで読み込めます。",
+                        "Drop a motion or pose here. Drop avatars and props on the viewport.");
+                else if (path.EndsWith(".x", StringComparison.OrdinalIgnoreCase))
+                {
+                    StopPlayback();
+                    try { ImportAccessoryFile(path); }
+                    catch (Exception error) { ReportActionError("読込中止: ", error); }
+                }
+                else if (FindModelEffect(path) != null || Import.GltfAvatar.Supports(path) || IsController(path))
+                    ImportPickedPackage(path);
+                else status.text = AnimationLabel("このファイルはビューポートに読み込めません。", "This file cannot be opened in the viewport.");
                 return;
             }
             if (action == "input")
@@ -462,6 +475,7 @@ namespace AvaAvaDance
                 args["value"] = Mathf.RoundToInt((float)args["value"]);
             if (action == "activate" || action == "set")
                 mainKeyArea = KeyArea(e) ?? "全体";
+            if (action == "focus" && e is FloatField) SelectChannel(ContextChannel(e));
             ApplyControl(e, args);
         }
     }

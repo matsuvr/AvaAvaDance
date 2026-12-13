@@ -26,6 +26,11 @@ static class Program
         Check(invalid.x == 0 && invalid.y == 0 && invalid.scale == 1, "invalid input identity");
         var bounded = BackdropPlacement.Normalized(new BackdropPlacement { x = 20, y = -20, scale = 1000 });
         Check(bounded.x == 10 && bounded.y == -10 && bounded.scale == 100, "bounds");
+        Check(BackdropPlacement.VideoFrame(-1, 30, 90) == 0, "before video");
+        Check(BackdropPlacement.VideoFrame(1.0 / 60, 30, 90) == 1, "nearest video frame at half step");
+        Check(BackdropPlacement.VideoFrame(.5, 30000.0 / 1001, 90) == 15, "NTSC video");
+        Check(BackdropPlacement.VideoFrame(3, 30, 90) == 89, "hold the last decoded frame at exact duration");
+        Check(BackdropPlacement.VideoFrame(3, 24, 0) == 72, "stream without a reported frame count");
         Console.WriteLine($"PASS: {checks} media placement assertions");
     }
 }

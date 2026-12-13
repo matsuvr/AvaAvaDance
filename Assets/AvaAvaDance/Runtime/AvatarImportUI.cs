@@ -27,7 +27,7 @@ namespace AvaAvaDance
             SetupShaders();
             loadButton = model.Query<Button>().First(b => b.text == "読込");
             loadButton.SetEnabled(true);
-            loadButton.tooltip = "VRM または unitypackage のアバター、エフェクトの制御モデルを読み込みます";
+            loadButton.tooltip = "VRM、glTF / GLB、unitypackage の Humanoid アバター、エフェクトの制御モデルを読み込みます";
             loadButton.clicked += PickPackage;
             removeButton = model.Query<Button>().First(b => b.text == "削除");
             removeButton.tooltip = "読み込んだ表示モデルを削除";
@@ -41,16 +41,18 @@ namespace AvaAvaDance
 
         private void PickPackage() => ImportPickedPackage(null);
 
-        private async void ImportPickedPackage(string droppedFile, WorkspaceNode dropTarget = null, bool windowDrop = false)
+        private async void ImportPickedPackage(string droppedFile, WorkspaceNode dropTarget = null, bool windowDrop = false,
+            (Actor owner, int? frame) drop = default)
         {
             if (importing || shaderInstalling) return;
             try
             {
-                string path = droppedFile ?? PackageFileDialog.Open("モデルを選択", string.Join(";",new[]{"unitypackage","vrm","avaeffect"}.Concat(modelEffectFormats.Values.SelectMany(f=>f.Extensions))));
+                string path = droppedFile ?? PackageFileDialog.Open("モデルを選択", string.Join(";",new[]{"unitypackage","vrm","gltf","glb","avaeffect"}.Concat(modelEffectFormats.Values.SelectMany(f=>f.Extensions))));
                 if (string.IsNullOrEmpty(path)) return;
+                if (UnsupportedMmdFile(path)) { status.text = UnsupportedMmdMessage; return; }
                 importing = true; loadButton.SetEnabled(false);
                 if(FindModelEffect(path)!=null){ImportModelEffect(path);return;}
-                if (IsVrm(path) || IsController(path))
+                if (GltfAvatar.Supports(path) || IsController(path))
                 {
                     status.text = "モデル読込中…";
                     await ImportModelFileAsync(path);
@@ -60,7 +62,8 @@ namespace AvaAvaDance
                 var assets = await Task.Run(() => UnityPackageReader.Read(path));
                 if (this == null) return;
                 var installer = assets.FirstOrDefault(a => a.Path == VpmInstaller.ConfigPath);
-                if (installer != null && !assets.Any(a => a.HasFile(".fbx") || a.HasFile(".anim")))
+                if (installer != null && !assets.Any(a => a.HasFile(".fbx") || a.HasFile(".anim")) &&
+                    !await Task.Run(() => UnityMeshAvatar.Choices(assets).Any()))
                 {
                     status.text = await InstallVpm(installer);
                     return;
@@ -77,32 +80,36 @@ namespace AvaAvaDance
                 }
                 if (dropTarget != null && dropTarget != viewport)
                 {
-                    OpenMotionMaterial(path, assets);
+                    OpenMotionMaterial(path, assets, drop);
                     return;
                 }
                 if (dropTarget == viewport && drawOrder.Count > 0)
                 {
                     ShowDialog(Path.GetFileName(path), out var body);
-                    Action(body, AnimationLabel("モーション素材として挿入", "Insert motion material"), true, () => { CloseDialog(); OpenMotionMaterial(path, assets); });
+                    Action(body, AnimationLabel("モーション素材として挿入", "Insert motion material"), true, () => { CloseDialog(); OpenMotionMaterial(path, assets, drop); });
                     Action(body, AnimationLabel("アバターとして読み込む", "Import avatar"), true, () => { CloseDialog(); ImportPickedPackage(path); });
                     Action(body, AnimationLabel("キャンセル", "Cancel"), true, CloseDialog);
                     return;
                 }
-                var models = assets.Where(a => a.HasFile(".fbx"))
-                    .OrderByDescending(a => a.Data.Length)
-                    .ThenBy(a => a.Path, StringComparer.Ordinal)
-                    .ToList();
-                if (models.Count == 0) throw new InvalidDataException("パッケージ内に FBX がありません。prefab / .asset 単独のモデルは未対応です。");
-                var choices=await Task.Run(()=>PackageAvatar.Choices(assets,models));
-                if(this!=null)ShowModelSelection(assets, choices);
+                var choices = await Task.Run(() => PackageAvatar.Choices(assets, assets.Where(IsHumanoidFbx))
+                    .Concat(UnityMeshAvatar.Choices(assets))
+                    .GroupBy(choice => choice.Prefab ?? choice.Model).Select(group => group.First()).ToList());
+                if (choices.Count == 0) throw new InvalidDataException("パッケージ内に Humanoid FBX、VRM、またはスキン付き Mesh を参照する Prefab がありません。");
+                if (this != null) ShowModelSelection(assets, choices);
             }
             catch (Exception ex) { if (this != null) ReportActionError("読込中止: ", ex); }
             finally { importing = false; if (loadButton != null) loadButton.SetEnabled(true); }
         }
 
+        static bool IsHumanoidFbx(UnityPackageReader.PackageAsset model) =>
+            model.HasFile(".fbx") && FbxNative.HasModelImporter(model.Meta) &&
+            Regex.IsMatch(model.Meta, @"(?m)^  animationType: 3[ \t]*\r?$") &&
+            !Regex.IsMatch(model.Meta, @"(?m)^  avatarSetup: 0[ \t]*\r?$");
+
         internal static bool IsShaderPackageDrop(List<UnityPackageReader.PackageAsset> assets,bool acceptMixed)
         {
             if (!assets.Any(asset => asset.HasFile(".shader")) || assets.Any(asset => asset.HasFile(".anim"))) return false;
+            if (UnityMeshAvatar.Choices(assets).Any()) return false;
             var models = assets.Where(asset => asset.HasFile(".fbx")).ToArray();
             if (models.Length == 0) return true;
             return acceptMixed && PackageAvatar.Choices(assets,models).All(choice => choice.Prefab == null) &&
@@ -119,10 +126,10 @@ namespace AvaAvaDance
             var list = new ScrollView(ScrollViewMode.Vertical);
             list.AddToClassList("fbx-list");
             importDialog.Add(list);
-            var choice = new RadioButtonGroup(null, models.Select(m => m.Label).ToList());
+            var choice = new RadioButtonGroup(null, models.Select(m => m.Model.HasFile(".fbx") ? m.Label : m.Model.Path).ToList());
             list.Add(choice);
             choice.value = 0;
-            var warning = new Label("FBXに対応するprefabから、髪や衣装のPhysBone設定を読み取ります。\n利用・変換が許可されたアバターのみ読み込んでください。"); importDialog.Add(warning);
+            var warning = new Label("利用・変換が許可されたアバターのみ読み込んでください。"); importDialog.Add(warning);
             var consent = new Toggle("このアプリで利用できるアバターです"); importDialog.Add(consent);
             var row = Box(importDialog, "import-actions", "row");
             var load = new Button(async () =>
@@ -133,11 +140,12 @@ namespace AvaAvaDance
                     var selected=models[choice.value];
                     importing = true;
                     importDialog.SetEnabled(false);
-                    await ImportPackageAvatarAsync(selected.Model, assets, selected.Prefab, true);
+                    status.text = "モデル読込中…";
+                    await ImportModelAsync(selected.Model, assets, selected.Prefab);
                     importDialog.RemoveFromHierarchy(); importDialog = null;
                     ShowImportDependencies(actor);
                 }
-                catch (Exception ex) { ReportActionError("FBX 読込失敗: ", ex); }
+                catch (Exception ex) { ReportActionError("アバター読込失敗: ", ex); }
                 finally { importing = false; importDialog?.SetEnabled(true); }
             }) { text = "読み込む" }; load.SetEnabled(false); row.Add(load);
             consent.RegisterValueChangedCallback(e => load.SetEnabled(e.newValue));
@@ -145,80 +153,222 @@ namespace AvaAvaDance
             status.text = models.Count + " 件の読込候補を検出。パッケージ内のコードは実行しません。";
         }
 
-        private async Task ImportPackageAvatarAsync(UnityPackageReader.PackageAsset model,List<UnityPackageReader.PackageAsset> assets,
-            UnityPackageReader.PackageAsset prefab,bool requireHumanoid)
+        private async Task PreparePackageShadersAsync(List<UnityPackageReader.PackageAsset> assets,
+            HashSet<string> needed, ModelShaderImport stage)
         {
-            var sources = new HashSet<string>(assets.Where(a => a.HasFile(".shader"))
-                .Select(a => a.Guid),StringComparer.OrdinalIgnoreCase);
-            if (sources.Count > 0)
+            try { await CompilePackageShaders(assets, needed, stage); }
+            catch (InvalidDataException ex) when (ex.Message.Contains("X1507") || ex.Message.Contains(" needs UsePass "))
             {
-                var bindings = AvatarMaterialBindings.Read(model,prefab);
-                var referenced = new HashSet<string>(bindings.Remaps.Values,StringComparer.OrdinalIgnoreCase);
-                foreach (var slots in bindings.Renderers.Values.Where(s => s != null && s.Visible))
-                    referenced.UnionWith(slots.Materials);
-                var needed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var asset in assets.Where(a => a.HasFile(".mat") &&
-                    (referenced.Count == 0 || referenced.Contains(a.Guid))))
+                foreach (var source in assets.Where(a => a.HasFile(".shader") && needed.Contains(a.Guid)))
                 {
-                    UnityMaterialData material;
-                    try { material = ParsePackageMaterial(asset); }
-                    catch (InvalidDataException) { continue; }
-                    if (sources.Contains(material.ShaderGuid)) needed.Add(material.ShaderGuid);
+                    var active = shaderLibrary.Resolve(source.Guid);
+                    if (active == null) continue;
+                    var digest = shaderLibrary.GetEntry(active.name)?.variantSource;
+                    string cache = Path.Combine(WorkspacePreferences.VpmDirectory, "CompilerHeaders", "VariantSources");
+                    if (!ShaderVariantSources.MatchesShader(cache, digest, source))
+                        throw new InvalidDataException("同梱シェーダーは導入済みの版と異なり、依存ファイルが不足しています。必要な版を先に追加してください。", ex);
                 }
-                if (needed.Count > 0) await CompilePackageShaders(assets,needed);
+                Debug.LogWarning("同梱シェーダーの依存ファイルが不足しています。"+ex.Message);
             }
-            AttachModel(model,assets,prefab,requireHumanoid:requireHumanoid);
         }
 
         private async Task ImportModelFileAsync(string path)
         {
             var cancellation = destroyCancellationToken;
-            var model = await Task.Run(() => ReadVrmFile(path), cancellation);
+            var model = await Task.Run(() => ReadModelFile(path), cancellation);
             cancellation.ThrowIfCancellationRequested();
             await ImportModelAsync(model, new List<UnityPackageReader.PackageAsset> { model }, null);
         }
 
         private async Task ImportModelAsync(UnityPackageReader.PackageAsset model, List<UnityPackageReader.PackageAsset> assets,
-            UnityPackageReader.PackageAsset prefab, IAwaitCaller caller = null, bool requireHumanoid = true)
+            UnityPackageReader.PackageAsset prefab, IAwaitCaller caller = null, bool newImport = true)
         {
-            if (!IsVrm(model.Path))
+            caller ??= new RuntimeOnlyAwaitCaller(1f / 120f);
+            if (IsController(model.Path))
             {
-                AttachModel(model, assets, prefab, requireHumanoid: requireHumanoid);
+                await AttachModelAsync(model, assets, prefab, caller);
                 return;
             }
-            var cancellation = destroyCancellationToken;
+            if (drawOrder.Count >= 255) throw new InvalidDataException("モデルは255体までです。");
             var missing = new List<MissingMaterialShader>();
-            var vrm = await LoadVrmAsync(model.Data, missing, caller ?? new RuntimeOnlyAwaitCaller(), cancellation, requireHumanoid);
-            if (cancellation.IsCancellationRequested)
+            var cancellation = destroyCancellationToken;
+            Vrm10Instance vrm = null;
+            bool useMeshMorphs = false;
+            GameObject candidate;
+            var assembly = prefab == null ? default : await caller.Run(() => PackageAvatar.ReadParts(assets, model, prefab));
+            cancellation.ThrowIfCancellationRequested();
+            if (GltfAvatar.Supports(model.Path))
             {
-                Destroy(vrm.gameObject);
+                (vrm, useMeshMorphs) = await LoadVrmAsync(model, missing, caller, cancellation, newImport);
+                candidate = vrm.gameObject;
+            }
+            else if (model.HasFile(".prefab") && model == prefab)
+                candidate = await UnityMeshAvatar.LoadAsync(assembly.Expanded, assets, caller);
+            else
+            {
+                if (newImport && !IsHumanoidFbx(model))
+                    throw new InvalidDataException("Unity で Humanoid に設定された FBX を選択してください。");
+                candidate = await FbxNative.LoadAsync(model.Data, Path.GetFileNameWithoutExtension(model.Path), FbxNative.HasModelImporter(model.Meta), caller);
+            }
+            Dictionary<HumanBodyBones, Transform> human;
+            try
+            {
+                cancellation.ThrowIfCancellationRequested();
+                human = MapHumanBones(candidate, vrm, model.Meta);
+                if (newImport) RequireHumanoid(candidate, vrm, human);
+                if (prefab != null)
+                    await AttachAvatarParts(candidate, human, model, assets, assembly, caller);
                 cancellation.ThrowIfCancellationRequested();
             }
-            AttachModel(model, assets, prefab, vrm, missing, requireHumanoid);
+            catch
+            {
+                Destroy(candidate);
+                throw;
+            }
+            using var stage = newImport && vrm == null ? new ModelShaderImport(this) : null;
+            await AttachModelAsync(model, assets, assembly.Expanded, caller, candidate, human, vrm, missing, useMeshMorphs, stage);
         }
 
-        private void AttachModel(UnityPackageReader.PackageAsset model, List<UnityPackageReader.PackageAsset> assets,
-            UnityPackageReader.PackageAsset prefab, Vrm10Instance vrm = null, List<MissingMaterialShader> missing = null, bool requireHumanoid = true)
+        private static async Task AttachAvatarParts(GameObject candidate, Dictionary<HumanBodyBones, Transform> human,
+            UnityPackageReader.PackageAsset model, List<UnityPackageReader.PackageAsset> assets,
+            (UnityPackageReader.PackageAsset Expanded, long PrimaryInstance, List<PackageAvatar.Part> Parts) assembly, IAwaitCaller caller)
+        {
+            var owner = candidate.GetComponent<FbxOwnedResources>();
+            static string NodePath(Transform root, Transform child)
+            {
+                var names = new Stack<string>();
+                for (var node = child; node != root; node = node.parent)
+                    if (!string.IsNullOrEmpty(node.name)) names.Push(node.name);
+                return string.Join("/", names);
+            }
+            void RecordRenderers(GameObject root, string guid, long instanceId)
+            {
+                foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
+                {
+                    owner.RendererPaths.Add(renderer, NodePath(root.transform, renderer.transform));
+                    owner.ModelGuids.Add(renderer, guid);
+                    owner.InstanceIds.Add(renderer, instanceId);
+                }
+            }
+            if (model.HasFile(".fbx")) RecordRenderers(candidate, model.Guid, assembly.PrimaryInstance);
+            var primary = candidate.GetComponentsInChildren<Transform>(true)
+                .Where(t => t.name.Length != 0 && !t.TryGetComponent<Renderer>(out _))
+                .GroupBy(t => t.name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() == 1)
+                .ToDictionary(g => g.Key, g => g.Single(), StringComparer.OrdinalIgnoreCase);
+            Dictionary<long, Transform> sourceBones = null;
+            Transform SourceBone(long id)
+            {
+                if (sourceBones == null)
+                {
+                    sourceBones = new Dictionary<long, Transform>
+                    {
+                        [ModelFileId.Hash("Type:Transform->//RootNode/root/Transform0")] = candidate.transform
+                    };
+                    foreach (var joint in primary.Values)
+                    {
+                        string path = NodePath(candidate.transform, joint);
+                        if (path.Length == 0) continue;
+                        sourceBones[ModelFileId.Hash("Type:Transform->//RootNode/root/" + path + "/Transform0")] = joint;
+                    }
+                    foreach (var bone in PackageAvatar.BoneNames(model.Meta))
+                        if (primary.TryGetValue(bone.Value, out var mapped)) sourceBones.TryAdd(bone.Key, mapped);
+                }
+                return sourceBones.TryGetValue(id, out var result) ? result : null;
+            }
+            if (model.HasFile(".fbx"))
+                await UnityMeshAvatar.AttachAsync(candidate, assembly.Expanded, assets, caller, model, primary, SourceBone);
+            foreach (var instance in assembly.Parts)
+            {
+                await caller.NextFrameIfTimedOut();
+                var part = instance.Model;
+                Transform parent = null;
+                if (instance.Placement is { } placement)
+                {
+                    if (placement.ParentSource != 0) parent = SourceBone(placement.ParentSource);
+                    if (parent == null) primary.TryGetValue(placement.Parent, out parent);
+                    if (parent == null && !instance.Rigged) continue;
+                }
+                var extra = await FbxNative.LoadAsync(part.Data, Path.GetFileNameWithoutExtension(part.Path),
+                    FbxNative.HasModelImporter(part.Meta), caller);
+                extra.transform.SetParent(candidate.transform, false);
+                RecordRenderers(extra, part.Guid, instance.InstanceId);
+                if (instance.Placement is { } local && parent != null)
+                {
+                    var imported = extra.transform.GetChild(0);
+                    if (imported.childCount == 1 && imported.GetChild(0).TryGetComponent<MeshRenderer>(out var renderer) &&
+                        !Regex.IsMatch(part.Meta ?? "", @"(?m)^  preserveHierarchy: 1\r?$"))
+                    {
+                        owner.RendererPaths[renderer] = "";
+                        var pivot = imported.GetChild(0);
+                        pivot.localPosition = Vector3.zero;
+                        pivot.localRotation = Quaternion.identity;
+                    }
+                    extra.transform.SetParent(parent, false);
+                    extra.transform.localPosition = new Vector3(local.Position[0], local.Position[1], local.Position[2]);
+                    extra.transform.localRotation = new Quaternion(local.Rotation[0], local.Rotation[1], local.Rotation[2], local.Rotation[3]).normalized;
+                    extra.transform.localScale = new Vector3(local.Scale[0], local.Scale[1], local.Scale[2]);
+                    continue;
+                }
+                var bindings = new Dictionary<Transform, Transform>();
+                foreach (var bone in MapHumanBones(extra, null, part.Meta))
+                    if (human.TryGetValue(bone.Key, out var target)) bindings[bone.Value] = target;
+                foreach (var transform in extra.GetComponentsInChildren<Transform>(true))
+                    if (!transform.TryGetComponent<Renderer>(out _) && primary.TryGetValue(transform.name, out var target) &&
+                        Vector3.Distance(transform.position, target.position) < .01f)
+                        bindings.TryAdd(transform,target);
+                foreach (var renderer in extra.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (!(renderer is SkinnedMeshRenderer skin)) continue;
+                    var bones = skin.bones;
+                    var poses = skin.sharedMesh.bindposes;
+                    for (int i = 0; i < bones.Length; i++)
+                    {
+                        if (!bindings.TryGetValue(bones[i], out var target)) continue;
+                        poses[i] = target.worldToLocalMatrix * bones[i].localToWorldMatrix * poses[i];
+                        bones[i] = target;
+                    }
+                    skin.bones = bones;
+                    skin.sharedMesh.bindposes = poses;
+                }
+                foreach (var pair in bindings)
+                {
+                    var joint = pair.Key;
+                    for (int i = joint.childCount - 1; i >= 0; i--)
+                    {
+                        var child = joint.GetChild(i);
+                        if (!bindings.ContainsKey(child)) child.SetParent(pair.Value, true);
+                    }
+                    joint.name = extra.name + "/" + joint.name;
+                }
+            }
+        }
+
+        private async Task AttachModelAsync(UnityPackageReader.PackageAsset model, List<UnityPackageReader.PackageAsset> assets,
+            UnityPackageReader.PackageAsset prefab, IAwaitCaller caller, GameObject candidate = null, Dictionary<HumanBodyBones, Transform> human = null,
+            Vrm10Instance vrm = null, List<MissingMaterialShader> missing = null, bool useMeshMorphs = false,
+            ModelShaderImport stage = null)
         {
             if (drawOrder.Count >= 255)
             {
-                if (vrm != null) Destroy(vrm.gameObject);
+                if (candidate != null) Destroy(candidate);
                 throw new InvalidDataException("モデルは255体までです。");
             }
             var previousActor=actor;
+            var previousFront = front;
+            var previousView = modelView;
+            var previousCameraView = useCameraView;
             string name = Path.GetFileNameWithoutExtension(model.Path);
             missing ??= new List<MissingMaterialShader>();
             var descriptor=IsController(model.Path)?Controller(model.Data):null;
             if (descriptor?.modelEffectProvider != null) name = descriptor.alias;
             var controlJoints=new List<Transform>();
-            var candidate = descriptor!=null?BuildController(descriptor,name,out controlJoints):vrm != null ? vrm.gameObject : FbxNative.Load(model.Data,name,FbxNative.HasModelImporter(model.Meta));
+            if (descriptor != null) candidate = BuildController(descriptor, name, out controlJoints);
             candidate.name = name;
             var resources = new List<UnityEngine.Object>();
             try
             {
                 var physBones = PrefabPhysBones.Read(prefab, candidate, model);
-                var human = MapHumanBones(candidate, vrm, model.Meta);
-                if (requireHumanoid && descriptor == null) RequireAvatarBones(human.ContainsKey);
+                human ??= MapHumanBones(candidate, vrm, model.Meta);
                 var jointsInFileOrder = candidate.GetComponentsInChildren<Transform>(true);
                 var rigJointIndices = new Dictionary<Transform, int>(jointsInFileOrder.Length);
                 for (int i = 0; i < jointsInFileOrder.Length; i++) rigJointIndices.Add(jointsInFileOrder[i], i);
@@ -226,7 +376,11 @@ namespace AvaAvaDance
                 rawRig.sourceId=prefab==null?model.Guid:prefab.Guid+"/"+model.Guid;
                 rawRig.shapes=vrm!=null?RigFiles.SpringShapes(candidate,rigJointIndices):physBones.Shapes.ToArray();
                 RigMeasurements.FromScene(candidate,rawRig,rigJointIndices);
-                using(var hash=System.Security.Cryptography.SHA256.Create())rawRig.sourceHash=Convert.ToBase64String(hash.ComputeHash(model.Data));
+                rawRig.sourceHash = await caller.Run(() =>
+                {
+                    using var hash = System.Security.Cryptography.SHA256.Create();
+                    return Convert.ToBase64String(hash.ComputeHash(model.Data));
+                });
                 var bindPose = human.Values.Distinct().ToDictionary(t => t, t => new HumanoidBindRotation(t));
                 var bindPositions = bindPose.Keys.ToDictionary(t => t, t => candidate.transform.InverseTransformPoint(t.position));
                 var facing = Vector3.forward;
@@ -235,7 +389,9 @@ namespace AvaAvaDance
                 if (vrm == null && descriptor==null)
                 {
                     HumanoidPreview.TryPose(candidate, model.Meta, out facing);
-                    textures = ApplyPackageMaterials(candidate, resources, model, assets, prefab, missing, missingAssets);
+                    if (stage != null) status.text = "材質とシェーダーを確認中…";
+                    textures = await ApplyPackageMaterialsAsync(candidate, resources, model, assets, prefab, missing, missingAssets, caller, stage);
+                    destroyCancellationToken.ThrowIfCancellationRequested();
                 }
                 rawRig.editRest=RigMeasurements.EditRest(rawRig,
                     RigFiles.FromHierarchy(candidate.name, jointsInFileOrder, rigJointIndices, human).joints);
@@ -280,9 +436,7 @@ namespace AvaAvaDance
                     actor.hipsHeight = hips.position.y - candidate.transform.position.y;
                 }
                 actor.importedResources.AddRange(resources);
-                front = facing;
-                modelView = CameraPose.Initial;
-                useCameraView = false;
+                actor.importFacing = facing;
                 var dynamics = BuildPhysBoneLinks(physBones, actor.physBoneJoints);
                 var stretchChildren=dynamics.Values.Where(d=>d.MaxStretch>0 || d.MaxSquish>0).SelectMany(d=>d.Children);
                 var joints = dynamics.Keys.Concat(stretchChildren).Concat(controlJoints).Concat(human.Values);
@@ -292,7 +446,7 @@ namespace AvaAvaDance
                     actor.gaze.SetParent(human[HumanBodyBones.Head], false);
                     joints = joints.Append(actor.gaze);
                 }
-                BindBones(joints, actor.vrmNodeConstraints?.Joints); BindLogicalRig(); BindMorphs();
+                BindBones(joints, actor.vrmNodeConstraints?.Joints); BindLogicalRig(); BindMorphs(useMeshMorphs);
                 if(descriptor!=null)foreach(var m in descriptor.morphs){
                     var marker=m.name=="モデル消去"?candidate.transform.Find("ベース/センター/Marker"):null;
                     AddMorph(m.name,value=>{if(marker!=null)marker.localScale=Vector3.one*(1-Mathf.Clamp01(value));},m.value);
@@ -307,6 +461,12 @@ namespace AvaAvaDance
                 RefreshMissingShaderButton();
                 viewportNote.EnableInClassList("hidden", true);
                 removeButton.SetEnabled(true);
+                if (drawOrder.Count == 1 && cameraTrack.LastFrame == 0 && cameraTrack.Sample(0).Equals(CameraPose.Initial) && shotTrack == null)
+                {
+                    front = facing;
+                    modelView = CameraPose.Initial;
+                    useCameraView = false;
+                }
                 ChangeMode(true);
                 if(descriptor!=null){status.text=model.Path+" / 制御ボーン "+descriptor.bones.Length+" / モーフ "+descriptor.morphs.Length;return;}
                 if (vrm != null)
@@ -322,10 +482,24 @@ namespace AvaAvaDance
                 Debug.Log($"AVA_PHYSBONE prefab={prefab?.Path} components={physBones.Components} mappedRoots={physBones.Chains.Count} joints={actor.dynamicLinks.Count} disabled={physBones.DisabledComponents} unmapped={physBones.UnmappedComponents}");
                 int skipped = actor.avatar.GetComponent<FbxOwnedResources>().SkippedShapes;
                 if (skipped > 0) status.text += " / 表情読込対象外 " + skipped;
+                if (stage != null)
+                {
+                    stage.Commit();
+                    status.text += stage.Warning;
+                }
             }
             catch
             {
-                if (actor.avatar == candidate) { ClearAvatar(); actor=previousActor; RefreshActorUI(); ChangeMode(actor.avatar!=null); }
+                if (actor.avatar == candidate)
+                {
+                    ClearAvatar();
+                    actor = previousActor;
+                    front = previousFront;
+                    modelView = previousView;
+                    useCameraView = previousCameraView;
+                    RefreshActorUI();
+                    ChangeMode(actor.avatar != null);
+                }
                 else
                 {
                     Destroy(candidate);
@@ -376,6 +550,8 @@ namespace AvaAvaDance
         void RemoveCurrentAvatar()
         {
             if(actor.avatar==null)return;
+            StopPlayback();
+            ReleasePropBindings(actor);
             ClearAvatar();ChangeMode(false);status.text="モデルを削除しました。";
         }
         private void ClearAvatar(bool refresh = true)
@@ -399,6 +575,7 @@ namespace AvaAvaDance
             if (refresh)
             {
                 if (actor.avatar != null) RefreshActorUI();
+                else RefreshPropParents();
                 BindShadowRenderers();
                 RefreshMissingShaderButton();
             }

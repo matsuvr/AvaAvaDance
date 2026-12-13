@@ -69,9 +69,9 @@ namespace AvaAvaDance
             return 3;
         }
 
-        void BindMorphs()
+        void BindMorphs(bool useMeshMorphs)
         {
-            if (actor.vrm != null)
+            if (actor.vrm != null && !useMeshMorphs)
             {
                 var expressions = actor.vrm.Runtime.Expression;
                 foreach (var key in expressions.ExpressionKeys)
@@ -111,10 +111,17 @@ namespace AvaAvaDance
             foreach (var item in targets)
             {
                 var destinations = item.Value;
+                var first = destinations[0];
+                float initial = first.renderer.GetBlendShapeWeight(first.index);
+                var offsets = destinations.Select(target => target.renderer.GetBlendShapeWeight(target.index) - initial).ToArray();
                 AddMorph(item.Key, weight =>
                 {
-                    foreach (var (skin, index) in destinations) skin.SetBlendShapeWeight(index, 100 * weight);
-                });
+                    for (int i = 0; i < destinations.Count; i++)
+                    {
+                        var (skin, index) = destinations[i];
+                        skin.SetBlendShapeWeight(index, 100 * weight + offsets[i]);
+                    }
+                }, initial / 100);
             }
         }
 

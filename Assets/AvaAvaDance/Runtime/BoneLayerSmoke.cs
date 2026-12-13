@@ -13,7 +13,6 @@ namespace AvaAvaDance
         {
             const string plugin = "ava.bone-layers";
             const string humanId = plugin + ".humanoid", springId = plugin + ".spring", otherId = plugin + ".unmapped";
-            const string legacyId = plugin + ".other";
             int priorHuman = WorkspacePreferences.GetInt(RibbonGroupPreference(humanId));
             int priorSpring = WorkspacePreferences.GetInt(RibbonGroupPreference(springId));
             int priorOther = WorkspacePreferences.GetInt(RibbonGroupPreference(otherId));
@@ -71,6 +70,7 @@ namespace AvaAvaDance
             SelectTrack(human);
             var times = new[] { 0f, 3.5f, 10f, 14.5f, 20f, 25f };
             var samples = times.Select(t => human.Sample(t)).ToArray();
+            human.MaterialGuards.Add(10);
             var draft = human.Current; draft.Position += Vector3.up;
             human.Preview(draft);
             int history = undo.Count;
@@ -92,7 +92,7 @@ namespace AvaAvaDance
             {
                 SetPoseTrackFilter(PoseTrackFilter.MainBones, false);
                 Check(Execute(command) && undo.Count == history + 1, "one Undo for the whole model");
-                Check(human.GroupedLayer.GroupId == humanId && spring.GroupedLayer.GroupId == springId && other.GroupedLayer.GroupId == otherId,
+                Check(human.GroupedLayer.groupId == humanId && spring.GroupedLayer.groupId == springId && other.GroupedLayer.groupId == otherId,
                     "humanoid mapping takes priority over authored springs");
                 Check(human.Layers[1] == accent && human.Current.Equals(draft), "other layers and draft preserved");
                 CheckSamples();
@@ -140,46 +140,51 @@ namespace AvaAvaDance
                 ApplyHistory(false);
                 Check(human.GroupedLayer == null && spring.GroupedLayer == null && other.GroupedLayer == null && human.KeyAt(10) is BonePose restored &&
                     restored.Position == keyed.Position && human.Layers.Single().id == accent.id, "Undo restores all tracks after project rollback");
+                Check(human.MaterialGuards.Contains(10), "Undo restores the insertion boundary");
                 ApplyHistory(true);
-                Check(human.GroupedLayer.GroupId == humanId && spring.GroupedLayer.GroupId == springId && other.GroupedLayer.GroupId == otherId,
+                Check(human.GroupedLayer.groupId == humanId && spring.GroupedLayer.groupId == springId && other.GroupedLayer.groupId == otherId,
                     "Redo restores all layers");
                 CheckSamples();
                 string path = Path.Combine(directory, "grouped-bones.avamotion");
                 SaveMotion(path);
                 LoadMotion(path);
                 CheckSamples();
-                Check(human.GroupedLayer.GroupId == humanId && spring.GroupedLayer.GroupId == springId && other.GroupedLayer.GroupId == otherId && human.Target.At(10).HasValue,
+                Check(human.GroupedLayer.groupId == humanId && spring.GroupedLayer.groupId == springId && other.GroupedLayer.groupId == otherId && human.Target.At(10).HasValue,
                     "layer grouping and keys survive motion save and reload");
                 OpenProject(project);
                 FindReloadedTracks();
                 CheckSamples();
-                Check(human.GroupedLayer.GroupId == humanId && spring.GroupedLayer.GroupId == springId && other.GroupedLayer.GroupId == otherId,
+                Check(human.GroupedLayer.groupId == humanId && spring.GroupedLayer.groupId == springId && other.GroupedLayer.groupId == otherId,
                     "layer grouping survives project save and reload");
 
-                var legacy = spring.GroupedLayer;
-                legacy.id = legacyId;
-                legacy.groupId = null;
-                legacy.group = "その他のボーン";
-                legacy.name = "Custom spring take";
-                var clip = new ClipPlacement { source = legacy.id, sourceEnd = 30 };
-                legacy.clips.Add(clip);
-                spring.ActiveLayer = legacy.id;
+                var layer = spring.GroupedLayer;
+                layer.groupId = null;
+                bool rejected = false;
+                try { layer.Validate(); }
+                catch (InvalidDataException) { rejected = true; }
+                Check(rejected, "grouped layers require a group identifier");
+                layer.groupId = otherId;
+                layer.group = "その他のボーン";
+                layer.name = "Custom spring take";
+                var clip = new ClipPlacement { source = layer.id, sourceEnd = 30 };
+                layer.clips.Add(clip);
+                spring.ActiveLayer = layer.id;
                 spring.ActiveClip = clip.id;
                 var previousSample = spring.Sample(10);
-                var previousKeys = legacy.keys.ToArray();
+                var previousKeys = layer.keys.ToArray();
                 history = undo.Count;
-                Check(Execute(command) && undo.Count == history + 1 && legacy.GroupId == springId, "legacy group updates in one operation");
-                Check(legacy.id == legacyId && legacy.name == "Custom spring take" && legacy.keys.SequenceEqual(previousKeys) &&
-                    spring.Target == legacy && spring.ActiveClip == clip.id && legacy.Source(clip.source) == legacy && spring.Sample(10).Equals(previousSample),
-                    "migration preserves layer identity, custom name, keys, clip and sample");
+                Check(Execute(command) && undo.Count == history + 1 && layer.groupId == springId, "group updates in one operation");
+                Check(layer.id == springId && layer.name == "Custom spring take" && layer.keys.SequenceEqual(previousKeys) &&
+                    spring.Target == layer && spring.ActiveClip == clip.id && layer.Source(clip.source) == layer && spring.Sample(10).Equals(previousSample),
+                    "regroup preserves layer identity, custom name, keys, clip and sample");
                 ApplyHistory(false);
-                Check(legacy.GroupId == legacyId && legacy.group == "その他のボーン", "migration Undo restores old group");
+                Check(layer.groupId == otherId && layer.group == "その他のボーン", "regroup Undo restores old group");
                 ApplyHistory(true);
-                Check(legacy.GroupId == springId && legacy.group == "スプリングボーン", "migration Redo restores new group");
+                Check(layer.groupId == springId && layer.group == "スプリングボーン", "regroup Redo restores new group");
                 SaveMotion(path);
                 LoadMotion(path);
-                Check(spring.Target.GroupId == springId && spring.Target.id == legacyId && spring.Target.Source(clip.source) == spring.Target,
-                    "migrated group identity survives motion round trip");
+                Check(spring.Target.groupId == springId && spring.Target.id == springId && spring.Target.Source(clip.source) == spring.Target,
+                    "updated group identity survives motion round trip");
                 File.WriteAllText(Path.Combine(directory, "bone-layers.txt"), "PASS bone layer package, classification, timeline, sampling, Undo/Redo and save/load");
             }
             finally

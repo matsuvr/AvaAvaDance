@@ -28,7 +28,7 @@ namespace AvaAvaDance
             public MaterialSpan[] materialSpans;
             public bool visible, selfShadow;
             public string[] customIK, dynamicOff;
-            public bool ignoreVrmConstraints, ignoreVrmNodeConstraints, ignoreSpringBoneLimits;
+            public bool ignoreVrmNodeConstraints, ignoreSpringBoneLimits;
             public ModelOverrides modelSettings;
             [NonSerialized] public List<Asset> payload;
 
@@ -49,9 +49,8 @@ namespace AvaAvaDance
         }
         [Serializable] sealed class Project : ModelState
         {
-            public string start, end, selection, soundName;
+            public string start, end, soundName;
             public List<ModelState> others;
-            public int extensionStorageVersion=1;
             public int audioStartFrame;
             public MixClip[] mix;
             public int[] bookmarks;
@@ -59,20 +58,24 @@ namespace AvaAvaDance
             public LampSettings[] lamps;
             public LampSettings mainLight;
             public SlotLook[] materialLooks;
+            public SceneMaterial[] materials;
             public BookmarkNote[] bookmarkNotes;
             public SessionSelection selected;
             [NonSerialized] public Dictionary<string,byte[]> extensionPayload;
             public string[] renderOrder, simulationOrder;
             public int shaderCount, frame, samples, rate, channels, physics;
+            public string lilToonVersion, lilToonSource;
             public SavedMotion sceneMotion,sceneDraft;
             public bool modelMode, repeat, grid, fromCamera, mute, scrub, groundShadow, floor, forcePhysics, showBodies;
             public float volume,groundBrightness;
             public bool transparentGround,showSelfShadow;
             public CameraPose editorView;
+            public Vector3 cameraFront;
             public MovieSettings output;
             public ViewOptions display;
             public int finishVersion;
             public FinishChannelData[] finishChannels;
+            public FinishDraft[] finishDrafts;
             public List<AccessoryData> accessories;
             public BoneLink[] constraints;
             public int screenMode;
@@ -83,7 +86,7 @@ namespace AvaAvaDance
 
         string projectPath, savedState;
         byte[] savedImage, savedVideo;
-        Asset[] savedModels;
+        Asset[] savedModelAssets;
         WaveState savedWave;
         bool allowQuit,drainingExtensions;
         System.Threading.Tasks.Task shutdownTask;
@@ -127,12 +130,14 @@ namespace AvaAvaDance
             };
             var p=new Project {
                 bookmarkNotes=bookmarkMemos.OrderBy(p=>p.Key).Select(p=>new BookmarkNote{frame=p.Key,memo=p.Value}).ToArray(),bookmarks=bookmarks.ToArray(),selected=selectedState, extensionPayload=new Dictionary<string,byte[]>(extraEntries),
-                mainLight=mainLamp,materialLooks=CaptureMaterialLooks(),
+                mainLight=mainLamp,materialLooks=slotLooks.Values.OrderBy(look => look.slot, StringComparer.Ordinal).ToArray(),
+                materials=sceneMaterials.Values.Select(m => m.data).OrderBy(m => m.id, StringComparer.Ordinal).ToArray(),
                 finishVersion=1, finishChannels=includeKeys ? CaptureFinishChannels() : null,
+                finishDrafts=CaptureFinishDrafts(),
                 lamps=additionalLights.Select(l => l.Settings).ToArray(),additionalLights=CaptureAdditionalLights(),accessories=props.Select(a=>a.Data).ToList(),constraints=externalParents.ToArray(),screenMode=screenMode,
                 display=JsonUtility.FromJson<ViewOptions>(JsonUtility.ToJson(viewOptions)), image=imageBytes, video=videoBytes,
-                shaderCount=shaderLibrary.ProjectPackCount, frame=frame, selection=selectedTrack?.Name,
-                modelMode=modelMode,editorView=modelView,fromCamera=useCameraView,
+                shaderCount=shaderLibrary.ProjectPackCount, frame=frame,
+                modelMode=modelMode,editorView=modelView,cameraFront=front,fromCamera=useCameraView,
                 repeat=transportRepeat,start=transportStart,end=transportEnd,grid=gridToggle.value,
                 samples=clip!=null?clip.samples:0,rate=clip!=null?clip.frequency:0,channels=clip!=null?clip.channels:0,soundName=clip!=null?clip.name:null,
                 mix=mixTracks.Select(t => t.clip.Copy()).ToArray(),audioStartFrame=audioStartFrame,volume=soundtrack.volume,mute=muteWave,scrub=scrubSound,groundShadow=groundShadow,
@@ -140,6 +145,13 @@ namespace AvaAvaDance
                 physics=(int)physicsMode,floor=physicalFloor,forcePhysics=forceOnPlayback,showBodies=showBodies,
                 output=movie, renderOrder=drawOrder.Select(a=>a.id).ToArray(),simulationOrder=calculationOrder.Select(a=>a.id).ToArray()
             };
+            var lilToon = shaderLibrary.LocalSource(VpmInstaller.LilToon);
+            if (lilToon != null && (ActiveShaderMaterials().Any(m => lilToon.BaseOf(m.shader) == lilToon.Resolve(null, m.shader.name)) ||
+                AssignedShaderGuids().Any(id => lilToon.Resolve(id) != null)))
+            {
+                p.lilToonVersion = installedLilToonVersion;
+                p.lilToonSource = lilToon.LocalSourceDigest;
+            }
             if (includeKeys) p.sceneMotion = await CaptureMotionAsync(null, false, contentOnly, caller);
             p.sceneDraft = await CaptureMotionAsync(null, true, contentOnly, caller);
             var root = contentOnly && drawOrder.Count > 0 ? drawOrder[0] : actor;
@@ -153,15 +165,15 @@ namespace AvaAvaDance
             }
             if(contentOnly)
             {
-                bool hasDraft=p.sceneDraft.tracks.Count>0 || p.modelDraft?.tracks.Count>0 || p.others.Any(m=>m.modelDraft?.tracks.Count>0);
+                bool hasDraft=p.finishDrafts?.Length>0 || p.sceneDraft.tracks.Count>0 || p.modelDraft?.tracks.Count>0 || p.others.Any(m=>m.modelDraft?.tracks.Count>0);
                 if(!hasDraft)p.frame=0;
-                p.selection=null; p.modelMode=false; p.editorView=default; p.fromCamera=false; p.grid=false;
+                p.modelMode=false; p.editorView=default; p.fromCamera=false; p.grid=false;
                 p.display.information=false;p.display.follow=false;p.display.translucent=false;p.showBodies=false;
             }
             return p;
         }
 
-        IEnumerable<Asset> CurrentModels() => drawOrder.Select(a=>a.modelAssets.FirstOrDefault(m=>m.Guid==a.modelGuid));
+        IEnumerable<Asset> CurrentModelAssets() => drawOrder.SelectMany(a => a.modelAssets);
 
         void MarkSaved() => MarkSavedAsync(new ImmediateCaller()).GetAwaiter().GetResult();
 
@@ -174,6 +186,7 @@ namespace AvaAvaDance
         async Task<string> ProjectFingerprint(Project content, IAwaitCaller caller)
         {
             var signature = new StringBuilder(JsonUtility.ToJson(content));
+            signature.Append('|').Append(shaderLibrary.ProjectPackIdentity);
             using var hash = System.Security.Cryptography.SHA256.Create();
             async Task AppendTracks(Actor owner)
             {
@@ -221,7 +234,7 @@ namespace AvaAvaDance
             var content = await CaptureProjectAsync(true, caller, includeKeys:false);
             savedState = await ProjectFingerprint(content,caller);
             savedEntries=writtenEntries ?? content.extensionPayload; savedImage=imageBytes; savedVideo=videoBytes;
-            savedModels=CurrentModels().ToArray(); savedWave=CurrentWave;
+            savedModelAssets=CurrentModelAssets().ToArray(); savedWave=CurrentWave;
             titleModified=false; nextTitleCheck=0;
         }
 
@@ -230,7 +243,7 @@ namespace AvaAvaDance
         async Task<bool> ProjectChangedAsync(IAwaitCaller caller)
         {
             if (savedEntries == null || savedEntries.Count != extraEntries.Count || savedImage != imageBytes ||
-                savedVideo != videoBytes || !CurrentModels().SequenceEqual(savedModels) || savedWave != CurrentWave) return true;
+                savedVideo != videoBytes || !CurrentModelAssets().SequenceEqual(savedModelAssets) || savedWave != CurrentWave) return true;
             foreach (var entry in extraEntries.ToArray()) {
                 if (!savedEntries.TryGetValue(entry.Key, out var prior)) return true;
                 if (prior != entry.Value && !await caller.Run(() => prior.SequenceEqual(entry.Value))) return true;
@@ -297,6 +310,7 @@ namespace AvaAvaDance
                 RunProjectAction(BeforeReplace(()=>{allowQuit=true;Application.Quit();return Task.CompletedTask;}));return false;
             }
             drainingExtensions=true;var tasks=new List<System.Threading.Tasks.Task>();
+            if (backdropVideo != null) tasks.Add(CloseBackdropVideoAsync());
             operations?.Dispose();floatingTime?.Dispose();floatingWave?.Dispose();
             foreach(var ext in extensions){
                 ext.active=false;ext.activation++;
@@ -322,19 +336,22 @@ namespace AvaAvaDance
         void NewProject()
         {
             documentGeneration++; extraEntries=new Dictionary<string,byte[]>(); bookmarks.Clear();bookmarkMemos.Clear();
-            externalParents.Clear();ClearAllActors(); ChangeMode(false); RestoreAccessories(new Project());
+            var empty = new Project { accessories = new List<AccessoryData>(), display = new ViewOptions() };
+            externalParents.Clear(); ClearAllActors(); ChangeMode(false); RestoreAccessories(empty);
+            ClearMaterialLooks();
             shaderLibrary.RestoreProjectPacks(Array.Empty<byte[]>());
             ClearMix(); audioStartFrame=0;
             soundtrack.Stop(); var old=soundtrack.clip; soundtrack.clip=null; if(old!=null)Destroy(old);
             peaks=Array.Empty<Vector2>(); waveform.MarkDirtyRepaint();
             physicsMode=PhysicsMode.OnOff; physicalFloor=groundShadow=actor.modelSelfShadow=true; forceOnPlayback=showBodies=false;
             groundBrightness=1;transparentGround=true;showSelfShadow=true;
-            RestoreView(new Project());
+            ReplaceBackdropVideo(null, null);
+            RestoreView(empty);
             scrubSound=muteWave=false; soundtrack.volume=1;soundVolume.SetValueWithoutNotify(1);gridToggle.value=true;
             RestoreTransportSettings("", "", false);
             modelView=CameraPose.Initial;front=Vector3.forward;useCameraView=false;movie=new MovieSettings();
-            mainLamp=new LampSettings(); RestoreMaterialLooks(null);
-            RestoreAdditionalLights(null); SetShotRig(false);
+            mainLamp=new LampSettings();
+            RestoreAdditionalLights(Array.Empty<string>(), Array.Empty<LampSettings>()); SetShotRig(false);
             foreach(var t in sceneTracks) {t.Layers.Clear();t.ActiveLayer=t.ActiveClip=null;foreach(int f in t.Frames.Skip(1).ToArray())t.Write(f,null);}
             cameraTrack.Write(0,CameraPose.Initial);lightTrack.Write(0,LightPose.Initial);
             shadowTrack.Write(0,ShadowPose.Initial);gravityTrack.Write(0,GravityPose.Initial);
@@ -355,7 +372,6 @@ namespace AvaAvaDance
             status.text="保存 1/4　シーンと編集内容を取得中…";
             await caller.NextFrame();
             cancellation.ThrowIfCancellationRequested();
-            ClearFinishDrafts();
             CancelCutDrag();
             var project = await CaptureProjectAsync(false, caller);
             await WriteProjectFileAsync(path, project, caller, cancellation);
@@ -375,15 +391,18 @@ namespace AvaAvaDance
             var resources = new ProjectResourceWriter();
             status.text="保存 2/4　シーンのモーションを変換中…";
             resources.Add("scene/motion", await EncodeProjectMotion(p.sceneMotion, "Scene", null, caller, cancellation));
-            foreach (var clipData in p.mix ?? Array.Empty<MixClip>()) resources.Add("audio-tracks/" + clipData.id, clipData.wave);
+            foreach (var clipData in p.mix) resources.Add("audio-tracks/" + clipData.id, clipData.wave);
             foreach (var entry in p.extensionPayload) resources.Add(entry.Key, entry.Value);
             for (int n = 0; n < p.accessories.Count; n++)
             {
                 var prop = p.accessories[n];
+                if (prop.IsLyric) continue;
                 resources.Add("prop/" + n + "/mesh", prop.mesh);
                 for (int m = 0; m < prop.textures.Length; m++)
                     resources.Add("prop/" + n + "/tex" + m, prop.images[prop.textures[m]]);
             }
+            foreach (var material in p.materials)
+                if (material.image != null) resources.Add("material/" + material.id, material.image);
             if (p.image != null) resources.Add("background/image", p.image);
             if (p.video != null) resources.Add("background/video", p.video);
 
@@ -402,6 +421,7 @@ namespace AvaAvaDance
             for (int i = 0; i < p.others.Count; i++) await AddActor("models/" + i + "/", p.others[i]);
             int index = 0;
             foreach (var pack in shaderLibrary.ProjectPacks) resources.Add("shader/" + index++, pack);
+            p.shaderCount = index;
             var clip = soundtrack.clip;
             long audioBytes = (long)p.samples * p.channels * sizeof(float);
             if (audioBytes > 512L * 1024 * 1024) throw new IOException("音声サイズが大きすぎます。");
@@ -492,10 +512,11 @@ namespace AvaAvaDance
         {
             cancellation.ThrowIfCancellationRequested();
             if(p?.assets==null)throw new InvalidDataException("モデル情報が不正です。");
-            if(p.modelSettings?.toons!=null) {
-                if(p.modelSettings.toons.Count>1024)throw new InvalidDataException("トゥーン数が不正です。");
-                for(int n=0;n<p.modelSettings.toons.Count;n++)p.modelSettings.toons[n].data=resources.Read(prefix+"toon/"+n,MaxMotionBytes);
-            }
+            if (p.modelSettings?.toons == null || p.modelSettings.names == null || p.modelSettings.physics == null ||
+                p.modelSettings.toons.Count > 1024 || p.customIK == null || p.dynamicOff == null)
+                throw new InvalidDataException("モデルの設定が不正です。");
+            for (int n = 0; n < p.modelSettings.toons.Count; n++)
+                p.modelSettings.toons[n].data = resources.Read(prefix + "toon/" + n, MaxMotionBytes);
             var guids=new HashSet<string>();p.payload=new List<Asset>();
             foreach(var a in p.assets) {
                 cancellation.ThrowIfCancellationRequested();
@@ -514,39 +535,73 @@ namespace AvaAvaDance
         {
             var resources = new ProjectResourceReader(stream, MaxProjectJson);
             var p=JsonUtility.FromJson<Project>(resources.State.ToString(Formatting.None));
-            if(p==null || !ValidProductionView(p.display) || p.assets==null || p.frame<0 || p.frame>MaxFrame || p.output==null || !p.output.Valid ||
+            if(p?.display==null || !ValidProductionView(p.display) || p.assets==null || p.frame<0 || p.frame>MaxFrame || p.output==null || !p.output.Valid ||
                 p.physics<0 || p.physics>3 || p.shaderCount<0 || p.shaderCount>256 || !ValidPose(p.editorView) ||
                 !float.IsFinite(p.groundBrightness) || p.groundBrightness<0 || p.groundBrightness>2 || !float.IsFinite(p.volume) || p.volume<0 || p.volume>1)throw new InvalidDataException("プロジェクト設定が不正です。");
-            if (p.mainLight != null && (!ValidLamp(p.mainLight) || p.mainLight.type != 0)) throw new InvalidDataException("主照明の設定が不正です。");
+            if (p.others == null || p.others.Count > 254 || p.accessories == null || p.mix == null ||
+                p.bookmarks == null || p.bookmarkNotes == null || p.constraints == null ||
+                p.additionalLights == null || p.lamps == null || p.renderOrder == null || p.simulationOrder == null ||
+                p.materialLooks == null || p.selected == null || p.selected.rows == null || p.selected.bones == null || p.selected.keys == null)
+                throw new InvalidDataException("作品に必要な設定がありません。");
+            var owners = new HashSet<string>(StringComparer.Ordinal);
+            void AddOwner(string id)
+            {
+                if (!Guid.TryParseExact(id, "N", out _) || !owners.Add(id))
+                    throw new InvalidDataException("モデルまたはアクセサリの識別子が不正または重複しています。");
+            }
+            foreach (var model in p.others)
+            {
+                if (string.IsNullOrEmpty(model?.modelGuid) || string.IsNullOrWhiteSpace(model.label)) throw new InvalidDataException("モデルがありません。");
+                AddOwner(model.id);
+            }
+            if (!string.IsNullOrEmpty(p.modelGuid))
+            {
+                if (string.IsNullOrWhiteSpace(p.label)) throw new InvalidDataException("モデル名がありません。");
+                AddOwner(p.id);
+            }
+            else if (owners.Count != 0) throw new InvalidDataException("選択中のモデルがありません。");
+            bool ValidOrder(string[] order) => order.Length == owners.Count && owners.SetEquals(order);
+            if (!ValidOrder(p.renderOrder) || !ValidOrder(p.simulationOrder))
+                throw new InvalidDataException("モデルの順番が不正です。");
+            foreach (var prop in p.accessories) AddOwner(prop?.id);
+            if (p.mainLight == null || !ValidLamp(p.mainLight) || p.mainLight.type != 0) throw new InvalidDataException("主照明の設定が不正です。");
             ValidateMaterialLooks(p.materialLooks);
-            if (p.finishVersion < 0 || p.finishVersion > 1) throw new InvalidDataException("撮影の仕上げのバージョンが不正です。");
+            ReadSceneMaterials(p, resources);
+            if (p.finishVersion != 1) throw new InvalidDataException("撮影の仕上げのバージョンが不正です。");
             ValidateFinishChannels(p.finishChannels);
-            if (p.mix != null) {
-                if (p.mix.Length > MaxMixTracks || p.mix.Any(t => t == null || !Guid.TryParseExact(t.id, "N", out _) ||
-                    t.start < 0 || t.start > MaxFrame || !float.IsFinite(t.gain) || t.gain < 0 || t.gain > 1) ||
-                    p.mix.Select(t => t.id).Distinct().Count() != p.mix.Length) throw new InvalidDataException("音声トラック設定が不正です。");
-                foreach (var clipData in p.mix) clipData.wave = resources.Read("audio-tracks/" + clipData.id, MaxMixWaveBytes);
-            }
+            if (p.mix.Length > MaxMixTracks || p.mix.Any(t => t == null || !Guid.TryParseExact(t.id, "N", out _) ||
+                t.start < 0 || t.start > MaxFrame || !float.IsFinite(t.gain) || t.gain < 0 || t.gain > 1) ||
+                p.mix.Select(t => t.id).Distinct().Count() != p.mix.Length) throw new InvalidDataException("音声トラック設定が不正です。");
+            foreach (var clipData in p.mix) clipData.wave = resources.Read("audio-tracks/" + clipData.id, MaxMixWaveBytes);
             p.sceneMotion = ReadProjectMotion(resources, "scene/motion");
+            if (p.sceneMotion?.tracks == null) throw new InvalidDataException("シーンのトラックがありません。");
             p.extensionPayload=resources.Names.Where(e=>e.StartsWith("extensions/",StringComparison.Ordinal) || e.StartsWith("host/",StringComparison.Ordinal)).ToDictionary(e=>e,e=>resources.Read(e,UnityPackageReader.MaxFileBytes));
-            if (p.accessories != null) {
-                if(p.accessories.Count>255 || p.accessories.Any(a=>string.IsNullOrEmpty(a?.name) || a.textures==null || a.textures.Length>8192))throw new InvalidDataException("アクセサリ構成が不正です。");
-                for(int n=0;n<p.accessories.Count;n++) {
-                    var prop=p.accessories[n];
-                    if(prop.textures.Any(string.IsNullOrWhiteSpace) || prop.textures.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=prop.textures.Length)
-                        throw new InvalidDataException("アクセサリの画像名が不正、または重複しています。");
-                    prop.mesh=resources.Read("prop/"+n+"/mesh",MaxMotionBytes);
-                    prop.images=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
-                    for(int m=0;m<prop.textures.Length;m++)prop.images.Add(prop.textures[m],resources.Read("prop/"+n+"/tex"+m,MaxMotionBytes));
+            if(p.accessories.Count>255 || p.accessories.Any(a=>string.IsNullOrEmpty(a?.name) || a.textures==null || a.textures.Length>8192))throw new InvalidDataException("アクセサリ構成が不正です。");
+            var lyricIds = new HashSet<string>();
+            for(int n=0;n<p.accessories.Count;n++) {
+                var prop=p.accessories[n];
+                if(prop.textures.Any(string.IsNullOrWhiteSpace) || prop.textures.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=prop.textures.Length)
+                    throw new InvalidDataException("アクセサリの画像名が不正、または重複しています。");
+                if (string.IsNullOrWhiteSpace(prop.sourceName) ||
+                    !prop.IsSceneModel && !prop.IsLyric && !prop.sourceName.EndsWith(".x", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("アクセサリの素材名が不正です。");
+                if (!VectorOK(prop.pivot) || prop.meshUnit != 1)
+                    throw new InvalidDataException("アクセサリのピボットまたは単位が不正です。");
+                if (prop.IsLyric)
+                {
+                    if (!lyricIds.Add(prop.lyricId) || prop.textures.Length != 0)
+                        throw new InvalidDataException("リリックの配置が重複しているか不正です。");
+                    continue;
                 }
+                prop.mesh=resources.Read("prop/"+n+"/mesh",prop.IsSceneModel ? (int)UnityPackageReader.MaxFileBytes : MaxMotionBytes);
+                prop.images=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
+                for(int m=0;m<prop.textures.Length;m++)prop.images.Add(prop.textures[m],resources.Read("prop/"+n+"/tex"+m,MaxMotionBytes));
             }
-            if (!string.IsNullOrEmpty(p.display?.imageName)) p.image = resources.Read("background/image", BackdropLimit);
-            if (!string.IsNullOrEmpty(p.display?.videoName)) p.video = resources.Read("background/video", BackdropLimit);
-            if (p.others?.Count > 254) throw new InvalidDataException("モデル数が多すぎます。");
+            if (!string.IsNullOrEmpty(p.display.imageName)) p.image = resources.Read("background/image", BackdropLimit);
+            if (!string.IsNullOrEmpty(p.display.videoName)) p.video = resources.Read("background/video", BackdropLimit);
             ReadActorAssets(resources, "", p, cancellation);
-            if (p.others != null)
-                for (int i = 0; i < p.others.Count; i++)
-                    ReadActorAssets(resources, "models/" + i + "/", p.others[i], cancellation);
+            for (int i = 0; i < p.others.Count; i++)
+                ReadActorAssets(resources, "models/" + i + "/", p.others[i], cancellation);
             cancellation.ThrowIfCancellationRequested();
             for(int i=0;i<p.shaderCount;i++)packs.Add(resources.Read("shader/"+i,ShaderLibrary.MaxBytes));
             if(p.samples!=0) {
@@ -571,6 +626,10 @@ namespace AvaAvaDance
                     p = await caller.Run(() => ReadArchive(stream, packs, cancellation));
                     cancellation.ThrowIfCancellationRequested();
                     shaderDigests = await shaderLibrary.CheckProjectPacksAsync(packs, !(caller is ImmediateCaller));
+                    if ((!string.IsNullOrEmpty(p.lilToonVersion) || !string.IsNullOrEmpty(p.lilToonSource)) &&
+                        (p.lilToonVersion != installedLilToonVersion || p.lilToonSource != shaderLibrary.LocalSource(VpmInstaller.LilToon)?.LocalSourceDigest))
+                        throw new InvalidDataException("保存時と異なるシェーダーです。「シェーダー追加」で保存時と同じ lilToon " +
+                            p.lilToonVersion + " を導入してから開いてください。");
                     cancellation.ThrowIfCancellationRequested();
                     if (p.samples != 0) {
                         clip = AudioClip.Create(p.soundName ?? "WAV", p.samples, p.channels, p.rate, false);
@@ -584,11 +643,14 @@ namespace AvaAvaDance
                 var undoBefore=undo.ToArray();var redoBefore=redo.ToArray();var clipboardBefore=keyClipboard.ToArray();
                 var poseBefore=poseClipboard; var selectedBefore=selectedKeys.ToArray(); bool previousRange=rangeSelected;
                 var priorModelTracks=drawOrder.SelectMany(a=>a.modelTracks.Select(t=>(t,a.id))).ToDictionary(k=>k.t,k=>k.id);
+                var priorPropTracks=props.ToDictionary(p=>p.Track,p=>p.Data.id);
                 try { await ApplyProjectAsync(p,packs,clip,amplitudes,caller,shaderDigests); }
                 catch when (!cancellation.IsCancellationRequested) {
                     await ApplyProjectAsync(before,priorPacks,oldClip,oldPeaks,caller);
                     RestoreSessionSelection(before);
                     MotionTrack Map(MotionTrack track) => IsFinishTimelineTrack(track) || IsLyricTimelineTrack(track) ? track :
+                        track is MotionTrack<AccessoryPose> propTrack ?
+                            priorPropTracks.TryGetValue(propTrack,out string propId) ? props.First(p=>p.Data.id==propId).Track : propTrack :
                         (priorModelTracks.TryGetValue(track,out string id)?drawOrder.First(a=>a.id==id).modelTracks:sceneTracks.Concat(retainedLights.Select(l=>l.Track)))
                         .First(t=>t.Name==track.Name && t.GetType()==track.GetType());
                     KeyChange Remap(KeyChange change) { if (change.Track!=null) change.Track=Map(change.Track); return change; }
@@ -609,10 +671,11 @@ namespace AvaAvaDance
 
         void RestoreAccessories(Project p)
         {
-            foreach(var prop in props.ToArray())RemoveProp(prop);
+            foreach(var prop in props.ToArray())DeleteProp(prop);
             screenMode=p.screenMode;
-            if(p.accessories!=null)foreach(var prop in p.accessories) {
-                if(sceneTracks.Any(t=>t.Name==prop.name))throw new InvalidDataException("重複したアクセサリ名です。");
+            foreach(var prop in p.accessories) {
+                if (ReservedCameraName(prop.name) || sceneTracks.Any(t => t.Name == prop.name))
+                    throw new InvalidDataException("重複したアクセサリ名です。");
                 AddProp(prop);
             }
         }
@@ -622,11 +685,10 @@ namespace AvaAvaDance
             CancelCutDrag();
             selectedCut = -1;
             previewOutput = false;
-            viewOptions = p.display ?? new ViewOptions();
-            RestoreFinishChannels(p.finishChannels, p.finishVersion == 0);
+            viewOptions = p.display;
+            RestoreFinishChannels(p.finishChannels);
             RestoreTargetFollow();
-            SetBackdrop(viewOptions.imageName,p.image,false); SetBackdrop(viewOptions.videoName,p.video,true);
-            if(viewOptions.shadowTint.a<=0)viewOptions.shadowTint=Color.white;
+            SetBackdropImage(viewOptions.imageName, p.image, viewOptions.showImage);
             ForEachActor(drawOrder,ApplyModelDisplay); ResizePreview(); ApplyFiltering(); UpdateBackdrop(); UpdateViewInfo();
         }
 
@@ -634,22 +696,20 @@ namespace AvaAvaDance
         {
             var assets = p.payload;
             var model=assets.Single(a=>a.Guid==p.modelGuid);
-            var prefab = IsVrm(model.Path) || IsController(model.Path)
-                ? null : PackageAvatar.ProjectPrefab(assets, model, p.prefabGuid);
-            await ImportModelAsync(model, assets, prefab, caller, requireHumanoid: false);
-            actor.ignoreVrmNodeConstraints = (p.ignoreVrmNodeConstraints || p.ignoreVrmConstraints) && HasVrmNodeConstraints(actor);
-            actor.ignoreSpringBoneLimits = (p.ignoreSpringBoneLimits || p.ignoreVrmConstraints) && HasSpringBoneLimits(actor);
-            if(!string.IsNullOrEmpty(p.id))actor.id=p.id;
-            if(!string.IsNullOrEmpty(p.label))actor.label=p.label;
-            foreach(string name in p.customIK??Array.Empty<string>())AddSelectedIK(actor.bones.Find(b=>b.Track.Name==name));
-            foreach(string name in p.dynamicOff??Array.Empty<string>()){
+            var prefab = GltfAvatar.Supports(model.Path) || IsController(model.Path)
+                ? null : model.HasFile(".prefab") && model.Guid == p.prefabGuid ? model : PackageAvatar.ProjectPrefab(assets, model, p.prefabGuid);
+            await ImportModelAsync(model, assets, prefab, caller, newImport: false);
+            actor.ignoreVrmNodeConstraints = p.ignoreVrmNodeConstraints && HasVrmNodeConstraints(actor);
+            actor.ignoreSpringBoneLimits = p.ignoreSpringBoneLimits && HasSpringBoneLimits(actor);
+            actor.id = p.id;
+            actor.label = p.label;
+            foreach(string name in p.customIK)AddSelectedIK(actor.bones.Find(b=>b.Track.Name==name));
+            foreach(string name in p.dynamicOff){
                 var b=actor.bones.Find(x=>x.Track.Name==name);if(b!=null && actor.dynamicLinks.Any(d=>d.Bone==b))ToggleDynamicBone(b);
             }
-            actor.modelOverrides=p.modelSettings??new ModelOverrides();
-            actor.modelOverrides.toons??=new List<ToonSetting>();actor.modelOverrides.names??=new List<ModelName>();
-            actor.modelOverrides.physics??=new List<DynamicSetting>();
+            actor.modelOverrides = p.modelSettings;
             foreach(var setting in actor.modelOverrides.physics)ApplyDynamicSetting(setting);
-            RestoreModelPlacement(actor,p.placementPosition,p.placementAngles,p.placementScale == 0 ? 1 : p.placementScale);
+            RestoreModelPlacement(actor,p.placementPosition,p.placementAngles,p.placementScale);
             await RestoreMotionAsync(p.modelMotion,true,caller);actor.avatar.SetActive(p.visible);actor.modelSelfShadow=p.selfShadow;
             actor.materialSpans = ReadMaterialSpans(p.materialSpans);
             ApplyModelDisplay();
@@ -657,59 +717,62 @@ namespace AvaAvaDance
 
         static void RestoreOrder(List<Actor> list,string[] ids)
         {
-            if(ids==null || ids.Length==0)return;
-            if(ids.Length!=list.Count || ids.Distinct().Count()!=ids.Length || list.Any(a=>!ids.Contains(a.id)))
-                throw new InvalidDataException("モデルの順番が不正です。");
             list.Sort((a,b)=>Array.IndexOf(ids,a.id).CompareTo(Array.IndexOf(ids,b.id)));
         }
 
         async Task ApplyProjectAsync(Project p,List<byte[]> packs,AudioClip clip, Vector2[] amplitudes, IAwaitCaller caller,string[] shaderDigests=null)
         {
-            documentGeneration++; extraEntries=p.extensionPayload ?? new Dictionary<string,byte[]>();
-            bookmarks.Clear(); if(p.bookmarks!=null) bookmarks.UnionWith(p.bookmarks.Where(f=>f>=0 && f<=MaxFrame));
-            bookmarkMemos.Clear();foreach(var note in p.bookmarkNotes??Array.Empty<BookmarkNote>())if(note!=null && bookmarks.Contains(note.frame) && !string.IsNullOrEmpty(note.memo))bookmarkMemos[note.frame]=note.memo;
+            documentGeneration++; extraEntries=p.extensionPayload;
+            bookmarks.Clear(); bookmarks.UnionWith(p.bookmarks.Where(f=>f>=0 && f<=MaxFrame));
+            bookmarkMemos.Clear();foreach(var note in p.bookmarkNotes)if(note!=null && bookmarks.Contains(note.frame) && !string.IsNullOrEmpty(note.memo))bookmarkMemos[note.frame]=note.memo;
             StopPlayback();externalParents.Clear(); ClearAllActors();
+            ClearMaterialLooks();
             await shaderLibrary.RestoreProjectPacksAsync(packs, !(caller is ImmediateCaller),shaderDigests);
-            if(p.others!=null)foreach(var extra in p.others)await RestoreActorAsync(extra,caller);
-            if(!string.IsNullOrEmpty(p.modelGuid))await RestoreActorAsync(p,caller);else front=Vector3.forward;
+            foreach(var extra in p.others)await RestoreActorAsync(extra,caller);
+            if(!string.IsNullOrEmpty(p.modelGuid))await RestoreActorAsync(p,caller);
+            if (!Finite(p.cameraFront) || p.cameraFront.sqrMagnitude < .0001f || Mathf.Abs(p.cameraFront.y) > .001f)
+                throw new InvalidDataException("カメラの正面方向が不正です。");
+            front = p.cameraFront.normalized;
             RestoreOrder(drawOrder,p.renderOrder); RestoreOrder(calculationOrder,p.simulationOrder); ApplyDrawOrder();
             RefreshActorUI();
-            SetShotRig(p.sceneMotion?.tracks?.Any(t => t?.name == ShotTrackName) == true);
-            mainLamp=p.mainLight??new LampSettings();
+            SetShotRig(p.sceneMotion.tracks.Any(IsShotSwitch));
+            mainLamp = p.mainLight;
             RestoreAdditionalLights(p.additionalLights, p.lamps); RestoreAccessories(p); await RestoreMotionAsync(p.sceneMotion,false,caller); RestoreView(p);
-            RestoreMaterialLooks(p.materialLooks);
+            RestoreMaterialLooks(p);
             physicsMode=(PhysicsMode)p.physics;physicalFloor=p.floor;showBodies=p.showBodies;forceOnPlayback=p.forcePhysics;
             groundBrightness=p.groundBrightness;transparentGround=p.transparentGround;showSelfShadow=p.showSelfShadow;
             groundShadow=p.groundShadow;actor.modelSelfShadow=p.selfShadow;modelView=p.editorView;useCameraView=p.fromCamera;
-            ClearMix(); foreach (var clipData in p.mix ?? Array.Empty<MixClip>()) InsertMixClip(clipData.Copy(), mixTracks.Count);
+            ClearMix(); foreach (var clipData in p.mix) InsertMixClip(clipData.Copy(), mixTracks.Count);
             audioStartFrame=Mathf.Clamp(p.audioStartFrame,0,MaxFrame);
             soundtrack.Stop(); soundtrack.clip=clip; soundtrack.volume=p.volume;soundVolume.SetValueWithoutNotify(p.volume);muteWave=p.mute;scrubSound=p.scrub;
             peaks=amplitudes;waveform.MarkDirtyRepaint();
             movie=p.output;RestoreTransportSettings(p.start,p.end,p.repeat);gridToggle.value=p.grid;
-            ChangeMode(p.modelMode);SelectTrack(MotionRows.Find(t=>t.Name==p.selection)??MotionRows.FirstOrDefault());
-            BindLinks(p.constraints??Array.Empty<BoneLink>());ResetHistory();InvalidateDynamics();SetFrame(p.frame);
+            ChangeMode(p.modelMode);
+            SelectTrack(MotionRows.Find(t => t.Id == p.selected.active) ?? MotionRows.FirstOrDefault());
+            BindLinks(p.constraints);ResetHistory();InvalidateDynamics();SetFrame(p.frame);
             RestoreMotion(p.sceneDraft,false,true);
+            RestoreFinishDrafts(p.finishDrafts);
             var current=actor;
             try {
-                if(p.others!=null)foreach(var m in p.others){actor=drawOrder.First(a=>a.id==m.id);RestoreMotion(m.modelDraft,true,true);RefreshRigPreview();}
+                foreach(var m in p.others){actor=drawOrder.First(a=>a.id==m.id);RestoreMotion(m.modelDraft,true,true);RefreshRigPreview();}
             } finally {actor=current;}
             if(actor.avatar!=null)RestoreMotion(p.modelDraft,true,true);
+            await SetBackdropVideoAsync(viewOptions.videoName, p.video, viewOptions.showVideo);
             RefreshRigPreview(); RestoreSolvedPose(); ApplyView(); SyncControls(); RefreshKeyButtons(); RefreshTimelineLabels(); RedrawOverlay();
         }
 
         void RestoreSessionSelection(Project p)
         {
-            if(p.selected?.active!=null)
+            if(!string.IsNullOrEmpty(p.selected.active))
             {
                 var tracks=VisibleTracks.ToDictionary(t=>t.Id);
                 if(tracks.TryGetValue(p.selected.active,out var active))SelectTrack(active);
-                var lastBone=actor.bones.Find(b=>b.Track.Id==p.selected.bone);
-                if(lastBone!=null)actor.selectedBone=lastBone;
+                if (!modelMode) actor.selectedBone = actor.bones.Find(b => b.Track.Id == p.selected.bone);
                 boneSelection.Clear();
-                foreach(var id in p.selected.bones??Array.Empty<string>()){var b=actor.bones.Find(j=>j.Track.Id==id);if(b!=null && !boneSelection.Contains(b))boneSelection.Add(b);}
-                selectedRows.Clear();foreach(var id in p.selected.rows??Array.Empty<string>())if(tracks.TryGetValue(id,out var row))selectedRows.Add(row);
+                foreach(var id in p.selected.bones){var b=actor.bones.Find(j=>j.Track.Id==id);if(b!=null && !boneSelection.Contains(b))boneSelection.Add(b);}
+                selectedRows.Clear();foreach(var id in p.selected.rows)if(tracks.TryGetValue(id,out var row))selectedRows.Add(row);
                 rangeSelected=p.selected.range;
-                foreach(var key in p.selected.keys??Array.Empty<SelectedKeyState>())if(key?.track!=null && tracks.TryGetValue(key.track,out var track) && track.EditKey(key.frame)!=null)selectedKeys.Add((track,key.frame));
+                foreach(var key in p.selected.keys)if(key?.track!=null && tracks.TryGetValue(key.track,out var track) && track.EditKey(key.frame)!=null)selectedKeys.Add((track,key.frame));
             }
             RefreshKeyButtons(); RefreshTimelineLabels(); RedrawOverlay();
         }

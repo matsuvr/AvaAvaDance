@@ -87,7 +87,7 @@ namespace AvaAvaDance.Editor
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone, ScriptingImplementation.Mono2x);
             var settings = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset")[0]);
             var shaders = settings.FindProperty("m_AlwaysIncludedShaders");
-            foreach (var name in new[] { "Standard", "VRM10/MToon10", "UniGLTF/UniUnlit", "Hidden/UniGLTF/StandardMapImporter" })
+            foreach (var name in new[] { "Standard", "UI/Default", "VRM10/MToon10", "UniGLTF/UniUnlit", "Hidden/UniGLTF/StandardMapImporter" })
             {
                 var shader = Shader.Find(name);
                 if (shader == null) throw new Exception("Shader not found: " + name);
@@ -109,6 +109,14 @@ namespace AvaAvaDance.Editor
                 var shader = shaders.GetArrayElementAtIndex(i).objectReferenceValue as Shader;
                 if (shader != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(shader, out string guid, out long id))
                     entries.Add(new Import.BundledShaderCatalog.Entry { shader=shader, guid=guid, fileId=id });
+            }
+            foreach (var info in ShaderUtil.GetAllShaderInfo())
+            {
+                var shader = Shader.Find(info.name);
+                if (shader == null || !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(shader, out string guid, out long id) ||
+                    guid != "0000000000000000f000000000000000" || id != 211 && id != 10755) continue;
+                if (!entries.Exists(e => e.shader == shader))
+                    entries.Add(new Import.BundledShaderCatalog.Entry { shader = shader, guid = guid, fileId = id });
             }
             catalog.entries = entries.ToArray();
             EditorUtility.SetDirty(catalog);

@@ -127,6 +127,11 @@ internal sealed class WorkspacePlot : FrameworkElement
                     direction.Normalize();
                     var side = new Vector(direction.Y, -direction.X) * 3;
                     drawing.DrawLine(pen, start + direction * 7, end);
+                    if (plot.TryGetProperty("scale", out var scale) && scale.GetBoolean())
+                    {
+                        drawing.DrawRectangle(pen.Brush, null, new Rect(end.X - 4, end.Y - 4, 8, 8));
+                        continue;
+                    }
                     drawing.DrawLine(pen, end, end - direction * 6 + side);
                     drawing.DrawLine(pen, end, end - direction * 6 - side);
                     if (plot.GetProperty("extended").GetBoolean()) drawing.DrawEllipse(null, pen, end, 5, 5);

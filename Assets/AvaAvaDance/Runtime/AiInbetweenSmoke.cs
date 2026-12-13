@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using AvaAvaDance.Bindings;
 using AvaAvaDance.Inbetween;
 using Microsoft.ML.OnnxRuntime;
 using Newtonsoft.Json.Linq;
@@ -159,12 +160,35 @@ namespace AvaAvaDance
             int[] bounds = { 8, 18 };
             InbetweenCheck(hip.MaterialGuards.Contains(9) && hip.MaterialGuards.Contains(17) &&
                 InbetweenAnchors(owner, 8, 18, true).SequenceEqual(bounds), "Ripple guards became gap anchors.");
+            ApplyTimeScale(PlanTimeScale(hip.Frames.Select(at => ((MotionTrack)hip, at)), 0, 2));
+            InbetweenCheck(MotionGap(owner, 19) == (16, 36) && hip.MaterialGuards.Contains(18) &&
+                hip.MaterialGuards.Contains(34), "Retiming did not move materials with their guards.");
+            ApplyHistory(false);
+            CommitKeys(new[] { new KeyChange { Track = hip, Frame = 8 } });
+            InbetweenCheck(MotionGap(owner, 8) == (0, 18), "Deleted material still occupied the gap.");
+            ApplyHistory(false);
+            InbetweenCheck(MotionGap(owner, 13) == (8, 18), "Undo did not recover the material gap.");
+            var filled = PlaceMotion(MotionPlacement.FitGap, 13, 2, new() {
+                new KeyChange { Track = hip, Frame = 13, After = right },
+                new KeyChange { Track = hip, Frame = 14, After = left }
+            });
+            InbetweenCheck(filled == (9, 17) && !MotionGap(owner, 13).HasValue && SameInbetweenPose(hip.Sample(8), left) &&
+                SameInbetweenPose(hip.Sample(9), right) && SameInbetweenPose(hip.Sample(17), left) &&
+                SameInbetweenPose(hip.Sample(18), right), "Fitting a motion changed its bounding keys.");
+            ApplyHistory(false);
+            InbetweenCheck(MotionGap(owner, 13) == (8, 18) && hip.MaterialGuards.Contains(9) &&
+                hip.MaterialGuards.Contains(17), "Undo of gap placement did not restore the original interval.");
             CommitKeys(new[] { new KeyChange { Track = hip, Frame = 17, After = left } });
             InbetweenCheck(InbetweenAnchors(owner, 8, 18, true).SequenceEqual(new[] { 8, 17, 18 }),
                 "A modified guard was not treated as an authored pose.");
             ApplyHistory(false);
             int history = undo.Count;
-            StartCoroutine(RunInbetween(owner, bounds, false, true, true, true, gap: true));
+            SetFrame(8);
+            OpenConnectionInbetween(8);
+            modal.Q<IntegerField>("inbetween-first").value = 8;
+            modal.Q<IntegerField>("inbetween-last").value = 18;
+            modal.Q<Toggle>("inbetween-thin").value = true;
+            ClickSmokeButton(modal.Q<Button>("inbetween-run"));
             while (inbetweenCancel != null) await Task.Yield();
             InbetweenCheck(undo.Count == history + 1 && !hip.MaterialGuards.Contains(9) && !hip.MaterialGuards.Contains(17) &&
                 SameInbetweenPose(hip.Sample(8), left) && SameInbetweenPose(hip.Sample(18), right),

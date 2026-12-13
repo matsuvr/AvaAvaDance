@@ -78,8 +78,15 @@ namespace AvaAvaDance
             SetFrame(72);
             Check(focus.Number == 4 && CurrentCameraLook.focus == 4 && InspectorFinish(0) == focus, "B focus interpolation");
             finishFields[0].value = 8;
-            ClearFinishDrafts();
-            Check(finishFields[0].value == 4 && CurrentCameraLook.focus == 4, "discard pending field before saving or exporting");
+            Check(selectedTrack == focus && focus.Draft == 8, "focus draft targets its own channel");
+            var drafts = CaptureProject().finishDrafts;
+            ApplyHistory(false);
+            Check(finishFields[0].value == 4 && CurrentCameraLook.focus == 4, "undo focus draft");
+            RestoreFinishDrafts(drafts);
+            RegisterSelection();
+            Check(focus.Sample(72) == 8 && !focus.Draft.HasValue, "register recovered focus draft");
+            ApplyHistory(false);
+            Check(focus.Number == 8 && focus.Sample(72) == 4, "undo registration restores pending focus");
             finishFields[0].value = 9;
             SetFrame(0);
             Check(!focus.Draft.HasValue && EditingCamera == cameraB && CurrentCameraLook.focus == 3, "seek discards draft and uses A lens");
@@ -96,6 +103,9 @@ namespace AvaAvaDance
             SetFrame(96);
             Check(CurrentCameraLook.glow == 1 && CurrentCameraLook.focus == 3 && CurrentCameraLook.exposure == 0 &&
                 CurrentCameraLook.saturation == 1, "global glow crosses B to C");
+            finishFields[2].value = 1.5f;
+            SelectTrack(cameraTrack);
+            Check(glow.Draft == 1.5f && glow.Sample(96) == 1, "track selection preserves finish draft");
             string path = Path.Combine(directory, "cuts.avaproject");
             WriteProjectFile(path, CaptureProject());
             using var file = File.OpenRead(path);
@@ -103,13 +113,12 @@ namespace AvaAvaDance
             Check(read.finishVersion == 1 && read.display.lenses[1].blur == 3 &&
                 read.sceneMotion.tracks.Single(t => t.name == ShotTrackName).frames.SequenceEqual(new[] { 0, 48, 96 }), "serialized camera tracks");
             RestoreFinishChannels(read.finishChannels);
+            RestoreFinishDrafts(read.finishDrafts);
+            Check(glow.Draft == 1.5f && glow.Number == 1.5f, "archive restores pending finish edits");
             Check(focus.Sample(72) == 4 && glow.Sample(96) == 1 && finishTracks[0].Frames.Count == 0, "camera channels round trip");
             CommitFinishKeys(new[] { new KeyChange { Track = glow, Frame = 48 }, new KeyChange { Track = glow, Frame = 144 } });
             Check(CurrentCameraLook.glow == 0, "last glow deletion restores static value");
             viewOptions.lenses = null;
-            viewOptions.look = new CameraLook { configured = true, focus = 5, blur = 2 };
-            RestoreFinishChannels(new[] { new FinishChannelData { property = "focus", frames = new[] { 10 }, values = new[] { 7f } } }, true);
-            Check(focus.Sample(5) == 6 && Lens(2).blur == 2 && finishTracks[0].Sample(5) == 6, "original shared look and baseline curve migrate");
             RestoreFinishChannels(null);
             viewOptions.look = null;
             SetShotRig(false);

@@ -14,9 +14,9 @@ namespace AvaAvaDance
     {
         string SampleHumanoidSkeleton(string avatarPath,string motionPath,string output)
         {
-            if (IsVrm(avatarPath))
+            if (GltfAvatar.Supports(avatarPath))
             {
-                var model=ReadVrmFile(avatarPath);
+                var model=ReadModelFile(avatarPath);
                 ImportModel(model,new List<UnityPackageReader.PackageAsset>{model},null);
             }
             else
@@ -29,7 +29,7 @@ namespace AvaAvaDance
             Execute(Command.PhysicsOff);
             int history=undo.Count;
             ImportMotionFile(motionPath);
-            if (!motionPath.EndsWith(".avamotion",StringComparison.OrdinalIgnoreCase) && undo.Count!=history+1) throw new InvalidDataException(status.text);
+            if (undo.Count!=history+1) throw new InvalidDataException(status.text);
             int end=actor.modelTracks.Max(t=>t.LastFrame);
             var facing=Quaternion.Inverse(actor.humanForward);
             using var file=new StreamWriter(Path.Combine(output,"joints.csv"));
@@ -48,7 +48,7 @@ namespace AvaAvaDance
 
         string CheckHumanoidMotion(string avatarPath,string source,string output)
         {
-            var asset=ReadVrmFile(avatarPath);
+            var asset=ReadModelFile(avatarPath);
             ImportModel(asset,new List<UnityPackageReader.PackageAsset>{asset},null);
             physicsMode=PhysicsMode.None;
             var tracks=actor.humanBones.ToDictionary(k=>k.Key,k=>actor.bones.Single(b=>b.Joint==k.Value).Track);
@@ -138,7 +138,7 @@ namespace AvaAvaDance
 
             var package = UnityPackageReader.Read(packagePath);
             var model = package.First(a => a.HasFile(".fbx"));
-            ImportModel(model, package, PackageAvatar.LegacyPrefab(package, model));
+            ImportModel(model, package, SmokePrefab(package, model));
             var target = actor;
             var outputBone = target.bones.Single(b => b.RigJointIndex == bone.RigJointIndex);
             ChooseMode(source.label);

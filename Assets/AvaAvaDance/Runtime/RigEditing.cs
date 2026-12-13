@@ -125,11 +125,11 @@ namespace AvaAvaDance
             Action(body,"キャンセル",true,CloseDialog);
         }
 
-        void FocusViewportPoint(Vector2 pointer, bool navigate = false, Vector3? hitPosition = null)
+        void FocusViewportPoint(Vector2 pointer, Vector3? hitPosition)
         {
-            var point = navigate ? hitPosition : PickBone(pointer)?.Joint.position;
-            var view = navigate ? ViewportView : ActiveView;
-            var follow = navigate ? ViewTargetFollowOffset() : Vector3.zero;
+            var point = hitPosition;
+            var view = ViewportView;
+            var follow = ViewTargetFollowOffset();
             if (!point.HasValue)
             {
                 if (!TraceSceneArea(viewport.contentRect).Contains(pointer)) return;
@@ -139,7 +139,7 @@ namespace AvaAvaDance
                 point=ray.GetPoint(distance);
             }
             view.Center=CameraPose.Initial.Center+(point.Value-follow)/SceneUnit;
-            if (navigate) NavigateViewport(view); else PreviewView(view);
+            NavigateViewport(view);
         }
     }
 }

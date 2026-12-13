@@ -12,48 +12,52 @@ import time
 
 from check_main_window import bounds as window_bounds, launch, monitor, other_display, user
 from desktop_mcp import connect_mcp
+from make_inbetween_fixture import bones, fbx as humanoid_fbx, meta
 from make_spring_bone_fixture import make_fixture
 
 
 def make_motion_inputs(directory):
     bvh = directory / "tilt.bvh"
-    bvh.write_text("""HIERARCHY
-ROOT Hips
-{
- OFFSET 0 1 0
- CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation
- JOINT Head
- {
-  OFFSET 0 0.4 0
-  CHANNELS 3 Zrotation Xrotation Yrotation
-  End Site
-  {
-   OFFSET 0 0.1 0
-  }
- }
-}
-MOTION
-Frames: 1
-Frame Time: 0.0333333333
-0 1 0 0 0 0 35 0 0
-""", encoding="ascii")
+    frame = []
+
+    def hierarchy(parent):
+        for index, name, p, (x, y, z) in bones:
+            if p != parent:
+                continue
+            yield ("ROOT " if parent == 0 else "JOINT ") + name
+            yield "{"
+            yield f"OFFSET {x} {y} {z}"
+            if parent == 0:
+                yield "CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation"
+                frame.extend([x, y, z])
+            else:
+                yield "CHANNELS 3 Zrotation Xrotation Yrotation"
+            frame.extend([35 if name == "Head" else 0, 0, 0])
+            yield from hierarchy(index)
+            if not any(b[2] == index for b in bones):
+                yield "End Site\n{\nOFFSET 0 0.05 0\n}"
+            yield "}"
+
+    text = "\n".join(["HIERARCHY", *hierarchy(0), "MOTION", "Frames: 1", "Frame Time: 0.0333333333", " ".join(map(str, frame))])
+    bvh.write_text(text, encoding="ascii")
+    missing = directory / "missing-hand.bvh"
+    missing.write_text(text.replace("JOINT LeftHand", "JOINT Prop"), encoding="ascii")
     fbx = directory / "hip-take.fbx"
-    skeleton = (Path(__file__).resolve().parents[1] / "Native/skinned-triangle.fbx").read_text(encoding="ascii")
-    take = """ AnimationStack: 700, "AnimStack::Move", "" {
+    take = """ AnimationStack: 800, "AnimStack::Move", "" {
  Properties70: {
  P: "LocalStart", "KTime", "Time", "",0
  P: "LocalStop", "KTime", "Time", "",4618615800
  }
  }
- AnimationLayer: 701, "AnimLayer::Base", "" { }
- AnimationCurveNode: 702, "AnimCurveNode::T", "" {
+ AnimationLayer: 801, "AnimLayer::Base", "" { }
+ AnimationCurveNode: 802, "AnimCurveNode::T", "" {
  Properties70: {
  P: "d|X", "Number", "", "A",0
  P: "d|Y", "Number", "", "A",1
  P: "d|Z", "Number", "", "A",0
  }
  }
- AnimationCurve: 703, "AnimCurve::X", "" {
+ AnimationCurve: 803, "AnimCurve::X", "" {
  KeyVer: 4008
  KeyTime: *2 { a: 0,4618615800 }
  KeyValueFloat: *2 { a: 0,0.25 }
@@ -62,14 +66,23 @@ Frame Time: 0.0333333333
  KeyAttrRefCount: *1 { a: 2 }
  }
 """
-    connections = """ C: "OO",701,700
- C: "OO",702,701
- C: "OP",702,300,"Lcl Translation"
- C: "OP",703,702,"d|X"
+    connections = """ C: "OO",801,800
+ C: "OO",802,801
+ C: "OP",802,300,"Lcl Translation"
+ C: "OP",803,802,"d|X"
 """
-    skeleton = skeleton.replace("Model::TestBone", "Model::Hips").replace("Objects: {", "Objects: {\n" + take)
-    fbx.write_text(skeleton.replace("Connections: {", "Connections: {\n" + connections), encoding="ascii")
+    skeleton = humanoid_fbx.replace("Objects: {", "Objects: {\n" + take).replace("Connections: {", "Connections: {\n" + connections)
+    fbx.write_text(skeleton.replace("Model::Triangle", "Model::Head"), encoding="ascii")
+    fbx.with_suffix(".fbx.meta").write_text(meta.replace("boneName: Head\n", "boneName: Head 1\n"), encoding="ascii")
+    prefixed = directory / "prefixed.fbx"
+    prefixed.write_text(skeleton.replace("Model::", "Model::Performer_01_"), encoding="ascii")
+    broken = directory / "misplaced-hand.fbx"
+    hand, _, elbow, _ = next(b for b in bones if b[1] == "LeftHand")
+    broken.write_text(skeleton.replace(f' C: "OO",{hand},{elbow}', f' C: "OO",{hand},300'), encoding="ascii")
     package = directory / "two-clips.unitypackage"
+    long_clip = directory / "long.anim"
+    root_only = directory / "root-only.anim"
+    camera = directory / "camera.anim"
     with tarfile.open(package, "w:gz", format=tarfile.USTAR_FORMAT) as archive:
         for index, (name, end) in enumerate((("Idle", ".5"), ("Step", ".1")), 1):
             clip = f"""%YAML 1.1
@@ -89,14 +102,20 @@ AnimationClip:
     attribute: RootT.x
     path:
     classID: 95
-  m_SampleRate: 30
 """
+            if name == "Idle":
+                root_only.write_text(clip, encoding="ascii")
+                camera.write_text(clip.replace("RootT.x", "field of view").replace("classID: 95", "classID: 20"), encoding="ascii")
+            else:
+                clip += clip[clip.index("  - curve:"):].replace("RootT.x", "Head Nod Down-Up")
+                long_clip.write_text(clip.replace("time: .1", "time: 600.6667"), encoding="ascii")
+            clip += "  m_SampleRate: 30\n"
             for member, content in (("pathname", f"Assets/Motion/{name}.anim"), ("asset", clip)):
                 entry = tarfile.TarInfo(f"{index:032x}/{member}")
                 data = content.encode("ascii")
                 entry.size = len(data)
                 archive.addfile(entry, io.BytesIO(data))
-    return bvh, fbx, package
+    return bvh, fbx, prefixed, long_clip, package, [missing, broken, root_only, camera]
 
 
 def drop_file(hwnd, bounds, path, expected_effect="Copy"):
@@ -123,7 +142,7 @@ $source.TopMost = $true
 $source.Text = "AvaAvaDance file drop source $PID"
 $data = [System.Windows.Forms.DataObject]::new()
 $files = [System.Collections.Specialized.StringCollection]::new()
-$null = $files.Add($env:AVA_TEST_DROP_PATH)
+$files.AddRange($env:AVA_TEST_DROP_PATH.Split('|'))
 $data.SetFileDropList($files)
 $script:effect = 'None'
 $source.add_MouseDown({
@@ -164,31 +183,38 @@ try {
         else:
             raise AssertionError(("window does not own drop point", original, bounds, target.x, target.y, pid.value))
         with subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script],
-                              env=dict(os.environ, AVA_TEST_DROP_PATH=str(path), AVA_TEST_DROP_EFFECT=expected_effect),
+                              env=dict(os.environ, AVA_TEST_DROP_PATH="|".join(map(str, path)) if isinstance(path, tuple) else str(path),
+                                       AVA_TEST_DROP_EFFECT=expected_effect),
                               creationflags=subprocess.CREATE_NO_WINDOW,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as drag:
             try:
                 deadline = time.monotonic() + 15
                 user.FindWindowW.restype = HWND
                 title = f"AvaAvaDance file drop source {drag.pid}"
-                while not (source := user.FindWindowW(None, title)):
+                while not (source := user.FindWindowW(None, title)) or not user.IsWindowVisible(source):
                     if drag.poll() is not None or time.monotonic() > deadline:
                         raise AssertionError(("OLE drag source did not start", path))
                     time.sleep(.025)
                 area = monitor(hwnd).work
-                x = target.x + (80 if target.x + 112 < area.right else -80)
                 assert user.SetWindowPos(HWND(hwnd), HWND(-2), 0, 0, 0, 0, 0x13)
-                assert user.SetWindowPos(HWND(source), HWND(-1), x - 16, target.y - 16, 32, 32, 0)
-                deadline = time.monotonic() + 3
-                while True:
-                    left, top, width, height = window_bounds(source)
-                    start = POINT(left + width // 2, top + height // 2)
-                    if user.WindowFromPhysicalPoint(start) == source:
-                        break
-                    if time.monotonic() >= deadline:
-                        raise AssertionError(("OLE drag source is obscured", window_bounds(source), target.x, target.y))
-                    user.BringWindowToTop(HWND(source))
-                    time.sleep(.05)
+                for dx, dy in [(80, 0), (-80, 0), (0, 80), (0, -80)]:
+                    sx, sy = target.x + dx, target.y + dy
+                    if not (area.left + 16 <= sx < area.right - 16 and area.top + 16 <= sy < area.bottom - 16):
+                        continue
+                    assert user.SetWindowPos(HWND(source), HWND(-1), sx - 16, sy - 16, 32, 32, 0)
+                    deadline = time.monotonic() + 1
+                    while time.monotonic() < deadline:
+                        left, top, width, height = window_bounds(source)
+                        start = POINT(left + width // 2, top + height // 2)
+                        if user.WindowFromPhysicalPoint(start) == source:
+                            break
+                        user.BringWindowToTop(HWND(source))
+                        time.sleep(.05)
+                    else:
+                        continue
+                    break
+                else:
+                    raise AssertionError(("OLE drag source is obscured", window_bounds(source), target.x, target.y))
                 assert user.SetPhysicalCursorPos(start.x, start.y)
                 user.mouse_event(2, 0, 0, 0, 0)
                 try:
@@ -216,7 +242,7 @@ def check(application, directory):
     pose = directory / "anchor.avapose"
     project = directory / "intervals.avaproject"
     make_fixture(avatar, motion=True)
-    bvh, fbx, package = make_motion_inputs(directory)
+    bvh, fbx, prefixed, long_clip, package, invalid = make_motion_inputs(directory)
     with connect_mcp(application) as api:
         def connect(hwnd):
             pid = DWORD()
@@ -285,7 +311,38 @@ def check(application, directory):
             head = head_track(first)
             hips = next(t["id"] for t in api.call("tracks", owner=first, limit=256)["items"] if t["name"].lower() == "hips")
             api.call("transport", action="seek", frame=6)
-            for source, last, track in ((bvh, 6, head), (fbx, 9, hips), (package, 9, hips)):
+            vrma = directory / "dancer.vrma"
+            command("SaveVrma", vrma)
+            command("LoadMotion", vrma)
+            api.call("transport", action="undo")
+            loaded = command("LoadMotion", long_clip)
+            assert "6～18026 フレーム" in loaded["status"], loaded
+            api.call("transport", action="undo")
+            partial = directory / "missing-foot.vrma"
+            partial.write_bytes(vrma.read_bytes().replace(b'"leftFoot"', b'"leftProp"'))
+
+            def rejected(action, source):
+                state = api.call("state")
+                keys = api.call("keys", owner=first, track=head)["items"]
+                try:
+                    action()
+                except RuntimeError as error:
+                    assert "Humanoid" in str(error), (source, error)
+                else:
+                    raise AssertionError(f"Accepted non-Humanoid motion: {source}")
+                after = api.call("state")
+                assert all(after[k] == state[k] for k in ("frame", "selectedOwner", "undo", "redo")), after
+                assert api.call("keys", owner=first, track=head)["items"] == keys
+                assert motion_spans() == {first: []}
+
+            for source in [*invalid, partial]:
+                rejected(lambda: command("LoadMotion", source), source)
+            for source in [*invalid[:2], package]:
+                command("InsertMotionMaterial", source)
+                wait_for(lambda: controls("material-first"))
+                rejected(lambda: activate(named("material-insert")), source)
+                activate(next(row for row in controls("キャンセル") if row["type"] == "Button"))
+            for source, last, track in ((bvh, 6, head), (fbx, 9, hips), (prefixed, 9, hips), (package, 9, hips)):
                 history = api.call("state")["undo"]
                 original = api.call("keys", owner=first, track=track)["items"]
                 command("InsertMotionMaterial", source)
@@ -327,24 +384,53 @@ def check(application, directory):
                      Value=dict(state["current"], DisabledIK=disabled, Hidden=True))])
             saved = command("SavePose", pose)
             assert pose.is_file() and pose.stat().st_size > 0, (pose, saved, api.call("state"))
+            native_motion = directory / "other-actor.avamotion"
+            command("SaveMotion", native_motion)
             api.call("transport", action="undo")
             command("ImportModel", avatar)
             second = wait_for(lambda: selected_owner(first))
+            second_head = head_track(second)
+            previous = api.call("keys", owner=second, track=second_head)["items"]
+            history = api.call("state")["undo"]
+            command("LoadMotion", native_motion)
+            assert head_track(second) == second_head and api.call("state")["undo"] == history + 1
+            assert api.call("keys", owner=second, track=second_head)["items"] != previous
+            api.call("transport", action="undo")
+            assert api.call("keys", owner=second, track=second_head)["items"] == previous
             api.call("transport", action="seek", frame=12)
             original_switch = api.call("sample", owner=first, track=switch, frame=12)
             history = api.call("state")["undo"]
             drop_file(hwnd, named("viewport")["bounds"], directory / "missing.avapose", expected_effect="None")
             assert not api.call("state")["dialog"]
-            for surface in ("viewport", "timeline"):
-                bounds = named(surface)["bounds"]
+            unsupported = directory / "unsupported.VPD"
+            unsupported.write_bytes(pose.read_bytes())
+            drop_file(hwnd, named("viewport")["bounds"], unsupported)
+            wait_for(lambda: "VPD" in api.call("state")["status"])
+            assert not api.call("state")["dialog"] and api.call("state")["undo"] == history
+            drop_file(hwnd, named("viewport")["bounds"], (pose, bvh))
+            wait_for(lambda: "1件ずつ" in api.call("state")["status"])
+            assert not api.call("state")["dialog"] and api.call("state")["undo"] == history
+            first_row = next(r for r in controls("material-summary-row") if r["bounds"][3] > 0)
+            for surface in ("viewport", "timeline", "material-summary-row"):
+                bounds = (first_row if surface == "material-summary-row" else named(surface))["bounds"]
                 print(f"OLE file drop to {surface} at client bounds {bounds}", flush=True)
                 drop_file(hwnd, bounds, pose)
                 wait_for(lambda: api.call("state")["dialog"])
-                assert named("material-first")["value"] == 12
+                dropped = named("material-first")["value"]
+                if surface == "viewport":
+                    assert dropped == 12
+                if surface == "material-summary-row":
+                    assert named("material-target-" + first)["value"] and not named("material-target-" + second)["value"]
                 assert any(item.get("label") == pose.name for item in controls(pose.name))
                 activate(next(row for row in controls("キャンセル") if row["type"] == "Button"))
                 wait_for(lambda: not api.call("state")["dialog"])
                 assert api.call("state")["undo"] == history
+                assert api.call("state")["frame"] == 12 and api.call("state")["selectedOwner"] == second
+                if surface != "viewport":
+                    api.call("input", id=first_row["id"], kind="down", x=bounds[2] / 2, y=first_row["bounds"][3] / 2)
+                    assert abs(api.call("state")["frame"] - dropped) <= 1
+                    api.call("input", id=controls("material-summary-row")[1]["id"], kind="down", x=8, y=first_row["bounds"][3] / 2)
+                    api.call("transport", action="seek", frame=12)
             command("InsertMotionMaterial", pose)
             assert named("material-first")["value"] == 12 and named("material-sizing")["value"]
             activate(named("material-target-" + first))
@@ -380,6 +466,62 @@ def check(application, directory):
             assert end - start > 40, (start, end)
             before = head_angle(second, head, 3)
             history = api.call("state")["undo"]
+            blink = next(t["id"] for t in api.call("tracks", owner=second, limit=256)["items"]
+                         if t["name"].lower().endswith("blink"))
+            face = api.call("keys", owner=second, track=blink)
+            api.call("edit_keys", document=face["document"], edits=[dict(
+                Owner=second, Track=blink, Frame=6, Revision=face["revision"], Value=dict(face["current"], Weight=.6))])
+            api.call("transport", action="seek", frame=6)
+            command("MotionSuggestion")
+            assert named("motion-suggestion-placement")["value"] == "前後のキーの間を埋める"
+            assert named("motion-suggestion-first")["value"] == 1 and named("motion-suggestion-frames")["value"] == 11
+            activate(named("motion-suggestion-cancel"))
+            expressions = api.call("keys", owner=second, track=blink)["items"]
+            command("InsertMotionMaterial", pose)
+            fit = named("material-placement")
+            api.call("control", id=fit["id"], action="set", value=fit["choices"][3])
+            activate(named("material-insert"))
+            wait_for(lambda: not api.call("state")["dialog"])
+            assert api.call("keys", owner=second, track=blink)["items"] == expressions
+            assert abs(head_angle(second, head, 6) - end) < .1
+            api.call("transport", action="undo")
+            api.call("transport", action="undo")
+            far = api.call("keys", owner=second, track=head)
+            api.call("edit_keys", document=far["document"], edits=[dict(
+                Owner=second, Track=head, Frame=412, Revision=far["revision"], Value=value)])
+            api.call("transport", action="seek", frame=200)
+            command("MotionSuggestion")
+            assert named("motion-suggestion-placement")["value"] == "前後のキーの間を埋める"
+            assert named("motion-suggestion-frames")["value"] == 240 and named("motion-suggestion-first")["enabled"]
+            assert 12 < named("motion-suggestion-first")["value"] <= 172
+            activate(named("motion-suggestion-cancel"))
+            api.call("transport", action="undo")
+            for placement in (1, 2, 3):
+                api.call("transport", action="seek", frame=6)
+                command("InsertMotionMaterial", pose)
+                mode = named("material-placement")
+                assert len(mode["choices"]) == 4
+                api.call("control", id=mode["id"], action="set", value=mode["choices"][placement])
+                assert named("material-reduce")["enabled"] == (placement != 2)
+                activate(named("material-insert"))
+                wait_for(lambda: not api.call("state")["dialog"])
+                assert api.call("state")["undo"] == history + 1
+                assert motion_spans()[first] == expected[first]
+                assert abs(head_angle(second, head, 0) - start) < .01
+                assert abs(head_angle(second, head, 12) - end) < .01
+                assert abs(head_angle(second, head, 6) - end) < .1
+                if placement == 2:
+                    api.call("transport", action="seek", frame=7)
+                    command("MotionSuggestion")
+                    assert named("motion-suggestion-first")["value"] == 7
+                    assert named("motion-suggestion-frames")["value"] == 5
+                    activate(named("motion-suggestion-cancel"))
+                if placement == 3:
+                    assert abs(head_angle(second, head, 1) - end) < .1
+                    assert abs(head_angle(second, head, 11) - end) < .1
+                api.call("transport", action="undo")
+                assert motion_spans() == expected
+                assert abs(head_angle(second, head, 3) - before) < .01
             snapshot = api.call("keys", owner=second, track=head)
             edit = dict(Owner=second, Track=head, Frame=11, Revision=snapshot["revision"], Value=value)
             api.call("edit_keys", document=snapshot["document"], edits=[edit])

@@ -42,6 +42,8 @@ namespace AvaAvaDance
             new(Command.Quit, "Ctrl+Q"),
             new(Command.UndoKeys, "Ctrl+Z"),
             new(Command.RedoKeys, "Ctrl+Y"),
+            new(Command.ParentProp, "P"),
+            new(Command.UnparentProp, "Shift+P"),
             new(Command.CutKeys, "Ctrl+X"),
             new(Command.CopyKeys, "Ctrl+C"),
             new(Command.PasteKeys, "Ctrl+V"),
@@ -67,6 +69,7 @@ namespace AvaAvaDance
             new("viewport.tool.select", "選択ツール", "Q", (a, _) => a.SelectBoneTool(BoneTool.Select)),
             new("viewport.tool.move", "移動ツール", "W", (a, _) => a.SelectBoneTool(BoneTool.Move)),
             new("viewport.tool.rotate", "回転ツール", "E", (a, _) => a.SelectBoneTool(BoneTool.Rotate)),
+            new("viewport.tool.scale", "スケールツール", "R", (a, _) => a.SelectBoneTool(BoneTool.Scale)),
             new("viewport.frameAll", "全体を表示", "A", (a, e) => a.FrameActivePanel(e, false)),
             new("viewport.focus", "選択対象を表示", "F", (a, e) => a.FrameActivePanel(e, true)),
             new("viewport.allViews", "全ビューに全体を表示", "Shift+A", (a, _) => a.FrameViewport(false)),
@@ -170,10 +173,10 @@ namespace AvaAvaDance
         static readonly Dictionary<string, WorkspaceKey> keysByChord = workspaceKeys.ToDictionary(k => k.Chord, StringComparer.OrdinalIgnoreCase);
         static readonly HashSet<string> reservedKeys = new((
             "Escape Return KeypadEnter Tab Shift+Tab Space Insert LeftAlt RightAlt Shift+F10 " +
-            "B C D G H I J K L M N O P R T U V X Y Z Backslash LeftBracket RightBracket Semicolon Quote Slash " +
+            "B C D G H I J K L M N O T U V X Y Z Backslash LeftBracket RightBracket Semicolon Quote Slash " +
             "F2 F3 F4 F5 F6 F8 F9 F10 F11 F12 Alpha0 Alpha1 Alpha2 Alpha3 Alpha6 Alpha7 PageUp PageDown " +
             "Ctrl+Alpha1 Ctrl+D Ctrl+G Ctrl+I Ctrl+P Ctrl+R Ctrl+T Ctrl+W Alt+A Alt+C Alt+F Alt+H Alt+I Alt+J Alt+M Alt+R Alt+T Alt+Shift+T " +
-            "Shift+B Shift+D Shift+G Shift+J Shift+M Shift+P Shift+S Ctrl+Shift+D Ctrl+Shift+E Ctrl+Shift+H Ctrl+Shift+M Ctrl+Shift+Q Ctrl+Shift+R Ctrl+Shift+W Ctrl+Shift+X"
+            "Shift+B Shift+D Shift+G Shift+J Shift+M Shift+S Ctrl+Shift+D Ctrl+Shift+E Ctrl+Shift+H Ctrl+Shift+M Ctrl+Shift+Q Ctrl+Shift+R Ctrl+Shift+W Ctrl+Shift+X"
             ).Split(' '), StringComparer.OrdinalIgnoreCase);
 
         static string Chord(KeyDownEvent e) => (e.ctrlKey ? "Ctrl+" : "") + (e.altKey ? "Alt+" : "") +

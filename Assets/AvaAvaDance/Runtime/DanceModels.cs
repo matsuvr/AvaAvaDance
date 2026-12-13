@@ -51,6 +51,7 @@ namespace AvaAvaDance
             internal Dictionary<Transform, HumanoidBindRotation> bindPose;
             internal Dictionary<Transform, Vector3> bindPositions;
             internal Quaternion humanForward;
+            internal Vector3 importFacing = Vector3.forward;
             internal Quaternion motionFacing;
             internal Matrix4x4 hipsParentInverse;
             internal float hipsHeight;

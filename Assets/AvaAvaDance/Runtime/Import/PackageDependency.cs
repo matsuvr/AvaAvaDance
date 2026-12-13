@@ -12,6 +12,7 @@ namespace AvaAvaDance.Import
     {
         internal DependencyKind Kind;
         internal string Guid, Name, UsedBy, OfficialPack;
+        internal string TextureFailure { get; set; }
         internal bool Included;
         internal string KindLabel => Kind == DependencyKind.Material ? "マテリアル" : Kind == DependencyKind.Texture ? "テクスチャ" : "シェーダー";
         internal string SearchUrl => "https://www.google.com/search?q=" + Uri.EscapeDataString(Name ?? Guid);

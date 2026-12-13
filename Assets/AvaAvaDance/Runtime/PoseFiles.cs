@@ -114,10 +114,15 @@ namespace AvaAvaDance
 
         void LoadPoseFile(string path)
         {
+            if (!path.EndsWith(".avapose", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("ポーズの読み込みには .avapose を指定してください。");
             var values = ReadPoseValues(actor, ReadMmdFile(path), frame, out var report, draft: true);
             SetDraftValues(values);
             status.text = "ポーズ適用（未登録）　" + report;
         }
+
+        static string[] DrivenIkHandles(Actor owner, IEnumerable<Transform> driven) =>
+            owner.ikChains.Where(c => driven.Any(t => c.Tip.IsChildOf(t))).Select(c => c.Handle.Track.Name).ToArray();
 
         static Dictionary<MotionTrack, object> ReadPoseValues(Actor owner, byte[] bytes, int at, out string report, bool draft = false)
         {
@@ -127,6 +132,7 @@ namespace AvaAvaDance
             var names = owner.bones.ToLookup(b => b.Joint.name, StringComparer.Ordinal);
             var morphs = owner.modelTracks.OfType<MotionTrack<float>>().ToLookup(MorphName, StringComparer.Ordinal);
             var values = new Dictionary<MotionTrack, object>();
+            int missing = 0, ambiguous = 0;
             bool retarget = pose.humanoid?.Length > 0 && !string.IsNullOrEmpty(pose.rigHash) &&
                 pose.rigHash != owner.rigProfile?.sourceHash;
             if (retarget)
@@ -135,6 +141,7 @@ namespace AvaAvaDance
                 var mapped = pose.humanoid.Select(b => (id: (HumanBodyBones)Enum.Parse(typeof(HumanBodyBones), b.role), b.worldDelta))
                     .Where(pair => owner.humanBones.ContainsKey(pair.id) && bindings.ContainsKey(owner.humanBones[pair.id]))
                     .ToDictionary(pair => owner.humanBones[pair.id], pair => pair);
+                missing = pose.humanoid.Length - mapped.Count;
                 foreach (var entry in mapped)
                 {
                     Transform joint = entry.Key;
@@ -152,7 +159,6 @@ namespace AvaAvaDance
                     values.Add(binding.Track, value);
                 }
             }
-            int missing = 0, ambiguous = 0;
             foreach (var saved in retarget ? Array.Empty<SavedPoseBone>() : pose.bones ?? Array.Empty<SavedPoseBone>())
             {
                 var matches = saved.path == null ? Array.Empty<BoneBinding>() : paths[PosePathKey(saved.path)].ToArray();
@@ -172,14 +178,20 @@ namespace AvaAvaDance
             }
             if (values.Count == 0)
                 throw new InvalidDataException($"一致するボーン・表情がありません。一致なし {missing}、同名で特定できない項目 {ambiguous}");
-            if (pose.hasIkState && !string.IsNullOrEmpty(pose.rigHash) && pose.rigHash == owner.rigProfile?.sourceHash &&
-                owner.modelSwitch != null)
+            int applied = values.Count;
+            if (owner.modelSwitch != null)
             {
                 var state = draft ? owner.modelSwitch.Current : owner.modelSwitch.Sample(at);
-                state.DisabledIK = pose.disabledIK ?? Array.Empty<string>();
-                values.Add(owner.modelSwitch, state);
+                bool sameRig = pose.hasIkState && !string.IsNullOrEmpty(pose.rigHash) && pose.rigHash == owner.rigProfile?.sourceHash;
+                var affected = sameRig ? pose.disabledIK ?? Array.Empty<string>() :
+                    DrivenIkHandles(owner, owner.bones.Where(b => values.ContainsKey(b.Track)).Select(b => b.Joint));
+                if (sameRig || affected.Length > 0)
+                {
+                    state.DisabledIK = sameRig ? affected : (state.DisabledIK ?? Array.Empty<string>()).Union(affected).ToArray();
+                    values.Add(owner.modelSwitch, state);
+                }
             }
-            report = $"{values.Count} トラック　一致なし {missing}・同名未適用 {ambiguous}";
+            report = $"{applied} トラック適用　一致なし {missing}・同名未適用 {ambiguous}";
             return values;
         }
     }

@@ -19,7 +19,9 @@ namespace AvaAvaDance.Import
         readonly Dictionary<(ShaderLabSource.Pass,string,string),ShaderBytecode> compiled=new();
         readonly Dictionary<string,ShaderLabSource> shaders=new(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string,ShaderLabSource> unavailable = new(StringComparer.OrdinalIgnoreCase);
-        public readonly List<string> UnsupportedSurfaceShaders = new();
+        readonly Dictionary<string, InvalidDataException> parseFailures = new(StringComparer.OrdinalIgnoreCase);
+        internal string[] UnsupportedSurfaceShaders(ISet<string> targets) => unavailable.Values
+            .Where(s => s.UsesSurfaceProgram && (targets == null || targets.Contains(s.Guid))).Select(s => s.Name).ToArray();
         static readonly (string pragma,string stage,string field,int bit)[] Stages={
             ("vertex","vs","progVertex",2),("fragment","ps","progFragment",4),("geometry","gs","progGeometry",8),
             ("hull","hs","progHull",16),("domain","ds","progDomain",32)};
@@ -30,12 +32,21 @@ namespace AvaAvaDance.Import
             foreach (var file in files)
             {
                 var text = Encoding.UTF8.GetString(file.Value);
-                if (text.Contains("include_with_pragmas"))
-                    compilerFiles[file.Key] = Encoding.UTF8.GetBytes(ShaderKeywordSet.ForCompiler(text));
+                if (text.StartsWith("\uFEFF", StringComparison.Ordinal) || text.Contains("include_with_pragmas"))
+                    compilerFiles[file.Key] = Encoding.UTF8.GetBytes(ShaderKeywordSet.ForCompiler(text.TrimStart('\uFEFF')));
             }
             foreach(var item in sources){
-                var shader=ShaderLabSource.Parse(item.Key,item.Value,Encoding.UTF8.GetString(files[item.Key]));
-                if (files.TryGetValue(item.Key+".meta",out var meta)) shader.ReadTextureDefaults(Encoding.UTF8.GetString(meta));
+                ShaderLabSource shader;
+                try
+                {
+                    shader = ShaderLabSource.Parse(item.Key, item.Value, Encoding.UTF8.GetString(files[item.Key]));
+                    if (files.TryGetValue(item.Key+".meta",out var meta)) shader.ReadTextureDefaults(Encoding.UTF8.GetString(meta));
+                }
+                catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException or OverflowException)
+                {
+                    parseFailures.Add(item.Value, new InvalidDataException(item.Key + ": " + ex.Message, ex));
+                    continue;
+                }
                 if(!shader.Passes.Any())
                 {
                     unavailable.Add(shader.Guid,shader);
@@ -49,15 +60,17 @@ namespace AvaAvaDance.Import
         public byte[] Build(byte[] schema,CancellationToken token,string sourceDigest,string onlyGuid=null,IReadOnlyList<string> keywords=null,ISet<string> targetGuids=null)
         {
             var requested=new HashSet<string>(keywords??Array.Empty<string>(),StringComparer.Ordinal);
+            bool IsTarget(string id) => (onlyGuid == null || string.Equals(onlyGuid, id, StringComparison.OrdinalIgnoreCase)) &&
+                (targetGuids == null || targetGuids.Contains(id));
+            foreach (var failure in parseFailures)
+                if (IsTarget(failure.Key)) throw failure.Value;
             foreach (var shader in unavailable.Values)
             {
-                if (onlyGuid != null && !string.Equals(onlyGuid,shader.Guid,StringComparison.OrdinalIgnoreCase) ||
-                    targetGuids != null && !targetGuids.Contains(shader.Guid)) continue;
+                if (!IsTarget(shader.Guid)) continue;
                 if (!string.IsNullOrEmpty(shader.RequiredPipeline))
                     throw new NotSupportedException(shader.Name+" は "+shader.RequiredPipeline+" 用です。AvaAvaDance には Built-in Render Pipeline 版のパッケージを読み込んでください。");
                 if (targetGuids != null || onlyGuid != null)
                     throw new NotSupportedException(shader.Name+" の描画パスを生成できません。");
-                if (shader.UsesSurfaceProgram) UnsupportedSurfaceShaders.Add(shader.Name);
             }
             int count=0;
             using var writer=new ShaderAssetWriter(schema);
@@ -93,7 +106,7 @@ namespace AvaAvaDance.Import
                             string level=target.Success?target.Groups[1].Value+target.Groups[2].Value:"25";
                             string defines="#define UNITY_PBS_USE_BRDF1 1\n#define SHADER_API_D3D11 1\n#define SHADER_API_DESKTOP 1\n#define UNITY_VERSION 202239\n#define SHADER_TARGET "+level+"\n#define SHADER_STAGE_"+stage.pragma.ToUpperInvariant()+" 1\n";
                             if(!groups.Local.ContainsKey("DIRECTIONAL"))defines+="#define DIRECTIONAL 1\n";
-                            defines+=string.Concat(selected.Select(k=>"#define "+k+" 1\n"));
+                            defines+=groups.Declarations(selected);
                             if(mode.Length>0)defines+="#define UNITY_PASS_"+mode+" 1\n";
                             if(mode=="SHADOWCASTER")defines+="#define SHADOWS_DEPTH 1\n";
                             string source=defines+"#include \"HLSLSupport.cginc\"\n#include \"UnityShaderVariables.cginc\"\n#include \"UnityShaderUtilities.cginc\"\n"+pass.Code;

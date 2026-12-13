@@ -11,7 +11,7 @@ namespace AvaAvaDance.Import
     public sealed class UnityMaterialData
     {
         public const int MaxUtf8Bytes = 2 * 1024 * 1024;
-        public const int MaxProperties = 2048;
+        public const int MaxProperties = 4096;
         public struct Float2 { public float X, Y; public Float2(float x, float y) { X=x; Y=y; } }
         public struct Float4 { public float R, G, B, A; public Float4(float r,float g,float b,float a) { R=r;G=g;B=b;A=a; } }
         public sealed class TextureReference
@@ -53,7 +53,7 @@ namespace AvaAvaDance.Import
             }
             TextureReference texture=null;
             var fields = new HashSet<string>(StringComparer.Ordinal);
-            var properties = new HashSet<string>(StringComparer.Ordinal);
+            var properties = new HashSet<(string Section, string Name)>();
             var textureFields = new HashSet<string>(StringComparer.Ordinal);
             using (var reader = new StringReader(yaml))
             {
@@ -158,7 +158,8 @@ namespace AvaAvaDance.Import
                     if(indent==4 && t.StartsWith("- ",StringComparison.Ordinal))
                     {
                         string key,value;Split(t.Substring(2),out key,out value);key=PropertyName(key);
-                        if(++propertyCount>MaxProperties || !properties.Add(key)) throw Bad("Too many or duplicate material properties.");
+                        if (++propertyCount > MaxProperties || !properties.Add((section == "m_Ints" ? "m_Floats" : section, key)))
+                            throw Bad("Too many or duplicate material properties.");
                         texture=null;
                         if(section=="m_Floats") result.Floats.Add(key,Number(value));
                         else if(section=="m_Ints") result.Ints.Add(key,Integer(value));

@@ -18,7 +18,7 @@ namespace AvaAvaDance
             public int RigJointIndex=-1;
             public bool AddedForVrmConstraint;
         }
-        enum BoneTool { Select, Rotate, Move }
+        enum BoneTool { Select, Move, Rotate, Scale }
 
 
         BoneTool boneTool;
@@ -41,7 +41,7 @@ namespace AvaAvaDance
                 if (boneList.index >= 0 && boneList.index < actor.bones.Count) SelectTrack(actor.bones[boneList.index].Track);
             });
             var tools = Box(bone, "bone-tools", "row");
-            string[] names = { "選択", "回転", "移動" };
+            string[] names = { "選択", "移動", "回転", "スケール" };
             toolButtons = new Button[names.Length];
             for (int i = 0; i < names.Length; i++)
             {
@@ -52,7 +52,7 @@ namespace AvaAvaDance
             Action(copy, "コピー", true, () => { poseClipboard = actor.selectedBone.Track.Current; SyncBoneControls(); });
             posePaste = Action(copy, "ペースト", false, () => { if (poseClipboard.HasValue) PreviewBone(poseClipboard.Value); });
             var actions = Box(bone, "bone-actions", "row");
-            Action(actions, "登録", true, () => RegisterKey(actor.selectedBone?.Track));
+            Action(actions, "登録", true, RegisterSelection).name = "bone-register";
             Action(actions, "初期化", true, () => PreviewBone(BonePose.Rest));
             bonePhysicsButton = Action(bone, "物理", false, () => {
                 var p=actor.selectedBone.Track.Current; p.PhysicsOff=!p.PhysicsOff; PreviewBone(p);
@@ -61,8 +61,15 @@ namespace AvaAvaDance
 
         void SelectBoneTool(BoneTool tool)
         {
+            if (tool == BoneTool.Scale && !CanScaleProp)
+            {
+                status.text = SceneLabel("スケールを変更する小物か3Dリリックのベース行を選択してください。",
+                    "Select the base track of a prop or 3D lyric to scale it.");
+                return;
+            }
             boneTool = tool;
             SyncBoneControls();
+            RedrawOverlay();
         }
 
         void BindBones(IEnumerable<Transform> dynamicJoints, IEnumerable<Transform> constraintJoints = null)
@@ -137,6 +144,8 @@ namespace AvaAvaDance
             bone.SetEnabled(actor.selectedBone != null);
             boneList.SetEnabled(actor.bones.Count > 1);
             boneList.SetValueWithoutNotify(actor.selectedBone?.Track.Name ?? "ボーンなし");
+            if (boneTool == BoneTool.Scale && !CanScaleProp) boneTool = BoneTool.Select;
+            toolButtons[(int)BoneTool.Scale].SetEnabled(CanScaleProp);
             for (int i = 0; i < toolButtons.Length; i++)
                 toolButtons[i].EnableInClassList("active-tool", i == (int)boneTool);
             posePaste.SetEnabled(poseClipboard.HasValue);
@@ -189,6 +198,7 @@ namespace AvaAvaDance
             plotData.Add(overlay, ProjectRig);
             BuildAxisTools(target);
             bool pickModelOnRelease = false;
+            bool dragSelectedBone = false;
             target.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (!e.altKey || e.button < 0 || e.button > 2 || dragging) return;
@@ -204,20 +214,24 @@ namespace AvaAvaDance
                 if (e.button < 0 || e.button > 2 || importing || exporting || modal != null) return;
                 target.Focus(); StopPlayback();
                 dragCamera = false;
-                if(ribbonProfile && e.button==1 && e.clickCount==2){FocusViewportPoint(e.localPosition);e.StopPropagation();return;}
+                dragSelectedBone = false;
+                if(ribbonProfile && e.button==1 && e.clickCount==2){FocusViewportPoint(e.localPosition,PickBone(e.localPosition)?.Joint.position);e.StopPropagation();return;}
                 if(e.button==0 && BeginRigHandle(e.localPosition)){
                     dragging=true;dragButton=0;lastPoint=e.position;target.CapturePointer(e.pointerId);e.StopPropagation();return;
                 }
-                if (modelMode && e.button == 0 && boneTool == BoneTool.Select && (!ribbonProfile || showMarkers))
+                if (modelMode && e.button == 0 && (!ribbonProfile || showMarkers))
                 {
                     var hit = PickBone(e.localPosition);
-                    if (hit != null) {
+                    if (hit != null && (boneTool == BoneTool.Select || hit != actor.selectedBone || e.shiftKey || e.ctrlKey)) {
                         SelectViewportTrack(hit.Track, e.shiftKey, e.ctrlKey);
                         e.StopPropagation();return;
                     }
+                    dragSelectedBone = hit != null && hit == actor.selectedBone && boneTool != BoneTool.Select;
                 }
-                if (ribbonProfile && modelMode && e.button == 0 && boneTool != BoneTool.Select) BeginDraftGesture();
-                pickModelOnRelease = ribbonProfile && e.button == 0 && !KeysCaptured();
+                if (dragSelectedBone) BeginDraftGesture();
+                if (e.button != 0 && EditingShotView)
+                    BeginDraftGesture(new MotionTrack[] { EditingCamera }, EditingCamera.Target == null);
+                pickModelOnRelease = !dragSelectedBone && (ribbonProfile || props.Count > 0) && e.button == 0 && !KeysCaptured();
                 dragging = true; dragButton = e.button; lastPoint = e.position;
                 target.CapturePointer(e.pointerId); e.StopPropagation();
             });
@@ -229,9 +243,9 @@ namespace AvaAvaDance
                 if (delta.sqrMagnitude == 0) return;
                 pickModelOnRelease = false;
                 if(!dragCamera && DragRigHandle(delta,e.ctrlKey && !e.shiftKey,RotationMode(e.altKey,e.ctrlKey,e.shiftKey))){e.StopPropagation();return;}
-                if (!dragCamera && modelMode && dragButton == 0 && boneTool != BoneTool.Select && actor.selectedBone != null)
+                if (!dragCamera && dragSelectedBone && modelMode && boneTool != BoneTool.Select && actor.selectedBone != null)
                     DragBone(delta,RotationMode(e.altKey,e.ctrlKey,e.shiftKey));
-                else DragViewportCamera(delta, dragButton, dragCamera, e.ctrlKey, e.shiftKey);
+                else if (dragButton != 0 || dragCamera) DragViewportCamera(delta, dragButton, dragCamera, e.ctrlKey, e.shiftKey);
                 e.StopPropagation();
             });
             target.RegisterCallback<PointerUpEvent>(e =>
@@ -243,7 +257,7 @@ namespace AvaAvaDance
                 if (pick)
                 {
                     var track = PickSceneTrack(e.localPosition, out var owner, out _, includeRig: false);
-                    if (owner != null) SelectViewportTrack(track, e.shiftKey, e.ctrlKey);
+                    if (ribbonProfile && owner != null || track is MotionTrack<AccessoryPose>) SelectViewportTrack(track, e.shiftKey, e.ctrlKey);
                 }
             });
             target.RegisterCallback<PointerCaptureOutEvent>(_ => { pickModelOnRelease = false; dragging = false; EndRigHandle(); });
@@ -254,6 +268,9 @@ namespace AvaAvaDance
                 NavigateViewport(pose); e.StopPropagation();
             });
         }
+
+        bool CanDragAxes => ChannelIsEditable(selectedTrack, 0) &&
+            (modelMode ? actor.selectedBone != null : selectedTrack is MotionTrack<AccessoryPose> || EditingShotView);
 
         void BuildAxisTools(WorkspaceNode target)
         {
@@ -273,8 +290,8 @@ namespace AvaAvaDance
                     Vector2 start = default;
                     handle.RegisterCallback<PointerDownEvent>(e =>
                     {
-                        if (e.button != 0) return;
-                        StopPlayback(); if (ribbonProfile) BeginDraftGesture(); start = e.position; handle.CapturePointer(e.pointerId); e.StopPropagation();
+                        if (e.button != 0 || !CanDragAxes) return;
+                        StopPlayback(); BeginDraftGesture(); start = e.position; handle.CapturePointer(e.pointerId); e.StopPropagation();
                     });
                     handle.RegisterCallback<PointerMoveEvent>(e =>
                     {
@@ -298,6 +315,7 @@ namespace AvaAvaDance
 
         void DragAxis(int index, bool rotate, float pixels,RotationGesture gesture=RotationGesture.Normal,bool keyboard=false)
         {
+            if (!CanDragAxes) return;
             float degrees=pixels * (keyboard ? .025f*Mathf.Rad2Deg : .5f);
             float distance=rotate?0:pixels*(keyboard?HeldTranslationScale():WorldPerPixel());
             Vector3 axis = Vector3.zero; axis[index] = 1;
@@ -318,11 +336,25 @@ namespace AvaAvaDance
                 }
                 PreviewBone(pose);
             }
-            else if (!modelMode && ribbonProfile && selectedTrack is MotionTrack<AccessoryPose>)
+            else if (!modelMode && selectedTrack is MotionTrack<AccessoryPose> propTrack)
             {
-                EditProp(p => { if (rotate) p.Rotation += axis * degrees; else p.Position += axis * (distance / SceneUnit); return p; });
+                var pose = propTrack.Current;
+                var rotation = Quaternion.Euler(pose.Rotation);
+                var parent = PropFrame(activeProp, pose, out float scale);
+                var direction = localAxes ? rotation * axis : Quaternion.Inverse(parent.rotation) * axis;
+                if (rotate) pose.Rotation = SignedAngles(Quaternion.AngleAxis(degrees, direction) * rotation);
+                else if (pose.ScreenSpace)
+                {
+                    var size = ScreenFrameSize(pose.Position.z * SceneUnit);
+                    pose.Position += new Vector3(direction.x * 100 / size.x, direction.y * 100 / size.y, direction.z / SceneUnit) * distance;
+                }
+                else pose.Position += direction * (distance / (SceneUnit * scale));
+                if (!ValidPose(pose)) return;
+                propTrack.Preview(pose);
+                SyncControls();
+                RedrawOverlay();
             }
-            else if (!modelMode)
+            else if (EditingShotView)
             {
                 var pose = EditingCamera.Current;
                 if (rotate) pose.Angles += axis * degrees;
@@ -389,7 +421,7 @@ namespace AvaAvaDance
         {
             orientationAxes?.MarkDirtyRepaint();
             overlay?.MarkDirtyRepaint();
-            axisTools?.EnableInClassList("hidden", playing || (modelMode && actor.selectedBone == null));
+            axisTools?.EnableInClassList("hidden", playing || !CanDragAxes);
         }
 
         JObject ProjectRig()
@@ -397,12 +429,13 @@ namespace AvaAvaDance
             var bodies = new JArray();
             var joints = new JArray();
             var rig = new JObject { ["type"] = "rig", ["bodies"] = bodies, ["joints"] = joints };
+            if (previewCamera != null && ShowPropHandles) ProjectRigHandles(rig);
             if (actor.avatar == null || !actor.avatar.activeSelf || previewCamera == null) return rig;
             ProjectPhysicsBodies(bodies);
             if (!modelMode || playing) return rig;
             if (ribbonProfile)
             {
-                ProjectRigHandles(rig);
+                if (boneTool != BoneTool.Select) ProjectRigHandles(rig);
                 if (!showMarkers) return rig;
             }
             HashSet<BoneBinding> dynamicBones=null, ikHandles=null;

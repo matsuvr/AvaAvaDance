@@ -61,7 +61,7 @@ namespace AvaAvaDance
                 var asset=owner.modelAssets.FirstOrDefault(m=>m.Guid==owner.modelGuid);
                 if(asset==null)continue;
                 string container=asset.ContainerPath;
-                string folder=!string.IsNullOrEmpty(container) && (IsVrm(container) || IsController(container))
+                string folder=!string.IsNullOrEmpty(container) && (Import.GltfAvatar.Supports(container) || IsController(container))
                     ?Path.GetDirectoryName(container):null;
                 string root=folder??Path.Combine(Path.GetTempPath(),"ava-project-assets");
                 string diskRoot=folder==null?null:Prefix(folder);

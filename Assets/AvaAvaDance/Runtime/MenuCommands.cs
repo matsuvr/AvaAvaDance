@@ -21,14 +21,13 @@ namespace AvaAvaDance
             Bind(Command.ExportAvi, () => ChooseMovie(true));
             Bind(Command.ExportMp4, () => ChooseMovie(false));
             Bind(Command.ExportImage, ChooseImageOutput);
-            Bind(Command.LoadPose, () => FileAction("ポーズデータ読込", "avapose;vpd", false, p => { if (p.EndsWith(".vpd", StringComparison.OrdinalIgnoreCase)) LoadVpd(p); else LoadPoseFile(p); }), ModelBones);
+            Bind(Command.LoadPose, () => FileAction("ポーズデータ読込", "avapose", false, LoadPoseFile), ModelBones);
             Bind(Command.SavePose, () => FileAction("ポーズデータ保存", "avapose", true, SavePoseFile), ModelBones);
             Bind(Command.LoadMotion, () => FileAction("モーション読込（VRMA・BVH・FBX・ANIM・AvaMotion 対応、VMD 非対応）", "vrma;bvh;fbx;anim;avamotion", false, ImportMotionFile));
             Bind(Command.SaveMotion, () => FileAction("モーションデータ保存", "avamotion", true, SaveMotion));
             Bind(Command.LoadAvaMotion, () => FileAction("AvaAvaDanceモーション読込", "avamotion", false, LoadMotion));
             Bind(Command.SaveAvaMotion, () => FileAction("AvaAvaDanceモーション保存", "avamotion", true, SaveMotion));
             Bind(Command.SaveVrma, () => FileAction("VRMA 書き出し", "vrma", true, SaveVrma), () => ModelBones() || HasMorphs());
-            Bind(Command.SaveVpdPose, () => FileAction("VPDポーズを書き出す", "vpd", true, SaveVpd), ModelBones);
             Bind(Command.ShotCamera, ShowShotCamera);
             Bind(Command.CameraLook, ShowCameraLook);
             Bind(Command.TraceVideo, ShowTraceOptions);
@@ -73,11 +72,13 @@ namespace AvaAvaDance
             Bind(Command.BackdropPlacement, ShowBackdropPlacement);
             Bind(Command.BakePhysics, ShowPhysicsBakeDialog, CanBakePhysics);
             Bind(Command.ScaleKeyframes, ShowTimeScaleDialog, CanScaleKeyframes);
-            Bind(Command.EditTransform, () => NumericTransform(), () => !modelMode || actor.selectedBone != null);
+            Bind(Command.EditTransform, NumericTransform, () => ChannelIsEditable(selectedTrack, 0) &&
+                selectedTrack is MotionTrack<BonePose> or MotionTrack<CameraPose>);
             Bind(Command.ZeroAngles, () => {
-                if (modelMode) { var p = actor.selectedBone.Track.Current; p.Rotation = Quaternion.identity; PreviewBone(p); }
-                else { var p = EditingCamera.Current; p.Angles = Vector3.zero; PreviewCameraPose(p); }
-            }, () => !modelMode || actor.selectedBone != null);
+                var reset = MergeChannels(selectedTrack.CurrentValue, 0f, new[] { 3, 4, 5 });
+                if (reset is BonePose pose) { BeginDraftGesture(); PreviewBone(pose); FinishDraftGesture(); }
+                else SetChannelValues(selectedTrack, reset, true);
+            }, () => ChannelIsEditable(selectedTrack, 3));
             Bind(Command.DeleteUnused, DeleteUnusedKeys);
             Bind(Command.SelectCamera, () => SelectTrackKeys(EditingCamera), SceneMode);
             Bind(Command.SelectLight, () => SelectTrackKeys(EditingLight), SceneMode);
@@ -86,7 +87,7 @@ namespace AvaAvaDance
             Bind(Command.SelectBones, () => SelectGroup(false), ModelBones);
             Bind(Command.SelectMorphs, () => SelectGroup(true), HasMorphs);
             Bind(Command.SelectSwitch, () => SelectTrackKeys(actor.modelSwitch), () => modelMode && actor.modelSwitch != null);
-            Bind(Command.PasteAt, PasteKeys, () => CanPaste() && keyClipboard.All(k=>k.Track==keyClipboard[0].Track) && selectedTrack is MotionTrack<BonePose>);
+            Bind(Command.PasteAt, PasteKeys, () => SingleClipboardTrack && selectedTrack is MotionTrack<BonePose> && CanPaste());
             Bind(Command.InsertBone, () => ShiftColumn(false, true));
             Bind(Command.DeleteBoneColumn, () => ShiftColumn(false, false));
             Bind(Command.InsertMorph, () => ShiftColumn(true, true));

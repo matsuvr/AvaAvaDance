@@ -7,6 +7,8 @@ namespace AvaAvaDance
     public sealed partial class DanceApp
     {
         const string ShotTrackName = "カメラ切替";
+        static bool ReservedCameraName(string name) => name == ShotTrackName || name == SceneParents[2] || name == SceneParents[3];
+        static bool IsShotSwitch(SavedTrack track) => track?.name == ShotTrackName && track.weights?.Length > 0;
         MotionTrack<float> shotTrack;
         MotionTrack<CameraPose> cameraB, cameraC;
         MotionTrack<CameraPose> CameraForShot(float value) => value < .25f ? cameraTrack : value < .75f ? cameraB : cameraC;
@@ -14,6 +16,8 @@ namespace AvaAvaDance
         CameraPose SampleShot(float time) => CameraForShot(shotTrack?.Sample(time) ?? 0).Sample(time);
         MotionTrack<CameraPose> EditingCamera => !modelMode && selectedTrack is MotionTrack<CameraPose> selected &&
             sceneTracks.Contains(selected) ? selected :
+            !modelMode && !previewOutput && selectedTrack is MotionTrack<AccessoryPose> prop && prop.Current.CameraSlot is >= 1 and <= 3
+                ? CameraAtIndex(prop.Current.CameraSlot - 1) ?? OutputCamera :
             selectedTrack is FinishTrack { Channel: < 2 } lens ? CameraAtIndex(lens.Camera) ?? OutputCamera : OutputCamera;
 
         string ShotLetter(MotionTrack<CameraPose> camera) => camera == cameraTrack ? "A" : camera == cameraB ? "B" : "C";

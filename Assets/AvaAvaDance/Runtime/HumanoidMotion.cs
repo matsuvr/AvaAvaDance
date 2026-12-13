@@ -14,7 +14,7 @@ namespace AvaAvaDance
 
         void LoadHumanoidMotion(string path)
         {
-            if (!modelMode || actor.avatar==null || actor.humanBones.Count==0)
+            if (!modelMode || !MaterialTarget(actor))
                 throw new InvalidDataException("モデル操作で Humanoid モデルを選択してください。");
             var material = ReadHumanoidMotion(actor, frame, ReadMaterialFile(path), true);
             ApplyPreparedMotion(material, frame);
@@ -22,26 +22,67 @@ namespace AvaAvaDance
 
         PreparedMotion ReadHumanoidMotion(Actor owner, int start, UnityPackageReader.PackageAsset asset, bool includeExisting = false)
         {
+            PreparedMotion Retarget(HumanoidSkeletonMotion clip, string format)
+            {
+                RequireMotionHumanoid(clip.Bones, -1, i => clip.Parents[i], i => clip.Rest[i]);
+                return PrepareSkeleton(owner, start, clip, format, includeExisting);
+            }
+
             using var input = new MemoryStream(asset.Data, false);
             switch (Path.GetExtension(asset.Path).ToLowerInvariant())
             {
                 case ".fbx":
                     PreparedMotion material = null;
-                    FbxNative.ReadMotion(asset.Data, asset.Meta, clip => material = PrepareSkeleton(owner, start, clip, "FBX", includeExisting));
+                    FbxNative.ReadMotion(asset.Data, asset.Meta, clip => material = Retarget(clip, "FBX"));
                     return material;
                 case ".bvh":
                     using (var reader = new StreamReader(input))
-                        return PrepareSkeleton(owner, start, BvhMotionReader.Read(reader), "BVH", includeExisting);
+                        return Retarget(BvhMotionReader.Read(reader), "BVH");
                 default:
                     return PrepareMuscles(owner, start, HumanoidAnimCurves.Read(input), includeExisting);
             }
         }
 
+        static void RequireMotionHumanoid<T>(Dictionary<HumanBodyBones, T> bones, T noParent,
+            Func<T, T> parentOf, Func<T, Matrix4x4> restOf)
+        {
+            var root = new GameObject("Humanoid motion");
+            try
+            {
+                var joints = new Dictionary<T, Transform>();
+                foreach (var (role, node) in bones)
+                {
+                    var joint = new GameObject(role.ToString()).transform;
+                    joint.SetParent(root.transform, false);
+                    if (!joints.TryAdd(node, joint))
+                        throw new InvalidDataException("Humanoid の複数のボーンに同じ関節が指定されています。");
+                    var rest = restOf(node);
+                    joint.SetPositionAndRotation(rest.GetColumn(3), rest.rotation);
+                }
+                foreach (var (node, joint) in joints)
+                {
+                    var parent = parentOf(node);
+                    while (!EqualityComparer<T>.Default.Equals(parent, noParent))
+                    {
+                        if (joints.TryGetValue(parent, out var ancestor))
+                        {
+                            joint.SetParent(ancestor, true);
+                            break;
+                        }
+                        parent = parentOf(parent);
+                    }
+                }
+                RequireHumanoid(root, null, bones.ToDictionary(b => b.Key, b => joints[b.Value]));
+            }
+            finally { Destroy(root); }
+        }
+
         static int ImportedLastFrame(double duration, int tracks, int start)
         {
             double frames=duration*30;
-            if (Math.Abs(frames-Math.Round(frames))<0.0001) frames=Math.Round(frames);
-            if (!double.IsFinite(frames) || frames<0 || frames>MaxFrame-start || (Math.Ceiling(frames)+1)*tracks>MaxHumanoidKeys)
+            double nearest = Math.Round(frames);
+            if (Math.Abs(frames-nearest)<0.0001 || duration == (float)(nearest / 30)) frames=nearest;
+            if (!double.IsFinite(frames) || frames<0 || frames>MaxFrame-start || (Math.Ceiling(frames)+1)*tracks>MaxBakeKeys)
                 throw new InvalidDataException("モーションが編集可能なフレーム数またはキー数を超えています。");
             return (int)Math.Ceiling(frames);
         }
@@ -102,8 +143,6 @@ namespace AvaAvaDance
         PreparedMotion PrepareMuscles(Actor owner, int start, HumanoidAnimCurves curves, bool includeExisting)
         {
             var roles=owner.humanBones.OrderBy(k=>Depth(k.Value)).ToArray();
-            if (Enumerable.Range(0,(int)HumanBodyBones.LastBone).Any(i=>HumanTrait.RequiredBone(i) && !owner.humanBones.ContainsKey((HumanBodyBones)i)))
-                throw new InvalidDataException("anim には Unity Humanoid の必須ボーンが揃ったモデルが必要です。");
             ImportedLastFrame(curves.Duration,roles.Length,start);
             var root=new GameObject("Humanoid motion");
             Avatar avatar=null;
@@ -126,7 +165,7 @@ namespace AvaAvaDance
                     rest[i]=Matrix4x4.TRS(t.localPosition,t.localRotation,Vector3.one);
                 }
                 avatar=HumanoidLoader.BuildHumanAvatarFromMap(root.transform,roles.Select((k,i)=>(transforms[i],k.Key)));
-                if (!avatar || !avatar.isValid || !avatar.isHuman) throw new InvalidDataException("Unity Humanoid Avatar を構築できません。");
+                RequireValidHumanAvatar(avatar);
                 using var handler=new HumanPoseHandler(avatar,root.transform);
                 var pose=new HumanPose {muscles=new float[HumanTrait.MuscleCount]};
                 handler.GetHumanPose(ref pose);

@@ -62,6 +62,14 @@ public static class DesktopSplashCapture {
         return high-low >= 40;
     }
 
+    private static void CheckBackground(Bitmap image, int y) {
+        foreach (int x in new[]{ image.Width/4, image.Width/2, image.Width*3/4 }) {
+            Color color = image.GetPixel(x,y);
+            if (Math.Abs(color.R-12) > 2 || Math.Abs(color.G-24) > 2 || Math.Abs(color.B-33) > 2)
+                throw new InvalidOperationException("Expected splash background #0C1821 at " + x + "," + y + ", got " + color);
+        }
+    }
+
     public static bool Save(IntPtr hwnd, string file, Rectangle mark) {
         var oldDpi = SetThreadDpiAwarenessContext(new IntPtr(-4));
         try {
@@ -77,6 +85,8 @@ public static class DesktopSplashCapture {
                 }
                 mark.Offset(-origin.X,-origin.Y);
                 if (!ContainsArtwork(bitmap,mark)) return false;
+                IntPtr renderer = Renderer(hwnd);
+                if (renderer == IntPtr.Zero || !IsWindowVisible(renderer)) CheckBackground(bitmap,bitmap.Height-4);
                 bitmap.Save(file,ImageFormat.Png);
                 return true;
             }
@@ -92,17 +102,21 @@ public static class DesktopSplashCapture {
                 client.right < 32 || client.bottom < 24) return false;
             uint owner;
             GetWindowThreadProcessId(renderer,out owner);
+            const int seam = 3;
             foreach (int x in new[]{ 1,client.right/2,client.right-2 })
-            foreach (int y in new[]{ 1,client.bottom/2,client.bottom-2 }) {
+            foreach (int y in new[]{ -seam,1,client.bottom/2,client.bottom-2 }) {
                 uint visible;
                 GetWindowThreadProcessId(WindowFromPoint(new Point(origin.X+x,origin.Y+y)),out visible);
                 if (visible != owner) return false;
             }
-            using (var bitmap = new Bitmap(client.right,client.bottom,PixelFormat.Format32bppRgb)) {
+            origin.Y -= seam;
+            using (var bitmap = new Bitmap(client.right,client.bottom+seam,PixelFormat.Format32bppRgb)) {
                 using (var graphics = Graphics.FromImage(bitmap))
                     graphics.CopyFromScreen(origin,Point.Empty,bitmap.Size);
                 if (!IsWindowVisible(renderer) || PlayerState(renderer) != 1 ||
-                    !ContainsArtwork(bitmap,new Rectangle(Point.Empty,bitmap.Size))) return false;
+                    !ContainsArtwork(bitmap,new Rectangle(0,seam,client.right,client.bottom))) return false;
+                CheckBackground(bitmap,0);
+                CheckBackground(bitmap,seam+2);
                 bitmap.Save(file,ImageFormat.Png);
                 return true;
             }

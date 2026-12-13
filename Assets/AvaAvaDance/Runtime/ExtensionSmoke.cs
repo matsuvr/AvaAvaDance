@@ -62,7 +62,7 @@ namespace AvaAvaDance
             var asset=actor.modelAssets.Single(a=>a.Guid==actor.modelGuid);
             var pack=actor.modelAssets.ToList();var back=actor.avatar.GetComponentInChildren<Renderer>();
             var backSlot=EnumerateMaterials().First(m=>m.renderer==back).slot;
-            ImportModel(asset,pack,Import.PackageAvatar.LegacyPrefab(pack,asset));
+            ImportModel(asset,pack,SmokePrefab(pack, asset));
             var front=actor.avatar.GetComponentInChildren<Renderer>();
             var prevBack=back.sharedMaterial;var prevFront=front.sharedMaterial;
             var shader=shaderLibrary.Resolve(null,"AvaAvaDance/GrabFixture");
@@ -87,9 +87,9 @@ namespace AvaAvaDance
             var scope=extensions.Single(e=>e.manifest.id=="ava.mme");
             void LoadSource(string file){
                 string pathName=Input(file);var ext=Path.GetExtension(file).ToLowerInvariant();
-                if(ext==".x" || ext==".vac"){LoadAccessory(pathName);return;}
-                if(IsVrm(file) || IsController(file)){
-                    var asset=ReadVrmFile(pathName);
+                if(ext==".x"){LoadAccessory(pathName);return;}
+                if(Import.GltfAvatar.Supports(file) || IsController(file)){
+                    var asset=ReadModelFile(pathName);
                     ImportModel(asset,new System.Collections.Generic.List<Import.UnityPackageReader.PackageAsset>{asset},null);
                     if(IsController(file) && !string.IsNullOrEmpty(spec.controllerMotion) &&
                         (string.IsNullOrEmpty(spec.controllerTarget) || string.Equals(file,spec.controllerTarget,StringComparison.OrdinalIgnoreCase))){ChangeMode(true);ImportMotionFile(Input(spec.controllerMotion));}
@@ -98,7 +98,7 @@ namespace AvaAvaDance
                 }
                 var assets=Import.UnityPackageReader.Read(pathName);
                 var avatar=assets.First(a=>a.HasFile(".fbx"));
-                ImportModel(avatar,assets,Import.PackageAvatar.LegacyPrefab(assets,avatar));
+                ImportModel(avatar,assets,SmokePrefab(assets, avatar));
             }
             LoadSource(spec.package);var material=scope.Materials().First();
             foreach(string companion in spec.companions??Array.Empty<string>())LoadSource(companion);

@@ -53,6 +53,8 @@ def check(application, directory):
 
         def start_suggestion():
             api.call("command", id="core.MotionSuggestion")
+            mode = ui("motion-suggestion-placement")
+            assert mode["value"] == "挿入して後続をずらす" and "新規レイヤーに追加" in mode["choices"], mode
             field("motion-suggestion-prompt", "うれしくてつい足取りが弾む")
             field("motion-suggestion-duration", 1)
             field("motion-suggestion-first", 9)
@@ -166,6 +168,10 @@ def check(application, directory):
             boundaries = gap_keys()
             api.call("transport", action="seek", frame=103)
             api.call("command", id="core.MotionSuggestion")
+            assert ui("motion-suggestion-placement")["value"] == "前後のキーの間を埋める"
+            assert ui("motion-suggestion-first")["value"] == 101 and ui("motion-suggestion-frames")["value"] == 5
+            field("motion-suggestion-placement", "現在位置に上書き")
+            assert ui("motion-suggestion-first")["value"] == 103 and ui("motion-suggestion-frames")["value"] == 120
             field("motion-suggestion-placement", "前後のキーの間を埋める")
             assert ui("motion-suggestion-first")["value"] == 101 and ui("motion-suggestion-frames")["value"] == 5
             click_label("手を振る")
@@ -182,6 +188,40 @@ def check(application, directory):
             assert set(range(101, 106)) <= filled.keys()
             api.call("transport", action="undo")
             assert gap_keys() == boundaries
+            api.call("transport", action="seek", frame=420)
+            api.call("command", id="core.InsertMotionMaterial", paths=[str(directory / "pose-100.avapose")])
+            field("material-sizing", False)
+            click("material-insert")
+            wait_for(lambda state: not state["dialog"])
+            def long_gap_keys():
+                page = api.call("motion_context", owner=owner, startFrame=106, endFrame=420, keyLimit=32, bones=["hips"])
+                assert page["keys"][0].get("nextOffset") is None
+                return {key["frame"]: key["value"] for key in page["keys"][0]["keys"]}
+            original = long_gap_keys()
+            assert 106 in original and 420 in original
+            history = api.call("state")["undo"]
+            api.call("transport", action="seek", frame=225)
+            api.call("command", id="core.MotionSuggestion")
+            assert ui("motion-suggestion-placement")["value"] == "前後のキーの間を埋める"
+            assert ui("motion-suggestion-frames")["value"] == 240
+            click_label("手を振る")
+            field("motion-suggestion-frames", 5)
+            field("motion-suggestion-first", 418)
+            wait_for(lambda state: ui("motion-suggestion-start")["enabled"])
+            click("motion-suggestion-start")
+            assert ui("motion-suggestion-first")["enabled"] and api.call("state")["undo"] == history
+            field("motion-suggestion-first", 221)
+            click("motion-suggestion-start")
+            wait_for(lambda state: ui("motion-suggestion-apply")["enabled"], seconds=240)
+            click("motion-suggestion-apply")
+            wait_for(lambda state: not state["dialog"])
+            api.call("transport", action="stop")
+            filled = long_gap_keys()
+            assert api.call("state")["undo"] == history + 1
+            assert set(range(221, 226)) <= filled.keys()
+            assert all(filled[f] == value for f, value in original.items())
+            api.call("transport", action="undo")
+            assert long_gap_keys() == original
             api.call("command", id="core.Save")
     print("PASS motion suggestion preview, regeneration, ripple insertion, gap fitting, undo/redo and reopen", flush=True)
 

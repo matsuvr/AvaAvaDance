@@ -132,7 +132,7 @@ namespace AvaAvaDance.Import
             var bindings=entries.ToDictionary(b=>b.Transform);
             foreach(var entry in entries)if(entry.Transform.parent!=null && bindings.TryGetValue(entry.Transform.parent,out var parent))parent.Children.Add(entry);
             var root=bindings[avatar.transform];
-            if(root.Children.Count==1 && root.Children[0].Name=="")root=root.Children[0];
+            if(root.Children.Count>0 && root.Children[0].Name=="")root=root.Children[0];
             result.Bind(Encoding.UTF8.GetString(prefab.Data),root,model);
             return result;
         }

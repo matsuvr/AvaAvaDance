@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Rendering;
 using AvaAvaDance.Bindings;
@@ -62,9 +63,9 @@ namespace AvaAvaDance
             Bind(Command.SavePower, () => { savePower = !savePower; ApplyFrameLimit(); }, check: () => savePower);
             Bind(Command.Black, () => { viewportBackground = 0; viewOptions.black = !viewOptions.black; UpdateBackdrop(); }, check: () => viewOptions.black);
             Bind(Command.LoadImage, () => FileAction("背景画像ファイル読込", Import.DirectXImage.Extensions+";jpeg", false, p => LoadBackdrop(p, false)));
-            Bind(Command.ShowImage, () => { viewOptions.showImage = !viewOptions.showImage; UpdateBackdrop(); }, () => backdropImage != null, () => viewOptions.showImage);
+            Bind(Command.ShowImage, () => ToggleBackdrop(false), () => backdropImage != null, () => viewOptions.showImage);
             Bind(Command.LoadVideo, () => FileAction("背景動画ファイル読込", BackdropVideoFilter, false, p => LoadBackdrop(p, true)));
-            Bind(Command.ShowVideo, () => { viewOptions.showVideo = !viewOptions.showVideo; UpdateBackdrop(); }, () => videoPlayer != null, () => viewOptions.showVideo);
+            Bind(Command.ShowVideo, () => ToggleBackdrop(true), () => videoPlayer != null, () => viewOptions.showVideo);
         }
 
         bool fullPreview;
@@ -85,7 +86,44 @@ namespace AvaAvaDance
             ApplyFrameLimit(); ApplyFiltering(); UpdateViewInfo(); InitBackdrop();
         }
 
-        void PrepareViewRender(Camera c) { if (c == previewCamera) { SyncRenderLamps(); PrepareCameraFinish(); } }
+        void PrepareViewRender(Camera c)
+        {
+            if (c != previewCamera) return;
+            SyncRenderLamps();
+            PositionCameraProps();
+            PrepareLyricText();
+            PrepareCameraFinish();
+            PrepareForeground();
+        }
+
+        const int ForegroundLayer = 28;
+        CommandBuffer foregroundCommands;
+        readonly List<Material> foregroundMaterials = new();
+
+        void PrepareForeground()
+        {
+            foregroundCommands?.Clear();
+            if (motionPreviewRender || !props.Exists(p => p.Object.activeSelf && p.Object.layer == ForegroundLayer)) return;
+            if (foregroundCommands == null)
+            {
+                foregroundCommands = new CommandBuffer { name = "画面最前面" };
+                previewCamera.AddCommandBuffer(CameraEvent.AfterEverything, foregroundCommands);
+            }
+            foregroundCommands.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+            foregroundCommands.ClearRenderTarget(true, false, Color.clear);
+            foreach (var prop in props)
+            {
+                if (prop.Object.layer != ForegroundLayer) continue;
+                foreach (var renderer in prop.Renderers)
+                {
+                    if (!renderer.enabled || !renderer.gameObject.activeInHierarchy || renderer.forceRenderingOff) continue;
+                    renderer.GetSharedMaterials(foregroundMaterials);
+                    for (int i = 0; i < foregroundMaterials.Count; i++)
+                        foregroundCommands.DrawRenderer(renderer, foregroundMaterials[i], i, 0);
+                }
+            }
+            foregroundMaterials.Clear();
+        }
         void BeginViewRender(Camera c) { if (c == previewCamera) { originalWireframe = GL.wireframe; if (viewOptions.wireframe) GL.wireframe = true; } }
         void EndViewRender(Camera c) { if (c == previewCamera) GL.wireframe = originalWireframe; }
         void ApplyFrameLimit() { QualitySettings.vSyncCount = 0; Application.targetFrameRate = savePower && !Application.isFocused && !lastToolFocus ? 5 : fpsLimit; }
@@ -99,6 +137,12 @@ namespace AvaAvaDance
         }
         void DisposeView()
         {
+            if (foregroundCommands != null)
+            {
+                if (previewCamera != null) previewCamera.RemoveCommandBuffer(CameraEvent.AfterEverything, foregroundCommands);
+                foregroundCommands.Release();
+                foregroundCommands = null;
+            }
             Camera.onPreCull -= PrepareViewRender; Camera.onPreRender -= BeginViewRender; Camera.onPostRender -= EndViewRender;
             DisposeCameraFinish(); previewHistory.Dispose();movieHistory.Dispose();
             accessoryMaterials.Clear();foreach(var prop in props)if(prop.Object!=null)Destroy(prop.Object);
@@ -179,14 +223,14 @@ namespace AvaAvaDance
         const string BackdropVideoFilter = "avi;mp4;mov";
         static readonly string[] BackdropVideoExtensions = BackdropVideoFilter.Split(';');
         Texture2D backdropImage;
-        VideoPlayer videoPlayer;
+        BackdropVideo backdropVideo;
+        VideoPlayer videoPlayer => backdropVideo?.Player;
         Material backdropMaterial;
         static readonly int BackdropAspect = Shader.PropertyToID("_Aspect");
         static readonly int BackdropBorder = Shader.PropertyToID("_Border");
         static readonly int BackdropPlacementProperty = Shader.PropertyToID("_Placement");
         CommandBuffer backdropCommands;
         byte[] imageBytes, videoBytes;
-        string cachedVideo;
         Texture lastBackdrop;
         bool gradientBackdrop;
         void InitBackdrop()
@@ -199,57 +243,172 @@ namespace AvaAvaDance
         void LoadBackdrop(string path, bool video)
         {
             if (new FileInfo(path).Length > BackdropLimit) throw new IOException("背景ファイルは128 MiBまでです。");
-            SetBackdrop(Path.GetFileName(path), File.ReadAllBytes(path), video);
-            if (video) viewOptions.showVideo = true; else viewOptions.showImage = true;
+            string name = Path.GetFileName(path);
+            byte[] bytes = File.ReadAllBytes(path);
+            if (video)
+            {
+                RunProjectAction(LoadBackdropVideoAsync(name, bytes));
+                return;
+            }
+            var before = (viewOptions.imageName, imageBytes, viewOptions.showImage);
+            SetBackdropImage(name, bytes, true);
+            PushOperation(cameraTrack, (_, forward) => {
+                if (forward) SetBackdropImage(name, bytes, true);
+                else SetBackdropImage(before.imageName, before.imageBytes, before.showImage);
+            });
+        }
+
+        void ToggleBackdrop(bool video)
+        {
+            bool before = video ? viewOptions.showVideo : viewOptions.showImage;
+            void Show(bool value)
+            {
+                if (video) { viewOptions.showVideo = value; SyncVideo(frame); }
+                else viewOptions.showImage = value;
+                UpdateBackdrop();
+            }
+            Show(!before);
+            PushOperation(cameraTrack, (_, forward) => Show(forward != before));
+        }
+
+        void SetBackdropImage(string name, byte[] bytes, bool show)
+        {
+            if (bytes != imageBytes)
+            {
+                Texture2D texture = bytes == null ? null : AccessoryTexture(name, bytes);
+                if (backdropImage != null) Destroy(backdropImage);
+                backdropImage = texture;
+                imageBytes = bytes;
+            }
+            viewOptions.imageName = name;
+            viewOptions.showImage = show;
             UpdateBackdrop();
         }
-        void SetBackdrop(string name, byte[] bytes, bool video)
+
+        async Task LoadBackdropVideoAsync(string name, byte[] bytes)
         {
-            if (video) {
-                if (videoBytes == bytes) return;
-                string path = null;
-                if (bytes != null) {
+            try
+            {
+                using var operation = BeginProjectOperation();
+                var before = (viewOptions.videoName, videoBytes, viewOptions.showVideo);
+                await SetBackdropVideoAsync(name, bytes, true);
+                undo.Push(new[] { new KeyChange {
+                    Track = cameraTrack, Frame = frame,
+                    ReplayAsync = forward => forward ? SetBackdropVideoAsync(name, bytes, true) :
+                        SetBackdropVideoAsync(before.videoName, before.videoBytes, before.showVideo)
+                } });
+                redo.Clear();
+                RefreshKeyButtons();
+            }
+            catch (Exception ex) { if (this != null) ReportActionError("", ex); }
+        }
+
+        sealed class BackdropVideo : IDisposable
+        {
+            internal readonly VideoPlayer Player;
+            internal readonly string FilePath;
+            internal long ReadyFrame = -1, RequestedFrame = -1;
+            internal string Error;
+
+            internal BackdropVideo(GameObject rig, string extension)
+            {
+                FilePath = Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N") + extension);
+                Player = rig.AddComponent<VideoPlayer>();
+                Player.playOnAwake = false;
+                Player.renderMode = VideoRenderMode.APIOnly;
+                Player.audioOutputMode = VideoAudioOutputMode.None;
+                Player.sendFrameReadyEvents = true;
+                Player.prepareCompleted += Prepared;
+                Player.frameReady += FrameReady;
+                Player.errorReceived += Failed;
+            }
+
+            static void Prepared(VideoPlayer player) => player.Play();
+            void Failed(VideoPlayer player, string message) => Error = message;
+
+            void FrameReady(VideoPlayer player, long index)
+            {
+                if (RequestedFrame < 0)
+                {
+                    player.Pause();
+                    RequestedFrame = index;
+                }
+                ReadyFrame = index;
+            }
+
+            public void Dispose()
+            {
+                if (Player != null)
+                {
+                    Player.prepareCompleted -= Prepared;
+                    Player.frameReady -= FrameReady;
+                    Player.errorReceived -= Failed;
+                    Player.sendFrameReadyEvents = false;
+                    Player.Stop();
+                    Player.enabled = false;
+                    Destroy(Player);
+                }
+                try { File.Delete(FilePath); }
+                catch (IOException ex) { Debug.LogWarning(ex.Message); }
+            }
+        }
+
+        async Task SetBackdropVideoAsync(string name, byte[] bytes, bool show)
+        {
+            if (bytes != videoBytes)
+            {
+                BackdropVideo next = null;
+                if (bytes != null)
+                {
                     string ext = Path.GetExtension(name);
                     if (string.IsNullOrEmpty(ext) || !BackdropVideoExtensions.Contains(ext.Substring(1), StringComparer.OrdinalIgnoreCase))
                         throw new InvalidDataException("背景動画には AVI・MP4・MOV を指定してください。");
-                    path = Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N") + ext);
-                    File.WriteAllBytes(path, bytes);
+                    next = new BackdropVideo(previewRig, ext);
+                    try
+                    {
+                        File.WriteAllBytes(next.FilePath, bytes);
+                        next.Player.url = next.FilePath;
+                        next.Player.Prepare();
+                        double limit = Time.realtimeSinceStartupAsDouble + 10;
+                        while (next.ReadyFrame < 0 || next.Player.texture == null)
+                        {
+                            if (next.Error != null || Time.realtimeSinceStartupAsDouble >= limit)
+                                throw new InvalidDataException("背景動画読込失敗　" + name + "　" + (next.Error ?? "タイムアウト") + "（MP4・MOV は H.264 を推奨）");
+                            await Task.Yield();
+                            if (this == null) throw new OperationCanceledException();
+                        }
+                    }
+                    catch { next.Dispose(); throw; }
                 }
-                if (videoPlayer != null) { videoPlayer.Stop(); Destroy(videoPlayer); videoPlayer = null; }
-                if (cachedVideo != null && File.Exists(cachedVideo)) File.Delete(cachedVideo);
-                cachedVideo = path; videoBytes = bytes; viewOptions.videoName = name;
-                if (path != null) {
-                    videoPlayer = previewRig.AddComponent<VideoPlayer>(); videoPlayer.playOnAwake = false;
-                    videoPlayer.renderMode = VideoRenderMode.APIOnly; videoPlayer.audioOutputMode = VideoAudioOutputMode.None;
-                    videoPlayer.url = path;
-                    videoPlayer.sendFrameReadyEvents = true;
-                    videoPlayer.frameReady += FirstBackdropFrame;
-                    videoPlayer.prepareCompleted += p => {
-                        if (p != videoPlayer) return;
-                        p.time = ReferenceSeconds(frame, p.length);
-                        p.Play();
-                    };
-                    videoPlayer.errorReceived += (p, message) => { if (p == videoPlayer) status.text = "背景動画読込失敗　" + name + "　" + message + "（MP4・MOV は H.264 を推奨）"; };
-                    videoPlayer.Prepare();
-                }
-            } else {
-                if (imageBytes == bytes) return;
-                Texture2D tex = null;
-                if (bytes != null) {
-                    tex=AccessoryTexture(name,bytes);
-                }
-                if (backdropImage != null) Destroy(backdropImage); backdropImage = tex;
-                imageBytes = bytes; viewOptions.imageName = name;
+                ReplaceBackdropVideo(next, bytes);
             }
+            viewOptions.videoName = name;
+            viewOptions.showVideo = show;
+            SyncVideo(frame);
+            UpdateBackdrop();
+            RedrawOverlay();
         }
-        void FirstBackdropFrame(VideoPlayer player, long index)
+
+        void ReplaceBackdropVideo(BackdropVideo next, byte[] bytes)
         {
-            player.frameReady -= FirstBackdropFrame;
-            if (player != videoPlayer) return;
-            player.Pause();
-            player.sendFrameReadyEvents = false;
-            SyncVideo(exporting ? evaluationTime : frame);
-            UpdateBackdrop(); RedrawOverlay();
+            var previous = backdropVideo;
+            backdropVideo = next;
+            videoBytes = bytes;
+            if (previous == null) return;
+            UpdateBackdrop();
+            UpdateScreenMaterials();
+            previous.Dispose();
+        }
+
+        async Task CloseBackdropVideoAsync()
+        {
+            StopPlayback();
+            var video = backdropVideo;
+            double limit = Time.realtimeSinceStartupAsDouble + 2;
+            while (video.ReadyFrame != video.RequestedFrame && video.Error == null && Time.realtimeSinceStartupAsDouble < limit)
+                await Task.Yield();
+            ReplaceBackdropVideo(null, null);
+            while (video.Player != null) await Task.Yield();
         }
 
         int viewportBackground;
@@ -298,19 +457,43 @@ namespace AvaAvaDance
             if (texture != null) backdropCommands.Blit(texture, BuiltinRenderTextureType.CameraTarget, backdropMaterial, 0);
             else if (gradient) backdropCommands.Blit(Texture2D.whiteTexture, BuiltinRenderTextureType.CameraTarget, backdropMaterial, 1);
         }
+        long VideoFrameAt(float time) => BackdropPlacement.VideoFrame(ReferenceSeconds(time, videoPlayer.length),
+            videoPlayer.frameRate, videoPlayer.frameCount);
+
         void SyncVideo(float time)
         {
-            if (viewOptions.showVideo && videoPlayer != null && videoPlayer.isPrepared && videoPlayer.canSetTime)
+            if ((viewOptions.showVideo || screenMode == 3) && videoPlayer != null && videoPlayer.isPrepared && videoPlayer.canSetTime)
             {
-                var desired = ReferenceSeconds(time, videoPlayer.length);
-                if (Math.Abs(desired - videoPlayer.time) > .5 / Math.Max(1, videoPlayer.frameRate)) videoPlayer.time = desired;
+                long desired = VideoFrameAt(time);
+                if (desired == backdropVideo.RequestedFrame) return;
+                backdropVideo.RequestedFrame = desired;
+                backdropVideo.ReadyFrame = -1;
+                videoPlayer.frame = desired;
             }
+        }
+
+        async Task WaitForBackdropAsync(float time)
+        {
+            if (videoPlayer == null || (screenMode != 3 && (!viewOptions.showVideo || (viewOptions.trace?.mode ?? 0) != 0))) return;
+            SyncVideo(time);
+            long desired = VideoFrameAt(time);
+            double limit = Time.realtimeSinceStartupAsDouble + 10;
+            while (backdropVideo.ReadyFrame != desired || videoPlayer.texture == null)
+            {
+                if (cancelExport) return;
+                if (backdropVideo.Error != null || Time.realtimeSinceStartupAsDouble >= limit)
+                    throw new IOException("背景動画 " + viewOptions.videoName + " のフレーム " + desired + " を取得できません。 " + backdropVideo.Error);
+                await Task.Yield();
+                if (this == null) throw new OperationCanceledException();
+            }
+            UpdateBackdrop();
         }
         void DisposeBackdrop()
         {
             if (previewCamera != null && backdropCommands != null) previewCamera.RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque, backdropCommands);
             backdropCommands?.Release(); backdropCommands = null;
-            SetBackdrop(null, null, false); SetBackdrop(null, null, true);
+            if (backdropImage != null) Destroy(backdropImage);
+            backdropVideo?.Dispose();
             if (backdropMaterial != null) Destroy(backdropMaterial);
         }
     }

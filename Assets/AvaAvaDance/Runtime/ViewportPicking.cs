@@ -6,7 +6,13 @@ namespace AvaAvaDance
     public sealed partial class DanceApp
     {
         MotionTrack PickSceneTrack(Vector2 point, out Actor pickedOwner, out Vector3? hitPosition, bool includeRig = true)
+            => PickSceneTrack(point, out pickedOwner, out hitPosition, out _, includeRig);
+
+        MotionTrack PickSceneTrack(Vector2 point, out Actor pickedOwner, out Vector3? hitPosition,
+            out (Renderer renderer, int index) surface, bool includeRig = true)
         {
+            surface = default;
+            (Renderer renderer, int index) nearestSurface = default;
             pickedOwner = null;
             hitPosition = null;
             if (previewCamera == null || !TraceSceneArea(viewport.contentRect).Contains(point)) return null;
@@ -43,6 +49,21 @@ namespace AvaAvaDance
                     skin.BakeMesh(baked, false);
                     mesh = baked;
                 }
+                else if (renderer.TryGetComponent<TextMesh>(out var text))
+                {
+                    var local = text.transform.InverseTransformPoint(ray.origin);
+                    var localRay = text.transform.InverseTransformVector(ray.direction);
+                    if (Mathf.Abs(localRay.z) < 1e-6f) return;
+                    float distance = -local.z / localRay.z;
+                    var pointOnText = local + localRay * distance;
+                    var bounds = renderer.localBounds;
+                    pointOnText.z = bounds.center.z;
+                    if (distance >= 0 && distance < nearest && bounds.Contains(pointOnText))
+                    {
+                        nearest = distance; hit = track; owner = model; nearestSurface = default;
+                    }
+                    return;
+                }
                 else mesh = renderer.GetComponent<MeshFilter>()?.sharedMesh;
                 if (mesh == null || !mesh.isReadable) return;
                 var matrix = renderer.transform.worldToLocalMatrix;
@@ -57,17 +78,24 @@ namespace AvaAvaDance
                     {
                         if (!SceneTriangleHit(origin, direction, vertices[indices[i]], vertices[indices[i + 1]],
                             vertices[indices[i + 2]], out float distance) || distance >= nearest) continue;
-                        nearest = distance; hit = track; owner = model;
+                        nearest = distance; hit = track; owner = model; nearestSurface = (renderer, part);
                     }
                 }
             }
             try
             {
+                foreach (var prop in props)
+                    if (prop.Object.layer == ForegroundLayer)
+                        foreach (var renderer in prop.Renderers) Check(renderer, prop.Track, null);
+                if (hit != null) { hitPosition = ray.GetPoint(nearest); surface = nearestSurface; return hit; }
                 foreach (var model in drawOrder)
                     foreach (var renderer in model.shadowCasters) Check(renderer, model.modelSwitch, model);
-                foreach (var prop in props) Check(prop.Object.GetComponent<Renderer>(), prop.Track, null);
+                foreach (var prop in props)
+                    if (prop.Object.layer != ForegroundLayer)
+                        foreach (var renderer in prop.Renderers) Check(renderer, prop.Track, null);
             }
             finally { if (baked != null) Destroy(baked); }
+            surface = nearestSurface;
             pickedOwner = owner;
             if (hit != null) hitPosition = ray.GetPoint(nearest);
             return hit;

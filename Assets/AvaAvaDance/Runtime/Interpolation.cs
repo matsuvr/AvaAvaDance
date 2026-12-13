@@ -115,7 +115,7 @@ namespace AvaAvaDance
                 yield break;
             }
             if(!autoCurve.value || !(value is BonePose || value is CameraPose)) {
-                yield return new KeyChange {Track=track,Frame=frame,After=track.WithCurve(frame,value),PreviousDraft=value};yield break;
+                yield return new KeyChange {Track=track,Frame=frame,After=track.WithCurve(frame,value),PreviousDraft=track.CurrentValue};yield break;
             }
             var frames=track.Frames;
             int at=new KeyFrames(frames).LowerBound(frame);

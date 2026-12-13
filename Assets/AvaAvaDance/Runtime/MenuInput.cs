@@ -34,6 +34,10 @@ namespace AvaAvaDance
             string Hint(string ja, string en) => englishMenus ? en : ja;
             switch (id)
             {
+                case Command.ParentProp:
+                    return Hint("アウトライナーで小物、次に Shift でボーンかカメラを選択してください。", "Select a prop, then Shift-select a bone or camera in the Outliner.");
+                case Command.UnparentProp: case Command.MatchProp:
+                    return Hint("ボーンかカメラを親にした小物を選択してください。", "Select a prop attached to a bone or camera.");
                 case Command.EdgeWidth: case Command.EdgeColor:
                     return Hint("輪郭線に対応した材質が必要です。", "Requires a material with outline support.");
                 case Command.VrmConstraints:
@@ -92,15 +96,15 @@ namespace AvaAvaDance
         void BindWorkspaceCommands()
         {
             Bind(Command.ImportModel, PickPackage);
-            Bind(Command.ImportProp, () => FileAction("アクセサリ読込", "x", false, ImportAccessoryFile));
+            Bind(Command.ImportProp, PickAccessory);
             Bind(Command.SaveRig, () => FileAction("リグ保存", "avarig", true, path => WriteFile(path,
                 System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(actor.rigProfile, true)))), () => actor.rigProfile != null);
             Bind(Command.AddLight, AddSceneLight, () => additionalLights.Count < MaximumAdditionalLights);
             Bind(Command.AddLayer, () => EditLayer(true), () => selectedTrack?.SupportsLayers == true);
             Bind(Command.CutKeys, CutKeys, () => EditKeys().Any(CanRemoveKey));
             Bind(Command.CopyKeys, CopyKey, () => EditKeys().Any());
-            Bind(Command.PasteKeys, () => PasteOriginalKeys(false), CanPasteOriginal);
-            Bind(Command.PasteMirroredKeys, () => PasteOriginalKeys(true), CanPasteOriginal);
+            Bind(Command.PasteKeys, PasteKeys, () => CanPaste());
+            Bind(Command.PasteMirroredKeys, () => PasteOriginalKeys(true), () => PreparePaste(true));
             Bind(Command.DeleteKeys, DeleteKeys, () => EditKeys().Any(CanRemoveKey));
             Bind(Command.InsertTimelineColumn, () => ShiftRibbonColumn(true));
             Bind(Command.DeleteTimelineColumn, () => ShiftRibbonColumn(false));
@@ -295,7 +299,7 @@ namespace AvaAvaDance
 
         void MainMenuKey(KeyDownEvent e)
         {
-            if (importDialog != null) return;
+            if (importDialog != null && modal == null) return;
             var key = e.keyCode;
             if (suppressedKeys.Contains(key)) { e.StopImmediatePropagation(); e.PreventDefault(); return; }
             if (key == KeyCode.None && menuLayer != null && char.IsLetter(e.character)) key = (KeyCode)char.ToLowerInvariant(e.character);

@@ -300,7 +300,7 @@ namespace AvaAvaDance
 
         void BeginHeldTransform(KeyCode key, int axis, bool rotate)
         {
-            if (playing || KeysCaptured() || modelMode && actor.selectedBone == null) return;
+            if (playing || KeysCaptured() || !CanDragAxes) return;
             transformKey = key;
             heldAxis = axis;
             heldRotation = rotate;

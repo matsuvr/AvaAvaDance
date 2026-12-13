@@ -246,13 +246,11 @@ namespace AvaAvaDance
             }
         }
 
-        void RestoreAdditionalLights(string[] names, LampSettings[] settings = null)
+        void RestoreAdditionalLights(string[] names, LampSettings[] settings)
         {
-            names ??= Array.Empty<string>();
             if (names.Length > MaximumAdditionalLights || names.Any(n => string.IsNullOrWhiteSpace(n) || n.Length > 80 || n == lightTrack.Name) || names.Distinct().Count() != names.Length)
                 throw new InvalidDataException("追加照明の名前または数が不正です。");
-            if (settings?.Length == 0) settings = null;
-            if (settings != null && (settings.Length != names.Length || settings.Any(s => !ValidLamp(s))))
+            if (settings.Length != names.Length || settings.Any(s => !ValidLamp(s)))
                 throw new InvalidDataException("照明設定が不正です。");
             foreach (var item in retainedLights) {
                 sceneTracks.Remove(item.Track);
@@ -261,7 +259,7 @@ namespace AvaAvaDance
             additionalLights.Clear(); editingLight = lightTrack; soloLight = null; SyncRenderLamps();
             foreach (var name in names) {
                 var item = retainedLights.FirstOrDefault(l => l.Track.Name == name) ?? CreateSceneLight(name);
-                item.Settings = settings?[additionalLights.Count] ?? new LampSettings();
+                item.Settings = settings[additionalLights.Count];
                 additionalLights.Add(item); sceneTracks.Add(item.Track); item.Lamp.gameObject.SetActive(true); item.Track.Seek(frame);
             }
             SyncLightSelector();

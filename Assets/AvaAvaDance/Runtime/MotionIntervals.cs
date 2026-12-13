@@ -33,7 +33,7 @@ namespace AvaAvaDance
             return merged.ToArray();
         }
 
-        Action<bool> PlanMaterialSpans(int at, int duration, IEnumerable<MotionTrack> materialTracks)
+        Action<bool> PlanMaterialSpans(int at, int duration, IEnumerable<MotionTrack> materialTracks, bool shift = true)
         {
             var targets = materialTracks.ToHashSet();
             var changes = new List<(string owner, MaterialSpan[] before, MaterialSpan[] after)>();
@@ -42,12 +42,13 @@ namespace AvaAvaDance
                 var spans = new List<MaterialSpan>();
                 foreach (var s in owner.materialSpans)
                 {
+                    if (!shift) { spans.Add(s); continue; }
                     if (s.first < at) spans.Add(new MaterialSpan(s.first, Math.Min(s.last, at - 1)));
                     if (s.last < at) continue;
                     if (s.last > MaxFrame - duration) throw new InvalidOperationException("素材の移動先が最終フレームを超えます。");
                     spans.Add(new MaterialSpan(Math.Max(s.first, at) + duration, s.last + duration));
                 }
-                if (owner.modelTracks.Any(targets.Contains)) spans.Add(new MaterialSpan(at, at + duration - 1));
+                if (BodyTracks(owner).Any(targets.Contains)) spans.Add(new MaterialSpan(at, at + duration - 1));
                 var after = MergeSpans(spans);
                 if (!after.SequenceEqual(owner.materialSpans)) changes.Add((owner.id, owner.materialSpans, after));
             }
@@ -66,6 +67,84 @@ namespace AvaAvaDance
             internal MaterialSpan[] materials, intervals;
         }
 
+        Action<bool> PlanMaterialEdit(List<KeyChange> changes, Func<MotionTrack, int, int?> move)
+        {
+            if (move == null && !changes.Any(c => !c.IsDraft && c.Layer == null && c.After == null && !c.WasMaterialGuard))
+                return null;
+            var baseEdits = changes.Where(c => c.Layer == null && !c.IsDraft).ToLookup(c => c.Track);
+            var spans = new List<(string owner, MaterialSpan[] before, MaterialSpan[] after)>();
+            var guards = new List<(string owner, string track, int[] before, int[] after)>();
+            foreach (var owner in drawOrder.Where(a => a.modelTracks.Any(baseEdits.Contains)))
+            {
+                if (move != null)
+                {
+                    foreach (var track in owner.modelTracks.Where(t => t.MaterialGuards.Count > 0 && baseEdits.Contains(t)))
+                    {
+                        var after = new HashSet<int>(track.MaterialGuards);
+                        after.ExceptWith(baseEdits[track].Select(c => c.Frame));
+                        foreach (int at in track.MaterialGuards)
+                            if (move(track, at).HasValue) after.Remove(at);
+                        foreach (int at in track.Frames)
+                        {
+                            if (move(track, at) is not int dest || dest <= 0) continue;
+                            if (track.MaterialGuards.Contains(at)) after.Add(dest);
+                            else after.Remove(dest);
+                        }
+                        guards.Add((owner.id, track.Id, track.MaterialGuards.ToArray(), after.ToArray()));
+                    }
+                }
+                if (owner.materialSpans.Length == 0) continue;
+                var body = BodyTracks(owner).ToArray();
+                if (!body.Any(baseEdits.Contains)) continue;
+                var removed = body.SelectMany(t => baseEdits[t]).Where(c => c.After == null)
+                    .Select(c => (c.Track, c.Frame)).ToHashSet();
+                var next = new List<MaterialSpan>();
+                foreach (var span in owner.materialSpans)
+                {
+                    var frames = new SortedDictionary<int, (bool stays, int? moved)>();
+                    foreach (var track in body)
+                    foreach (int at in new KeyFrames(track.Frames).Between(span.first, span.last))
+                    {
+                        if (track.MaterialGuards.Contains(at)) continue;
+                        frames.TryGetValue(at, out var state);
+                        if (baseEdits.Contains(track) && move?.Invoke(track, at) is int dest)
+                        {
+                            if (dest >= 0) state.moved = dest;
+                        }
+                        else if (!removed.Contains((track, at))) state.stays = true;
+                        frames[at] = state;
+                    }
+                    AddRuns(frames.Select(pair => pair.Value.stays ? (int?)pair.Key : null));
+                    AddRuns(frames.Values.Select(state => state.moved));
+                }
+                void AddRuns(IEnumerable<int?> sequence)
+                {
+                    int? start = null;
+                    int end = 0;
+                    foreach (var at in sequence)
+                    {
+                        if (at.HasValue) { start ??= at; end = at.Value; }
+                        else if (start.HasValue) { next.Add(new MaterialSpan(start.Value, end)); start = null; }
+                    }
+                    if (start.HasValue) next.Add(new MaterialSpan(start.Value, end));
+                }
+                var result = MergeSpans(next);
+                if (!result.SequenceEqual(owner.materialSpans)) spans.Add((owner.id, owner.materialSpans, result));
+            }
+            if (spans.Count == 0 && guards.Count == 0) return null;
+            return forward => {
+                foreach (var change in spans)
+                    drawOrder.First(o => o.id == change.owner).materialSpans = forward ? change.after : change.before;
+                foreach (var change in guards)
+                {
+                    var track = drawOrder.First(o => o.id == change.owner).modelTracks.First(t => t.Id == change.track);
+                    track.MaterialGuards.Clear();
+                    track.MaterialGuards.UnionWith(forward ? change.after : change.before);
+                    track.Revision++;
+                }
+            };
+        }
+
         Action<bool> PlanMaterialGuards(int at, int duration, IEnumerable<(MotionTrack track, int frame, object value)> newGuards)
         {
             var added = newGuards.Where(g => g.frame > 0).ToLookup(g => g.track, g => g.frame);
@@ -73,7 +152,7 @@ namespace AvaAvaDance
             foreach (var owner in drawOrder)
             foreach (var track in owner.modelTracks)
             {
-                if (!added.Contains(track) && track.MaterialGuards.Count == 0) continue;
+                if (!added.Contains(track) && !track.MaterialGuards.Any(f => f >= at)) continue;
                 var before = track.MaterialGuards.ToArray();
                 var after = before.Select(f => f < at ? f : f + duration).Concat(added[track]).Distinct().ToArray();
                 changes.Add((owner.id, track.Id, before, after));
@@ -102,7 +181,7 @@ namespace AvaAvaDance
             if (cached.materials == owner.materialSpans && cached.revisions?.Length == tracks.Count &&
                 !tracks.Where((t, i) => cached.revisions[i] != (t, t.Revision)).Any()) return cached.intervals;
             var spans = new List<MaterialSpan>(owner.materialSpans);
-            foreach (var t in tracks)
+            foreach (var t in BodyTracks(owner))
             {
                 var frames = t.Frames;
                 for (int i = 0; i < frames.Count; ++i)

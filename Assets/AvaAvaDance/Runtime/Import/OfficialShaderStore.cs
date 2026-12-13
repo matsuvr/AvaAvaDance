@@ -93,10 +93,10 @@ namespace AvaAvaDance.Import
             string.Equals(preloadedPayloadDir, PayloadDirectory, StringComparison.OrdinalIgnoreCase)
                 ? preloadTask.GetAwaiter().GetResult() : null;
 
-        internal static int CountPreloadedPacks(ISet<string> alreadyRestored)
+        internal static string[] PreloadedDigests(ISet<string> alreadyRestored)
         {
-            return CurrentPreload()?.Count(pair => !alreadyRestored.Contains(pair.Key) &&
-                pair.Value.Error == null && pair.Value.Bytes != null) ?? -1;
+            return CurrentPreload()?.Where(pair => !alreadyRestored.Contains(pair.Key) &&
+                pair.Value.Error == null && pair.Value.Bytes != null).Select(pair => pair.Value.Digest).ToArray();
         }
 
         static OfficialShaderPayload ReadPayloadMetadata(OfficialShaderRelease release, string payloadDir, out string pack, bool managedJson = false)

@@ -9,9 +9,10 @@ namespace AvaAvaDance.Import
     internal sealed class ShaderKeywordSet
     {
         static readonly Regex Comments = new Regex(@"/\*[\s\S]*?\*/|//[^\r\n]*");
-        static readonly Regex Declaration = new Regex(@"(?m)^[ \t]*#[ \t]*pragma[ \t]+(shader_feature|multi_compile)(_local)?(?:_(vertex|fragment|geometry|hull|domain))?[ \t]+([^\r\n]+)");
+        static readonly Regex Declaration = new Regex(@"(?m)^[ \t]*#[ \t]*pragma[ \t]+(shader_feature|multi_compile|dynamic_branch)(_local)?(?:_(vertex|fragment|geometry|hull|domain))?[ \t]+([^\r\n]+)");
         static readonly Regex Identifier = new Regex(@"\A[A-Za-z_][A-Za-z0-9_]*\z");
         readonly List<(string stage,string[] choices,bool implicitOff)> groups = new();
+        readonly SortedSet<string> branches = new(StringComparer.Ordinal);
         public readonly SortedDictionary<string,bool> Local = new(StringComparer.Ordinal);
 
         static readonly Regex PragmaInclude = new Regex(@"(?m)^([ \t]*#[ \t]*)include_with_pragmas([ \t]+)[""<]([^"">]+)["">]");
@@ -44,10 +45,13 @@ namespace AvaAvaDance.Import
             {
                 var choices=m.Groups[4].Value.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
                 if(choices.Any(k=>!Identifier.IsMatch(k)))throw new InvalidDataException("Invalid shader keyword pragma: "+m.Value);
-                bool implicitOff=m.Groups[1].Value=="shader_feature" && choices.Length==1;
+                bool implicitOff=m.Groups[1].Value!="multi_compile" && choices.Length==1;
                 groups.Add((m.Groups[3].Value,choices,implicitOff));
                 foreach(var k in choices.Where(k=>k.Any(c=>c!='_')))
+                {
+                    if (m.Groups[1].Value == "dynamic_branch") branches.Add(k);
                     Local[k]=m.Groups[2].Success && (!Local.TryGetValue(k,out bool local) || local);
+                }
             }
         }
 
@@ -64,5 +68,9 @@ namespace AvaAvaDance.Import
             }
             return enabled.ToArray();
         }
+
+        internal string Declarations(string[] selected) =>
+            string.Concat(selected.Where(k => !branches.Contains(k)).Select(k => "#define " + k + " 1\n")) +
+            string.Concat(branches.Select(k => "static const bool " + k + " = " + (selected.Contains(k) ? "true" : "false") + ";\n"));
     }
 }

@@ -105,7 +105,7 @@ namespace AvaAvaDance
             Action(body, AnimationLabel("カーブでつなぐ", "Connect with curves"), ModelBones(), () => Select(() => OpenConnectionCurve(gap)));
             Action(body, AnimationLabel("AI中割りでつなぐ", "Connect with AI inbetweening"), CanInbetween() && gap.last - gap.first >= 4,
                 () => Select(() => ShowInbetween(gap.first, gap.last)));
-            Action(body, AnimationLabel("モーション提案で間を埋める", "Fill gap with suggested motion"), CanSuggestMotion() && gap.last - gap.first <= 241,
+            Action(body, AnimationLabel("モーション提案で間を埋める", "Fill gap with suggested motion"), CanSuggestMotion(),
                 () => Select(() => ShowMotionSuggestion(gap.first, gap.last)));
             Action(body, AnimationLabel("閉じる", "Close"), true, CloseDialog);
         }

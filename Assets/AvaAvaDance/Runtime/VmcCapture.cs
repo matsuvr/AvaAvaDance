@@ -70,14 +70,16 @@ namespace AvaAvaDance
             var port = new IntegerField(AnimationLabel("UDPポート", "UDP port")) { name = "vmc-port", value = vmcPort };
             var first = new IntegerField(AnimationLabel("挿入先フレーム", "Insert at frame")) { name = "vmc-frame", value = frame };
             body.Add(port); body.Add(first);
-            var info = new Label(AnimationLabel("録画した区間は、受信したトラックのベースキーに上書きします。",
-                "Inserting replaces base keys on the recorded tracks during the take.")) { name = "vmc-status" };
+            var placement = MotionPlacementField(body, "vmc-placement", true);
+            var info = new Label { name = "vmc-status" };
             body.Add(info);
             VmcReceiver take = null;
             var buttons = Box(body, "vmc-actions", "row");
             var record = Action(buttons, AnimationLabel("録画開始", "Record"), true);
             var stop = Action(buttons, AnimationLabel("録画停止", "Stop recording"), true);
             var insert = Action(buttons, AnimationLabel("挿入", "Insert"), true);
+            placement.RegisterValueChangedCallback(_ => insert.text = placement.index == 0
+                ? AnimationLabel("挿入", "Insert") : AnimationLabel("適用", "Apply"));
             record.clicked += StartCapture; stop.clicked += StopCapture; insert.clicked += InsertCapture;
             stop.SetEnabled(false); insert.SetEnabled(false);
             record.name = "vmc-record"; stop.name = "vmc-stop"; insert.name = "vmc-insert";
@@ -148,11 +150,12 @@ namespace AvaAvaDance
                 int start = first.value;
                 if (start < 0 || start > MaxFrame - take.LastFrame)
                 { info.text = AnimationLabel("録画全体が収まる挿入先フレームを指定してください。", "Choose a frame where the entire take fits."); return; }
-                try { InsertVmcTake(bindings, take, start); }
+                (int first, int last) range;
+                try { range = InsertVmcTake(bindings, take, start, PlacementOf(placement)); }
                 catch (Exception ex) { info.text = ex.Message; return; }
                 CloseDialog();
-                SetFrame(start);
-                status.text = AnimationLabel("VMCモーションを挿入", "Inserted VMC motion") + $"　{start}–{start + take.LastFrame}";
+                if (frame != range.first) SetFrame(range.first);
+                status.text = AnimationLabel("VMCモーションを配置", "Placed VMC motion") + $"　{range.first}–{range.last}";
             }
 
             void TargetChanged()
@@ -162,7 +165,7 @@ namespace AvaAvaDance
             }
         }
 
-        void InsertVmcTake(VmcBindings bindings, VmcReceiver take, int start)
+        (int first, int last) InsertVmcTake(VmcBindings bindings, VmcReceiver take, int start, MotionPlacement placement)
         {
             int end = start + take.LastFrame;
             var changes = new List<KeyChange>(take.KeyCount);
@@ -215,7 +218,7 @@ namespace AvaAvaDance
             }
             var material = new PreparedMotion("VMC", end - start + 1, changes, driven);
             PrepareInsertedIk(actor, start, material);
-            CommitMaterialInsertion(start, material.Duration, material.Keys);
+            return PlaceMotion(placement, start, material.Duration, material.Keys);
         }
     }
 }

@@ -8,6 +8,8 @@ namespace AvaAvaDance.Desktop;
 
 internal partial class StartupSplash : UserControl
 {
+    public static Color BaseColor { get; } = Color.FromRgb(12, 24, 33);
+
     internal UnitySplashHost EngineSurface => PlayerSurface;
 
     internal StartupSplash()

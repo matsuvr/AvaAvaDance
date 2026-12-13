@@ -56,6 +56,17 @@ namespace AvaAvaDance
                 Check(hair.Track.Current.Position.x == 0 && sleeve.Track.Current.Position.x == 0 && hand.Track.Current.Position.x == 0 && smile.Current == .1f, "one undo restores bones and morphs");
                 foreach (var change in target.undo.Peek()) change.Track.Restore(change.After);
                 Check(hair.Track.Current.Position.x == 1 && smile.Current == .75f, "redo snapshot restores pose");
+                hair.Track.DraftFrame = smile.DraftFrame = target.frame;
+                var finish = new MotionTrack<float> { CurrentValue = .35f, DraftFrame = target.frame };
+                target.compositionTracks.Add(finish);
+                var changed = new MotionTrack[] { hair.Track };
+                var other = target.HoldOtherDrafts(target.frame, changed);
+                Check(other.Count == 2 && other.ContainsKey(smile) && other.ContainsKey(finish), "hold only unrelated drafts");
+                smile.Restore(.2f);
+                finish.Restore(.1f);
+                RestoreHeldDrafts(other);
+                Check(smile.Current == .75f && finish.Current == .35f &&
+                    target.HoldOtherDrafts(target.frame + 1, changed) == null, "restore at the same frame only");
 
                 void Write(SavedPose data) => File.WriteAllText(file, JsonUtility.ToJson(data));
                 document.bones[0].path = null; document.bones = document.bones.Take(1).ToArray();
@@ -115,10 +126,20 @@ namespace AvaAvaDance
                 target.actor.modelSwitch = precise.actor.modelSwitch;
                 var crossRig = ReadPoseValues(target.actor, File.ReadAllBytes(file), 5, out _);
                 Check(!crossRig.ContainsKey(target.actor.modelSwitch), "retargeted evaluated FK avoids source-specific IK handles");
+                var tip = new Transform { parent = targetHip.Joint };
+                target.actor.ikChains.Add((tip, target.AddBone("B", "Destination leg", 0)));
+                target.actor.ikChains.Add((hand.Joint, target.AddBone("B", "Unrelated arm", 0)));
+                var inserted = ReadPoseValues(target.actor, File.ReadAllBytes(file), 5, out _);
                 target.LoadPoseFile(file);
+                var insertedState = (SwitchPose)inserted[target.actor.modelSwitch];
+                Check(insertedState.DisabledIK.SequenceEqual(new[] { "Right foot", "Destination leg" }) &&
+                    target.actor.modelSwitch.Current.DisabledIK.SequenceEqual(insertedState.DisabledIK),
+                    "both draft and insertion use FK for driven chains and preserve other destination switches");
                 Check(Math.Abs(targetHip.Track.Current.Position.x - .5f) < 1e-5 &&
                     Math.Abs(Quaternion.Dot(targetHip.Track.Current.Rotation, sourceHip.Joint.rotation)) > .99999,
                     "different skeleton uses humanoid role, normalized rotation and proportionate hips");
+                foreach (var change in target.undo.Peek()) change.Track.Restore(change.Before);
+                Check(target.actor.modelSwitch.Current.DisabledIK.SequenceEqual(new[] { "Right foot" }), "draft Undo restores destination switches");
                 Console.WriteLine($"PASS {checks} pose checks");
             }
             finally { Directory.Delete(dir, true); }

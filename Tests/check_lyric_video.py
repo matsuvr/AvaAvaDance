@@ -4,6 +4,7 @@
 # ///
 """Exercise the installed lyric plugin through its own window and the real Windows player."""
 import base64
+import os
 from io import BytesIO
 from pathlib import Path
 import subprocess
@@ -67,7 +68,10 @@ def check(app, player, output):
 
     def pointer(hwnd, x, y, clicks):
         script = ("$ErrorActionPreference='Stop'; Add-Type -Path Tests/DesktopSmokePointer.cs; "
-                  f"[DesktopSmokePointer]::Click([IntPtr]{hwnd},{int(x)},{int(y)},{clicks})")
+                  "for ($attempt=1; $attempt -le 3; $attempt++) { try { "
+                  f"[DesktopSmokePointer]::Click([IntPtr]{hwnd},{int(x)},{int(y)},{clicks}); break "
+                  "} catch [System.InvalidOperationException] { if ($attempt -eq 3) { throw }; "
+                  "Start-Sleep -Milliseconds 250 } }")
         subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
                        cwd=ROOT, check=True, timeout=35)
 
@@ -100,7 +104,13 @@ def check(app, player, output):
         pointer(main, x + (frame - at + .5) * (right - x) / (end - at), bounds.mid_point().y, 2)
         return until(find_window, f"lyric properties from native cell {layer} / {frame}")
 
-    window = open_layer_cell("歌詞 1", 2)
+    placement = "--placement" in sys.argv
+    if placement:
+        app.call("transport", action="seek", frame=6)
+        app.call("command", id="ava.lyric-video.edit")
+        window = until(find_window, "open lyric editor")
+    else:
+        window = open_layer_cell("歌詞 1", 2)
     assert win32gui.GetClassName(window).startswith("HwndWrapper[")
     root = Desktop(backend="uia").window(handle=window)
 
@@ -124,9 +134,202 @@ def check(app, player, output):
     def camera():
         return Image.open(BytesIO(base64.b64decode(app.call("preview", surface="camera", size=800))))
 
+    def blue_in_gate():
+        image = camera()
+        box = color_pixels(image, "blue")
+        if box:
+            scale = min(image.width / 640, image.height / 360)
+            return tuple((v - size / 2) / scale + output / 2
+                         for v, size, output in zip(box, image.size * 2, (640, 360) * 2))
+
+    def matches(box, expected):
+        return box and max(abs(a - b) for a, b in zip(box, expected)) <= 2
+
+    def choose_font(name):
+        control(33).select(name)
+        until(lambda: text(33) == name, f"select lyric font {name}")
+
+    def blue_width():
+        box = blue_in_gate()
+        return box[2] - box[0] if box else 0
+
+    if placement:
+        until(lambda: text(52) == "3D配置", "lyric window")
+        write(31, "空に光る"); write(44, "0033FF"); write(41, "30")
+        click(1)
+        until(lambda: text(126) == "◆" and color_pixels(camera(), "blue"), "screen lyric registered")
+        win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
+        until(lambda: not find_window(), "close screen lyric editor")
+        fixed = blue_in_gate()
+        app.call("command", id="core.PlaceLyric")
+        button(app, "配置して編集")
+        window = until(find_window, "open lyric from accessory controls")
+        root = Desktop(backend="uia").window(handle=window)
+        until(lambda: text(52) == "配置を選択", "lyric layer attached to scene")
+        assert not control(40).is_enabled() and not control(41).is_enabled()
+        def scene_text():
+            box = blue_in_gate()
+            return box if box and abs(box[1] + box[3] - 360) < 360 * .12 else None
+        placed = until(scene_text, "single 3D lyric at scene center")
+        assert placed != fixed
+        monitor = next(r for r in app.call("ui", query="toggle-shot-thumbnail")["items"] if r["name"] == "toggle-shot-thumbnail")
+        app.call("control", id=monitor["id"], action="set", value=True)
+        write(31, "iiiiiiii")
+        narrow = until(lambda: (w := blue_width()) and w < (placed[2] - placed[0]) * .75 and w, "3D draft")
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            assert control(31).iface_value.CurrentValue == "iiiiiiii", "output monitor reset the lyric draft"
+            time.sleep(.1)
+        app.call("control", id=monitor["id"], action="set", value=False)
+        choose_font("Courier New")
+        until(lambda: blue_width() > narrow * 1.5, "3D lyric font preview")
+        choose_font("標準")
+        write(31, "空に光る")
+        until(lambda: matches(scene_text(), placed), "restore default 3D font")
+        app.call("transport", action="undo")
+        until(lambda: text(52) == "3D配置" and matches(blue_in_gate(), fixed), "undo placement")
+        click(52)
+        until(lambda: text(52) == "配置を選択" and scene_text(), "place from lyric window")
+        write(31, "空に光る星")
+        enter()
+        until(lambda: any(row["label"] == "Translate X" for row in app.call("ui", query="Translate X")["items"]),
+              "lyric registration keeps the placement channels selected")
+        win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
+        until(lambda: not find_window(), "close scene lyric editor")
+        move = next(row for row in app.call("ui", query="Translate X")["items"] if row["label"] == "Translate X")
+        app.call("control", id=move["id"], action="set", value=3)
+        app.call("command", id="core.RegisterKeys")
+        shifted = until(lambda: (box := scene_text()) and abs(box[0] - placed[0]) > 10 and box,
+                        "move lyric with the accessory channel box")
+        def parent():
+            return next((r for r in app.call("ui", query="prop-parent")["items"] if r["name"] == "prop-parent"), None)
+        def translate(axis, value):
+            label = "Translate " + axis
+            field = next(r for r in app.call("ui", query=label)["items"] if r["label"] == label)
+            app.call("control", id=field["id"], action="set", value=value)
+            app.call("command", id="core.RegisterKeys")
+        def foreground():
+            def field():
+                return next(r for r in app.call("ui", query="prop-foreground")["items"] if r["name"] == "prop-foreground")
+            assert not field()["value"]
+            app.call("control", id=field()["id"], action="activate")
+            assert field()["value"]
+        app.call("control", id=parent()["id"], action="set", value="出力カメラ（画面座標）")
+        app.call("command", id="core.MatchProp")
+        translate("X", 55)
+        translate("Z", 30)
+        shifted = until(scene_text, "camera plane")
+        translate("Z", 60)
+        until(lambda: matches(scene_text(), shifted), "fixed XY across Z")
+        from make_spring_bone_fixture import make_fixture, write_glb
+        wall = output / "wall.glb"
+        model, binary = make_fixture(output / "wall.vrm", unconstrained=True)
+        for key in ("extensions", "extensionsUsed", "skins"):
+            del model[key]
+        model.update(nodes=[dict(mesh=0, scale=[40, 2, 1])], scenes=[dict(nodes=[0])], materials=[dict(doubleSided=True)])
+        primitive = model["meshes"][0]["primitives"][0]
+        primitive["material"] = 0
+        del primitive["attributes"]["JOINTS_0"], primitive["attributes"]["WEIGHTS_0"]
+        write_glb(wall, model, binary)
+        app.call("command", id="core.ImportProp", paths=[str(wall)])
+        until(lambda: not color_pixels(camera(), "blue"), "opaque GLB occludes distant lyric")
+        app.call("command", id="core.PlaceLyric")
+        button(app, "配置して編集")
+        window = until(find_window, "select camera lyric")
+        win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
+        until(lambda: not find_window(), "close camera lyric editor")
+        translate("Z", 30)
+        until(scene_text, "lyric in front of GLB")
+        translate("Z", 60)
+        until(lambda: not color_pixels(camera(), "blue"), "behind GLB again")
+        foreground()
+        until(scene_text, "foreground bypasses GLB depth")
+        png = output / "placed.png"
+        app.call("command", id="core.ExportImage", paths=[str(png)])
+        button(app, "OK")
+        with Image.open(png) as image:
+            box = color_pixels(image, "blue")
+            assert box and abs(box[0] / image.width - shifted[0] / 640) < .01, box
+        video = output / "placed.mp4"
+        app.call("command", id="core.ExportMp4", paths=[str(video)])
+        button(app, "OK")
+        until(lambda: video.exists() and not app.call("state")["exporting"], "placed lyric MP4", 60)
+        reader = imageio_ffmpeg.read_frames(str(video), pix_fmt="rgb24")
+        dimensions = next(reader)["size"]
+        frames = [Image.frombytes("RGB", dimensions, data) for data in reader]
+        assert len(frames) == 7 and not color_pixels(frames[5], "blue") and color_pixels(frames[6], "blue")
+
+        avatar = output / "dancer.vrm"
+        make_fixture(avatar, unconstrained=True, motion=True)
+        app.call("command", id="core.ImportModel", paths=[str(avatar)])
+        until(lambda: not app.call("state")["importing"] and app.call("state")["modelMode"], "load parent avatar")
+        app.call("transport", action="seek", frame=5)
+        pose = str(output / "pose.avapose")
+        app.call("command", id="core.SavePose", paths=[pose])
+        app.call("command", id="core.InsertMotionMaterial", paths=[pose])
+        button(app, "挿入")
+        until(lambda: not app.call("state")["dialog"], "insert a one-frame pose before the lyric")
+        app.call("command", id="ava.lyric-video.edit")
+        window = until(find_window, "inspect lyric after insertion")
+        root = Desktop(backend="uia").window(handle=window)
+        until(lambda: text(126) == "·" and text(127) == "◆", "ripple lyric from 6 to 7")
+        app.call("transport", action="undo")
+        until(lambda: text(126) == "◆" and text(127) == "·", "undo lyric ripple")
+        app.call("transport", action="redo")
+        until(lambda: text(126) == "·" and text(127) == "◆", "redo lyric ripple")
+        app.call("transport", action="undo")
+        app.call("transport", action="seek", frame=6)
+        until(lambda: text(106) == "[6]" and control(31).iface_value.CurrentValue == "空に光る星",
+              "restore placed lyric text at its original time")
+        win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
+        until(lambda: not find_window(), "close lyric editor after insertion")
+        app.call("command", id="core.PlaceLyric")
+        button(app, "配置して編集")
+        window = until(find_window, "edit existing placed lyric")
+        win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
+        until(lambda: not find_window(), "close editor before parenting")
+        choice = until(parent, "accessory parent list")
+        head = next(v for v in choice["choices"] if "head" in v.lower())
+        app.call("control", id=choice["id"], action="set", value=head)
+        app.call("command", id="core.MatchProp")
+        assert parent()["value"] == head
+        linked = str(output / "linked.avaproject")
+        app.call("command", id="core.SaveAs", paths=[linked])
+        app.call("command", id="core.New")
+        app.call("command", id="core.Open", paths=[linked])
+        until(lambda: parent() and parent()["value"] == head, "restore lyric parent from project")
+        app.call("command", id="core.UnparentProp")
+        assert parent()["value"] == "ワールド（地面）"
+        def translation_y():
+            return next(r["value"] for r in app.call("ui", query="Translate Y")["items"] if r["label"] == "Translate Y")
+        world_y = translation_y()
+        app.call("transport", action="undo")
+        assert parent()["value"] == head
+        app.call("command", id="core.SaveAs", paths=[str(output / "undo.avaproject")])
+        app.call("command", id="ava.lyric-video.edit")
+        window = until(find_window, "reopen lyric before layer deletion")
+        root = Desktop(backend="uia").window(handle=window)
+        until(lambda: text(52) == "配置を選択", "restored layer is placed")
+        click(12)
+        until(lambda: app.call("state")["dialog"], "confirm deletion of a layer with registered keys")
+        button(app, "はい")
+        until(lambda: text(52) == "3D配置", "detach lyric with deleted layer")
+        active = next(r for r in app.call("ui", query="active-model")["items"] if r["name"] == "active-model")
+        app.call("control", id=active["id"], action="set", value=active["choices"][1])
+        assert app.call("state")["modelMode"]
+        app.call("input", id=active["id"], kind="keyDown", key="Delete")
+        until(lambda: not app.call("state")["modelMode"], "delete lyric parent model")
+        app.call("transport", action="undo")
+        until(lambda: text(52) == "配置を選択", "undo deletion after removing the parent")
+        click(52)
+        until(lambda: parent() and parent()["value"] == "ワールド（地面）" and abs(translation_y() - world_y) < .001,
+              "restored lyric retains its world position without a parent")
+        return
+
     until(lambda: text(51).startswith("MMM"), "native lyric controls")
     until(lambda: text(102) == "[2]", "empty native lyric cell sets the property editor frame")
-    assert text(122) == "·" and not app.call("state", section="document")["modified"]
+    assert text(122) == "·", text(122)
+    assert not app.call("state", section="document")["modified"], "opening an empty cell changed the document"
     words = "光のなかへ\nふたたび"
     write(31, words); write(44, "FF0022"); write(42, "12")
     until(lambda: color_pixels(camera(), "red"), "Japanese lyric draft in live camera")
@@ -139,13 +342,21 @@ def check(app, player, output):
     assert not app.call("state", section="document")["modified"], "undo must restore the absent plugin block"
     app.call("transport", action="redo")
     until(lambda: text(122) == "◆" and color_pixels(camera(), "red"), "redo first lyric key")
-    write(31, "青い空"); write(44, "0033FF"); write(41, "30")
+    write(31, "青い空iiiiiiii"); write(44, "0033FF"); write(41, "30")
+    original_width = until(blue_width, "default lyric font")
+    if custom_font := os.getenv("AVA_TEST_LYRIC_FONT"):
+        choose_font(custom_font)
+        until(lambda: 0 < blue_width() != original_width, "custom installed lyric font")
+    choose_font("Courier New")
+    until(lambda: blue_width() > original_width * 1.2, "screen lyric font preview")
     double_cell(6)
     until(lambda: text(126) == "◆" and text(106) == "[6]", "MMM double-click registers at cell")
     double_cell(2)
     until(lambda: text(102) == "[2]" and color_pixels(camera(), "red"), "existing key keeps its own value")
+    assert text(33) == "標準"
     double_cell(6)
     until(lambda: text(106) == "[6]" and color_pixels(camera(), "blue"), "second key keeps its own value")
+    assert text(33) == "Courier New"
     click(50)
     until(lambda: text(126) == "·", "delete lyric key")
     click(13)
@@ -170,6 +381,7 @@ def check(app, player, output):
     app.call("transport", action="seek", frame=0)
     app.call("command", id="core.PasteKeys")
     until(lambda: text(120) == "◆" and color_pixels(camera(), "blue"), "native lyric paste at zero")
+    assert text(33) == "Courier New"
     app.call("command", id="core.DeleteKeys")
     until(lambda: text(120) == "·" and not color_pixels(camera(), "blue"), "delete lyric at zero")
     app.call("transport", action="undo")
@@ -208,6 +420,18 @@ def check(app, player, output):
     app.call("command", id="core.SaveAs", paths=[project])
     app.call("command", id="core.New")
     until(lambda: not color_pixels(camera(), "blue"), "new document clears overlay")
+    missing = output / "missing-font.avaproject"
+    missing.write_bytes(Path(project).read_bytes().replace(b'"Courier New"', b'"MissingFont"'))
+    app.call("command", id="core.Open", paths=[str(missing)])
+    app.call("transport", action="seek", frame=6)
+    app.call("command", id="ava.lyric-video.edit")
+    window = until(find_window, "reopen with unavailable font")
+    root = Desktop(backend="uia").window(handle=window)
+    until(lambda: text(33) == "MissingFont" and "標準フォント" in text(51), "preserve missing font name")
+    until(lambda: abs(blue_width() - original_width) <= original_width * .05, "missing font uses default")
+    win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
+    until(lambda: not find_window(), "close missing font editor")
+    app.call("command", id="core.New")
     app.call("command", id="core.Open", paths=[project])
     app.call("transport", action="seek", frame=6)
     def enable_plugin(enabled):
@@ -219,10 +443,13 @@ def check(app, player, output):
     until(lambda: not color_pixels(camera(), "blue"), "disabled overlay")
     enable_plugin(True)
     until(lambda: color_pixels(camera(), "blue"), "reactivated overlay")
+    assert blue_width() > original_width * 1.2, "saved font after reload"
     png = output / "lyric.png"
     app.call("command", id="core.ExportImage", paths=[str(png)])
     button(app, "OK")
-    assert color_pixels(Image.open(png), "blue"), "restored key in PNG"
+    with Image.open(png) as image:
+        left, _, right, _ = color_pixels(image, "blue")
+        assert (right - left) / image.width > original_width / 640 * 1.2, "restored font in PNG"
 
     video = output / "lyrics.mp4"
     app.call("command", id="core.ExportMp4", paths=[str(video)])
@@ -236,13 +463,40 @@ def check(app, player, output):
         assert bool(color_pixels(image, "red")) == (2 <= index < 6), index
         assert bool(color_pixels(image, "blue")) == (6 <= index < 9), index
     assert color_pixels(frames[5], "red")[1] < color_pixels(frames[2], "red")[1]
+    left, _, right, _ = color_pixels(frames[6], "blue")
+    assert (right - left) / frames[6].width > original_width / 640 * 1.2, "restored font in MP4"
+
+    from make_spring_bone_fixture import make_fixture
+    avatar = output / "ripple.vrm"
+    make_fixture(avatar, motion=True)
+    app.call("command", id="core.ImportModel", paths=[str(avatar)])
+    until(lambda: app.call("state")["modelMode"] and not app.call("state")["importing"], "load ripple avatar")
+    def red_top(at):
+        app.call("transport", action="seek", frame=at)
+        image = camera()
+        box = color_pixels(image, "red")
+        assert box
+        return (box[1] - image.height / 2) / min(image.width * 9 / 16, image.height)
+    before, after = red_top(3), red_top(5)
+    app.call("transport", action="seek", frame=4)
+    pose = str(output / "ripple.avapose")
+    app.call("command", id="core.SavePose", paths=[pose])
+    app.call("command", id="core.InsertMotionMaterial", paths=[pose])
+    button(app, "挿入")
+    until(lambda: not app.call("state")["dialog"], "insert a pose during lyric interpolation")
+    assert abs(red_top(3) - before) < .008 and abs(red_top(6) - after) < .008
+    app.call("transport", action="undo")
+    assert abs(red_top(3) - before) < .008 and abs(red_top(5) - after) < .008
+
+    print("PASS native Enter and double-click, lyric layers, history, reload, PNG and MP4")
+
+
+def quit_player(app, player):
     try:
         app.call("command", id="core.Quit")
     except ConnectionError:
         pass
     assert player.wait(timeout=20) == 0, "native host shutdown"
-    print(f"PASS native Enter and double-click, live Japanese multiline draft, shared key and layer history, "
-          f"undo/redo, reload, disable/enable, PNG and 10 MP4 frames. Outputs: {output}")
 
 
 if __name__ == "__main__":
@@ -253,6 +507,7 @@ if __name__ == "__main__":
                                "-logFile", str(output / "player.log")]) as player:
             try:
                 check(app, player, output)
+                quit_player(app, player)
             finally:
                 if player.poll() is None:
                     player.kill()

@@ -42,7 +42,7 @@ for index, name, parent, position in bones[1:]:
     edges.append(f' C: "OO",{index},{parent}')
 fbx = fbx.replace(" Model: 300,", "".join(nodes) + " Model: 300,")
 fbx = fbx.replace(' C: "OO",300,0', "\n".join([' C: "OO",300,0', *edges]))
-meta = "fileFormatVersion: 2\nModelImporter:\n  humanDescription:\n    human:\n"
+meta = "fileFormatVersion: 2\nModelImporter:\n  animationType: 3\n  avatarSetup: 1\n  humanDescription:\n    human:\n"
 meta += "".join(f"    - boneName: {name}\n      humanName: {name}\n" for _, name, _, _ in bones)
 prefab = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n"
 for i, name, parent, (x, y, z) in [(10, "Humanoid", 0, (0, 0, 0)), *bones]:
@@ -66,11 +66,20 @@ SkinnedMeshRenderer:
   m_Mesh: {fileID: 4300000, guid: 11111111111111111111111111111111, type: 3}
 """
 
-with tarfile.open(Path(sys.argv[1]), "w:gz", format=tarfile.USTAR_FORMAT) as archive:
-    for guid, path, payload, asset_meta in (("1" * 32, "Humanoid.fbx", fbx, meta),
-                                           ("2" * 32, "Humanoid.prefab", prefab, "fileFormatVersion: 2\n")):
-        for name, value in (("pathname", "Assets/Test/" + path), ("asset", payload), ("asset.meta", asset_meta)):
-            data = value.encode("utf-8")
-            member = tarfile.TarInfo(guid + "/" + name)
-            member.size = len(data)
-            archive.addfile(member, io.BytesIO(data))
+avatar = [("Humanoid.fbx", fbx, meta), ("Humanoid.prefab", prefab, "fileFormatVersion: 2\n")]
+
+
+def write_package(destination, assets):
+    with tarfile.open(destination, "w:gz", format=tarfile.USTAR_FORMAT) as archive:
+        for index, (path, payload, asset_meta) in enumerate(assets, 1):
+            for name, value in (("pathname", path if path.startswith("Assets/") else "Assets/Test/" + path), ("asset", payload), ("asset.meta", asset_meta)):
+                if value is None:
+                    continue
+                data = value if isinstance(value, bytes) else value.encode("utf-8")
+                member = tarfile.TarInfo(str(index) * 32 + "/" + name)
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+
+
+if __name__ == "__main__":
+    write_package(Path(sys.argv[1]), avatar)

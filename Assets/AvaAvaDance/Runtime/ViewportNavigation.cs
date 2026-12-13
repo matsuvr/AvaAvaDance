@@ -95,9 +95,12 @@ namespace AvaAvaDance
             NavigateViewport(pose);
         }
 
+        bool EditingShotView => !modelMode && !WorkCameraVisible && !previewOutput && selectedTrack is MotionTrack<CameraPose>;
+
         void DragViewportCamera(Vector2 delta, int button, bool alt, bool ctrl, bool shift)
         {
-            var pose = alt ? ViewportView : ActiveView;
+            bool navigate = alt || !EditingShotView;
+            var pose = navigate ? ViewportView : ActiveView;
             if (button == 1 && (ctrl || alt))
             {
                 float change = alt ? delta.x - delta.y : delta.y;
@@ -113,8 +116,12 @@ namespace AvaAvaDance
                 pose.Angles.y += delta.x * .5f;
                 pose.Angles.x = Mathf.Clamp(pose.Angles.x - delta.y * .5f, -90, 90);
             }
-            if (alt) NavigateViewport(pose);
-            else PreviewView(pose);
+            if (navigate) NavigateViewport(pose);
+            else
+            {
+                EditingCamera.Preview(pose);
+                SyncControls();
+            }
         }
     }
 }

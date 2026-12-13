@@ -15,7 +15,7 @@ namespace AvaAvaDance.Import
         internal static bool IsTexture(string path)
         {
             string ext = Path.GetExtension(path).ToLowerInvariant();
-            return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".exr";
+            return ext is ".png" or ".jpg" or ".jpeg" or ".exr" or ".psd" or ".tga";
         }
 
         internal static byte[] Pack(Dictionary<string, byte[]> files, Dictionary<string, string> shaders,
@@ -62,6 +62,18 @@ namespace AvaAvaDance.Import
                 AtomicFile.Write(path, temp => File.WriteAllBytes(temp, bytes));
             }
             catch (IOException) when (OfficialShaderCatalog.Matches(path, digest, Limit)) { }
+        }
+
+        internal static bool MatchesShader(string directory, string digest, UnityPackageReader.PackageAsset shader)
+        {
+            if (string.IsNullOrEmpty(digest)) return false;
+            string path = Path.Combine(directory, digest + ".zip");
+            if (!OfficialShaderCatalog.Matches(path, digest, Limit)) return false;
+            using var archive = ZipFile.OpenRead(path);
+            var entry = archive.GetEntry(shader.Guid + "/" + shader.Path);
+            if (entry == null || entry.Length != shader.Data.Length) return false;
+            using var reader = new BinaryReader(entry.Open());
+            return reader.ReadBytes(shader.Data.Length).SequenceEqual(shader.Data);
         }
 
         internal static void ReadTextures(string directory, string digest, HashSet<string> missing,

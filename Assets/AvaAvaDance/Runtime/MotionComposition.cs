@@ -88,6 +88,7 @@ namespace AvaAvaDance
             float duration=Duration;
             if(muted || offset<0 || (!infinite && offset>duration)) return false;
             float span=sourceEnd-sourceStart;
+            if (span == 0) { influence = weight; return true; }
             float progress=offset*rate/span;
             float cycle=repeat && (infinite || progress>1) ? progress-Mathf.Floor(progress) : Mathf.Clamp01(progress);
             if(repeat && !infinite && offset==duration && progress>0 && (cycles>0 || cycle==0)) cycle=1;
@@ -97,8 +98,10 @@ namespace AvaAvaDance
             influence=weight*Mathf.Min(fadeIn>0?Mathf.Clamp01(offset/fadeIn):1,!infinite && fadeOut>0?Mathf.Clamp01((duration-offset)/fadeOut):1);
             return true;
         }
-        internal bool Valid => !string.IsNullOrEmpty(id) && start>=0 && start<=600000 && (cycles>0 || infinite || length>0 && (long)start+length<=600000) &&
-            sourceStart>=0 && sourceEnd>sourceStart && sourceEnd<=600000 && rate>0 && rate<=1000 &&
+        internal bool Valid => !string.IsNullOrEmpty(id) && start>=0 && start<=600000 &&
+            (sourceEnd == sourceStart ? length == 0 && cycles == 0 && !repeat && !infinite :
+                sourceEnd > sourceStart && (cycles > 0 || infinite || length > 0 && (long)start + length <= 600000)) &&
+            sourceStart>=0 && sourceEnd<=600000 && rate>0 && rate<=1000 &&
             cycles>=0 && cycles<=600000 && (!infinite || repeat) && (cycles<=1 || repeat) && (cycles==0 && !infinite || CycleLength<=600000) &&
             (infinite || start+Duration<=600000) && weight>=0 && weight<=1 &&
             fadeIn>=0 && (infinite || fadeIn<=Duration) && fadeOut>=0 && (infinite || fadeOut<=Duration) && warp.Valid && ValidHolds();
@@ -195,7 +198,6 @@ namespace AvaAvaDance
     [Serializable] internal sealed class MotionLayer : LayerSource
     {
         public string group, groupId;
-        internal string GroupId => string.IsNullOrEmpty(groupId) ? id : groupId;
         public bool muted;
         public List<ClipPlacement> clips=new List<ClipPlacement>();
         public List<LayerSource> sources=new List<LayerSource>();
@@ -272,8 +274,10 @@ namespace AvaAvaDance
 
         public void Validate()
         {
-            ValidateKeys();sources??=new List<LayerSource>();
-            if(clips==null || clips.Count>256 || sources.Count>256)throw new InvalidDataException("レイヤー情報が不正です。");
+            ValidateKeys();
+            if (string.IsNullOrEmpty(group) != string.IsNullOrEmpty(groupId))
+                throw new InvalidDataException("レイヤーのグループ名と識別子が一致しません。");
+            if(clips==null || clips.Count>256 || sources==null || sources.Count>256)throw new InvalidDataException("レイヤー情報が不正です。");
             var ids=new HashSet<string>{id};
             foreach(var source in sources){
                 if(source==null || !ids.Add(source.id))throw new InvalidDataException("モーションソースの識別子が重複しています。");

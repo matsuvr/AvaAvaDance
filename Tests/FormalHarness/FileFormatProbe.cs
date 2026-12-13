@@ -57,9 +57,8 @@ static class FileFormatProbe
         var unrelated = Prefab('3', "Unrelated", 'b');
         var assets = new[] { model, other, unrelated, named };
         if (PackageAvatar.ProjectPrefab(assets, model, other.Guid) != other ||
-            PackageAvatar.ProjectPrefab(assets, model, null) != named ||
-            PackageAvatar.ProjectPrefab(new[] { model, unrelated }, model, null) != null)
-            throw new Exception("Saved or legacy prefab selection changed");
+            PackageAvatar.ProjectPrefab(assets, model, null) != null)
+            throw new Exception("Saved prefab selection changed");
         foreach (var guid in new[] { unrelated.Guid, "missing" })
         {
             try { PackageAvatar.ProjectPrefab(assets, model, guid); }

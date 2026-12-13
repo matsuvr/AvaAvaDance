@@ -38,7 +38,8 @@ namespace AvaAvaDance.Import
                 }
                 var bind = new Matrix4x4[count];
                 Pose(0,true,bind);
-                bake(new HumanoidSkeletonMotion(names,parents,bind,end-begin,(t,m)=>Pose(t,false,m),HumanoidPreview.BoneMap(meta)));
+                var mapping = HumanoidSkeletonMotion.ResolveFbxBoneNames(names, meta);
+                bake(new HumanoidSkeletonMotion(names,parents,bind,end-begin,(t,m)=>Pose(t,false,m),mapping));
             }
             finally { ava_free(scene); }
         }

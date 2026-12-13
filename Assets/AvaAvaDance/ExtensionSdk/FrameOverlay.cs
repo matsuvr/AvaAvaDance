@@ -8,6 +8,16 @@ namespace Ava.Extensions
         void Text(string text, float x, float y, float size, uint color);
     }
 
+    public interface ISystemFontHost
+    {
+        IReadOnlyList<string> InstalledFonts { get; }
+    }
+
+    public interface IFontOverlayCanvas : IOverlayCanvas
+    {
+        void Text(string text, float x, float y, float size, uint color, string fontName);
+    }
+
     public interface IFrameOverlay
     {
         int LastFrame { get; }
@@ -48,6 +58,17 @@ namespace Ava.Extensions
         T Current(float frame);
         void Restore(float frame, T value);
         bool OpenEditor(int frame);
+    }
+
+    public interface ILyricPlacement
+    {
+        bool IsPlaced(string layer);
+        void Place(string layer);
+    }
+
+    public interface ILyricSceneLayer
+    {
+        string SampleText(float frame, bool editing, out float size, out float opacity, out int rgb, out string fontName);
     }
 
     public interface IOverlayEditor

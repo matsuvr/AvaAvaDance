@@ -102,8 +102,7 @@ namespace AvaAvaDance
             {
                 var t=ribbonProfile?ribbonRows[i].track:TrackAtRow(i);
                 if(t==null || (ribbonProfile && ribbonRows[i].layer!=t.Target))continue;
-                foreach (int at in DocumentKeys(t, t.Target, Math.Min(first, last), Math.Max(first, last)))
-                    if (t.LocalTime(at, out int local)) selectedKeys.Add((t, local));
+                SelectDocumentKeys(t, Math.Min(first, last), Math.Max(first, last));
             }
         }
         void RibbonTimelineMove(PointerMoveEvent e)=>RibbonTimelineMove(e,null);
@@ -168,7 +167,8 @@ namespace AvaAvaDance
                 changes[(k.track,dest)]=new KeyChange{Track=k.track,Layer=k.track.ActiveLayer,Frame=dest,
                     After=k.track.EditKey(k.frame),DocumentFrame=frame};
             }
-            CommitKeys(changes.Values);selectedKeys.Clear();selectedKeys.UnionWith(destinations);rangeSelected=true;
+            CommitKeys(changes.Values, move: (track, at) => selectedKeys.Contains((track, at)) ? at + offsets[track] : (int?)null);
+            selectedKeys.Clear();selectedKeys.UnionWith(destinations);rangeSelected=true;
         }
         int TimeMovePreview(TimeWindow window) =>
             (timeDrag == TimeDrag.Move || timeDrag == TimeDrag.Weight &&

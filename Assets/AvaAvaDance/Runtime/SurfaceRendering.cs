@@ -37,9 +37,9 @@ namespace AvaAvaDance
         [DllImport("AvaRenderBridge",CallingConvention=CallingConvention.Cdecl)] static extern IntPtr ava_fx_packet(IntPtr program,IntPtr target,IntPtr[] textures,int textureCount,
             float[] vertices,int count,int[] indices,int indexCount,float[] values,int valueCount,int fullscreen);
 
-        IEnumerable<(Renderer renderer,int index,MaterialSlot slot)> EnumerateMaterials()
+        IEnumerable<(Renderer renderer,int index,MaterialSlot slot)> EnumerateMaterials(bool includeEmpty = false)
         {
-            foreach(var target in drawOrder.Select(a=>(a.id,a.label,a.avatar.transform,a.controller?.alias??a.modelAssets.FirstOrDefault(m=>m.Guid==a.modelGuid)?.Path,a.modelSelfShadow,receivers:a.sourceShadowReceivers)).Concat(props.Select(p=>(p.Data.id,p.Data.name,p.Object.transform,p.Data.EffectFile,true,(HashSet<Renderer>)null))))
+            foreach(var target in drawOrder.Select(a=>(a.id,a.label,a.avatar.transform,a.controller?.alias??a.modelAssets.FirstOrDefault(m=>m.Guid==a.modelGuid)?.Path,a.modelSelfShadow,receivers:a.sourceShadowReceivers)).Concat(props.Where(p=>!p.Data.IsLyric).Select(p=>(p.Data.id,p.Data.name,p.Object.transform,p.Data.sourceName,true,(HashSet<Renderer>)null))))
             {
                 var root=target.Item3;int subset=0;
                 foreach(var renderer in root.GetComponentsInChildren<Renderer>(true))
@@ -49,13 +49,13 @@ namespace AvaAvaDance
                     string prefix=target.Item1+"/"+string.Join(".",parts)+"/"+Array.IndexOf(renderer.GetComponents<Renderer>(),renderer);
                     var materials=renderer.sharedMaterials;
                     for(int i=0;i<materials.Length;i++)
-                        if(materials[i]!=null)yield return (renderer,i,new MaterialSlot {Id=prefix+"/"+i,ActorId=target.Item1,
-                            ActorName=target.Item2,SourceFile=target.Item4,MaterialName=materials[i].name,Subset=subset++,SelfShadow=(target.Item6?.Contains(renderer)??renderer.receiveShadows) && target.Item5 && showSelfShadow && shadowTrack?.Current.Mode>0,
+                        if(includeEmpty || materials[i]!=null)yield return (renderer,i,new MaterialSlot {Id=prefix+"/"+i,ActorId=target.Item1,
+                            ActorName=target.Item2,SourceFile=target.Item4,MaterialName=materials[i]?.name ?? SceneLabel("未割り当て", "Unassigned"),Subset=subset++,SelfShadow=(target.Item6?.Contains(renderer)??renderer.receiveShadows) && target.Item5 && showSelfShadow && shadowTrack?.Current.Mode>0,
                             Textured=TextureBound(materials[i],"_MainTex"),SphereMapped=TextureBound(materials[i],"_SphereAdd") || TextureBound(materials[i],"_SphereMul"),Toon=TextureBound(materials[i],"_ToonTex")});
                 }
             }
         }
-        static bool TextureBound(Material mat,string name)=>mat.HasProperty(name) && mat.GetTexture(name)!=null;
+        static bool TextureBound(Material mat,string name)=>mat!=null && mat.HasProperty(name) && mat.GetTexture(name)!=null;
         void InitSurfaceRendering()
         {
             preSurfaceCommands=new CommandBuffer{name="前処理エフェクト"};postSurfaceCommands=new CommandBuffer{name="後処理エフェクト"};
@@ -80,6 +80,7 @@ namespace AvaAvaDance
             Camera.onPreCull-=PrepareSurfaces;Camera.onPostRender-=RestoreSurfaces;
             RestoreSurfaces(previewCamera);
             ClearRenderLooks();
+            ClearSceneMaterials();
             if(previewCamera!=null && surfaceCommands!=null)previewCamera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha,surfaceCommands);
             if(previewCamera!=null && preSurfaceCommands!=null){
                 previewCamera.RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque,initSurfaceCommands);
@@ -131,7 +132,7 @@ namespace AvaAvaDance
             renderDelta=playing || exporting?syncedDelta:previousClock==0?0:(float)(clock-previousClock);
             previousClock=clock;previousSample=syncedSeconds;
             UpdateSurfacePointer();
-            var entries=EnumerateMaterials().ToList();
+            var entries=EnumerateMaterials().Where(e => e.renderer.gameObject.layer != ForegroundLayer).ToList();
             DefineSharedTargets(camera,entries.Select(e=>e.slot));
             RenderAvatarShadows(camera,entries.ToDictionary(e=>(e.renderer,e.index),e=>e.slot));
             ScheduleOffscreen(camera,entries);

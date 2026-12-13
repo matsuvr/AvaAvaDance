@@ -24,14 +24,14 @@ namespace AvaAvaDance
             int Install(string file){shaderLibrary.Load(file);return ReapplyPackageShaders();}
             void ImportVrm(string file)
             {
-                var asset=ReadVrmFile(file);
+                var asset=ReadModelFile(file);
                 ImportModel(asset,new List<UnityPackageReader.PackageAsset>{asset},null);
             }
             void ImportPackage()
             {
                 var assets=UnityPackageReader.Read(packagePath);
                 var model=assets.Single(a=>a.Path.EndsWith(".fbx"));
-                ImportModel(model,assets,PackageAvatar.LegacyPrefab(assets,model));
+                ImportModel(model,assets,SmokePrefab(assets, model));
             }
             ClearAllActors();shaderLibrary.Dispose();shaderLibrary=new ShaderLibrary();
             ImportVrm(vrmPath);CheckIndicator(0);
@@ -134,7 +134,7 @@ namespace AvaAvaDance
                 {
                     var assets = UnityPackageReader.Read(path);
                     var model = assets.First(a => a.HasFile(".fbx"));
-                    ImportModel(model, assets, PackageAvatar.LegacyPrefab(assets, model));
+                    ImportModel(model, assets, SmokePrefab(assets, model));
                 }
                 SetFrame(17);
                 var identities = drawOrder.Select(a => a.avatar.GetInstanceID()).ToArray();

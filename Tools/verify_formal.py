@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -15,7 +16,7 @@ SUITE = ROOT / "Formal"
 JAR = ROOT / "Tools/TLA/tla2tools-1.7.4.jar"
 DIGEST = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 MODELS = {"AiInbetween", "AvatarDependencies", "DesktopCapture", "DesktopContextMenu", "DesktopDelivery", "DesktopField", "DesktopPackage", "DesktopStartup", "DesktopWindows", "EditorHistory", "EvaluationOrder", "ExtensionQueue", "ModelImport", "MotionCleanup", "MotionDraft", "MotionSizing", "MotionSuggestion", "MotionTransfer", "PackageAssembly", "Playback", "PostEffectFrames", "ProductionSession", "ProjectArchive", "ShaderCompile", "ShaderManifest", "ShaderRestore",
-          "CompositionRetiming", "DesktopInputQueue", "EffectImport", "FootPlant", "McpDispatch", "MotionAccentSpan", "MotionSuggestionInput", "ProjectChooser", "ProjectJobs", "ProjectShaderOpen", "SceneObjectNames", "SceneLook", "ShaderMaterials", "MaterialVariants", "VpmInstall", "TimelineData", "VideoPose", "VmcCapture", "VrmConstraints", "WindowPlacement", "WindowsInstaller", "Workspace", "WorkspaceEditing", "WorkspaceInput", "WorkspaceLanguage", "WorkspacePreferences"}
+          "AccessoryBinding", "Backdrop", "LyricPlacement", "CompositionRetiming", "DesktopInputQueue", "EffectImport", "FootPlant", "McpDispatch", "MotionAccentSpan", "MotionSuggestionInput", "ProjectChooser", "ProjectJobs", "ProjectShaderOpen", "SceneObjectNames", "SceneLook", "ShaderMaterials", "MaterialVariants", "VpmInstall", "TimelineData", "VideoPose", "VmcCapture", "VrmConstraints", "WindowPlacement", "WindowsInstaller", "Workspace", "WorkspaceEditing", "WorkspaceInput", "WorkspaceLanguage", "WorkspacePreferences"}
 HOOK = b'#!/bin/sh\nexec python Tools/verify_formal.py --staged\n'
 REQUIRED_OBSERVATIONS = {
     "Playback": {"play", "transport"},
@@ -61,6 +62,13 @@ def staged(verbose):
     with tempfile.TemporaryDirectory(prefix="ava-staged-") as directory:
         tree = Path(directory).resolve()
         git("checkout-index", "--all", "--prefix=" + tree.as_posix() + "/")
+        inputs = runpy.run_path(str(tree / "Tools/restore_inputs.py"))
+        plugin = Path("Assets/Plugins/AssetsTools.NET.dll")
+        digest = next(checksum for *_, members in inputs["MANAGED_LIBRARIES"]
+                      for member, checksum in members if Path(member).name == plugin.name)
+        if not inputs["matches"](ROOT / plugin, digest):
+            raise ValueError(f"Run python Tools/restore_inputs.py to restore {plugin}.")
+        shutil.copyfile(ROOT / plugin, tree / plugin)
         command = [sys.executable, tree / "Tools/verify_formal.py"]
         if verbose:
             command.append("--verbose")

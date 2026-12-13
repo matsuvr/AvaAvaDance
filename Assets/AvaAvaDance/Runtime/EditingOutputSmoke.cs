@@ -27,7 +27,7 @@ namespace AvaAvaDance
                     ApplyProfile(moving);
                     string extensions=null;
                     PackageFileDialog.AutomationChooser=(_,ext,__)=>{extensions=ext;return null;};
-                    Check(Execute(Command.LoadPose) && extensions=="avapose;vpd","public pose import filter");
+                    Check(Execute(Command.LoadPose) && extensions=="avapose","public pose import filter");
                     Check(Execute(Command.SavePose) && extensions=="avapose","public pose export filter");
                     Check(Execute(Command.ScaleKeyframes) && modal?.Q("retime-factor")!=null,"time scale command in both profiles");
                     CloseDialog();

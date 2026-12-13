@@ -296,7 +296,6 @@ namespace AvaAvaDance
         void SelectInspector(InspectorTab tab, bool toggle = false)
         {
             if (KeysCaptured()) return;
-            if (inspectorTab != tab) ClearFinishDrafts();
             if (tab == InspectorTab.Post && (tab != inspectorTab || inspectorCollapsed))
             {
                 compareDocument = documentGeneration;
@@ -412,7 +411,7 @@ namespace AvaAvaDance
         {
             var tools = bone.Q("bone-tools");
             tools.RemoveFromHierarchy(); parent.Add(tools);
-            string[] labels = { "Q", "E", "W" };
+            string[] labels = { "Q", "W", "E", "R" };
             for (int i = 0; i < toolButtons.Length; i++)
             {
                 toolButtons[i].tooltip = toolButtons[i].text;

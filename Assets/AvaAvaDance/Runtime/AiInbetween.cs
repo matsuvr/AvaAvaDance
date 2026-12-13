@@ -29,7 +29,8 @@ namespace AvaAvaDance
         {
             if (!CanInbetween()) return;
             var owner = actor;
-            var selection = selectedKeys.Where(key => owner.modelTracks.Contains(key.track))
+            var bodyTracks = BodyTracks(owner).ToHashSet();
+            var selection = selectedKeys.Where(key => bodyTracks.Contains(key.track))
                 .ToLookup(key => key.track, key => key.frame);
             var selected = selection.SelectMany(group => group.Key.Target?.clips.Count > 0
                 ? DocumentKeys(group.Key, group.Key.Target, 0, group.Key.LastFrame)
@@ -45,10 +46,10 @@ namespace AvaAvaDance
                 if (start == end) start = frames.Where(f => f < end).DefaultIfEmpty(0).Max();
             }
 
-            ShowInbetween(start, end, false);
+            ShowInbetween(start, end);
         }
 
-        void ShowInbetween(int start, int end, bool useBoundaries = true)
+        void ShowInbetween(int start, int end)
         {
             if (!CanInbetween()) return;
             var owner = actor;
@@ -75,6 +76,7 @@ namespace AvaAvaDance
                     error.text = AnimationLabel("有効な開始・終了フレームを入力してください。", "Enter a valid first and last frame.");
                     return;
                 }
+                bool useBoundaries = MotionGap(owner, first.value + 1) == (first.value, last.value);
                 var anchors = InbetweenAnchors(owner, first.value, last.value, useBoundaries);
                 if (!anchors.Zip(anchors.Skip(1), (a, b) => b - a).Any(gap => gap >= MotionBricksRange.ShortInterval))
                 {
@@ -83,7 +85,7 @@ namespace AvaAvaDance
                     return;
                 }
                 StartCoroutine(RunInbetween(owner, anchors, stop.value, feet.value, wrist.value, thin.value, gap: useBoundaries));
-            });
+            }).name = "inbetween-run";
             Action(buttons, AnimationLabel("キャンセル", "Cancel"), true, CloseDialog);
 
             Toggle Option(string name, string ja, string en, bool value)
@@ -94,13 +96,19 @@ namespace AvaAvaDance
             }
         }
 
-        int[] InbetweenAnchors(Actor owner, int first, int last, bool gap = false)
+        static IEnumerable<MotionTrack> BodyTracks(Actor owner)
         {
+            if (owner.humanBones == null || owner.humanBones.Count == 0)
+                return owner.modelTracks.Where(t => t is MotionTrack<BonePose>);
             var body = MotionBricksRetarget.Roles.Where(role => role.HasValue)
                 .Where(role => owner.humanBones.ContainsKey(role.Value)).Select(role => owner.humanBones[role.Value]).ToHashSet();
-            var tracks = owner.bones.Where(b => body.Contains(b.Joint) || owner.logicalControls.Contains(b.Track) ||
+            return owner.bones.Where(b => body.Contains(b.Joint) || owner.logicalControls.Contains(b.Track) ||
                 owner.ikChains.Any(chain => chain.Handle == b && body.Contains(chain.Tip))).Select(b => (MotionTrack)b.Track);
-            var keys = tracks.Append(owner.modelSwitch).Where(t => t != null).SelectMany(t =>
+        }
+
+        int[] InbetweenAnchors(Actor owner, int first, int last, bool gap = false)
+        {
+            var keys = BodyTracks(owner).Append(owner.modelSwitch).Where(t => t != null).SelectMany(t =>
                 DocumentKeys(t, null, first, last).Where(at => !gap || !t.MaterialGuards.Contains(at))
                 .Concat(t.Layers.Where(l => !l.muted).SelectMany(l =>
                     l.clips.Count == 0 ? DocumentKeys(t, l, first, last) :
@@ -311,43 +319,50 @@ namespace AvaAvaDance
         }
 
         int CommitMotionLayers(Actor owner, MotionTrack[] tracks, IReadOnlyCollection<LayerKey>[] keys,
-            int first, int last, string name, List<KeyChange> switches = null)
+            int first, int last, string name, List<KeyChange> switches = null, bool keepIdentity = false)
         {
             var edits = new List<(MotionTrack track, MotionLayer layer, string oldLayer, string oldClip)>();
             int count = 0;
             for (int i = 0; i < tracks.Length; i++)
             {
-                if (keys[i].All(k => k.position.Equals(Vector3.zero) && k.rotation.Equals(Quaternion.identity))) continue;
+                if (keys[i].Count == 0 || !keepIdentity && keys[i].All(k => k.position.Equals(Vector3.zero) && k.rotation.Equals(Quaternion.identity))) continue;
                 var track = tracks[i];
                 if (track.Layers.Count >= 256) throw new InvalidOperationException(AnimationLabel(
                     "追加できるレイヤー数を超えています。", "The track has reached its layer limit."));
-                var layer = new MotionLayer { name = name, keys = keys[i].ToList() };
+                string label = name;
+                for (int suffix = 2; track.Layers.Any(l => l.name == label); suffix++) label = name + " " + suffix;
+                var layer = new MotionLayer { name = label, keys = keys[i].ToList() };
                 layer.clips.Add(new ClipPlacement { start = first, length = last - first, sourceStart = first, sourceEnd = last });
                 layer.Validate();
                 edits.Add((track, layer, track.ActiveLayer, track.ActiveClip));
                 count += layer.keys.Count;
             }
             if (edits.Count == 0 && !(switches?.Count > 0)) return count;
+            var history = edits.Select(edit => edit.track)
+                .Concat(switches?.Select(change => change.Track) ?? Enumerable.Empty<MotionTrack>())
+                .Distinct().Select(track => new KeyChange { Track = track, Frame = frame,
+                    PreviousDraft = frame >= first && frame <= last && track.HasDraft(frame) ? track.CurrentValue : null }).ToArray();
             void Replay(MotionTrack _, bool forward)
             {
                 StopPlayback();
                 if (switches?.Count > 0)
-                {
-                    foreach (var change in switches) change.Track.Write(change.Frame, forward ? change.After : change.Before);
-                    owner.modelSwitch.Seek(frame);
-                }
+                    ApplyTimelineKeyChanges(switches, forward);
                 foreach (var edit in edits)
                 {
                     var track = edit.track;
-                    object draft = track.HasDraft(frame) ? track.CurrentValue : null;
                     track.Revision++;
                     if (forward) track.Layers.Add(edit.layer);
                     else track.Layers.Remove(edit.layer);
                     track.ActiveLayer = forward ? edit.layer.id : edit.oldLayer;
                     track.ActiveClip = forward ? edit.layer.clips[0].id : edit.oldClip;
-                    if (draft == null) track.Seek(frame);
                 }
-                ClearSimulation(owner);
+                foreach (var change in history)
+                {
+                    if (frame >= first && frame <= last || !change.Track.HasDraft(frame)) change.Track.Seek(frame);
+                    if (!forward && change.Frame == frame && change.PreviousDraft != null)
+                        change.Track.Restore(change.PreviousDraft);
+                }
+                InvalidateChangedActors(history);
                 ForEachActor(calculationOrder, RefreshRigPreview);
                 if (actor == owner && edits.Count > 0 && edits.All(edit => edit.track != selectedTrack)) SelectTrack(edits[0].track);
                 SyncControls();
@@ -355,8 +370,6 @@ namespace AvaAvaDance
                 SyncRibbonSeek();
             }
             Replay(null, true);
-            var history = edits.Select(edit => new KeyChange { Track = edit.track })
-                .Concat(switches?.Take(1) ?? Enumerable.Empty<KeyChange>()).ToArray();
             history[0].Replay = Replay;
             undo.Push(history);
             redo.Clear();

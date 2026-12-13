@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -25,7 +26,7 @@ namespace AvaAvaDance
             }
             async Task<Actor> Import(string modelPath = null)
             {
-                var model = ReadVrmFile(modelPath ?? path);
+                var model = ReadModelFile(modelPath ?? path);
                 await ImportModelAsync(model, new() { model }, null);
                 return actor;
             }
@@ -190,20 +191,6 @@ namespace AvaAvaDance
             await WaitForSimulation();
             NodePose(drawOrder[0], true, "Restored node constraints");
             SpringPose(drawOrder[1], true, "Restored authored cone");
-
-            var legacy = CaptureProject();
-            legacy.ignoreVrmConstraints = true;
-            string legacyPath = Path.Combine(directory, "legacy-constraints.avaproject");
-            WriteProjectFile(legacyPath, legacy);
-            await OpenProjectAsync(legacyPath);
-            await WaitForSimulation();
-            Require(!ProjectChanged(), "Opening a project with the former setting keeps it clean");
-            var migrated = drawOrder.Single(owner => owner.id == legacy.id);
-            var unchanged = drawOrder.Single(owner => owner.id != legacy.id);
-            NodePose(migrated, false, "Old combined OFF setting disables nodes");
-            SpringPose(migrated, false, "Old combined OFF setting disables spring limits");
-            NodePose(unchanged, true, "Old combined ON setting enables nodes");
-            SpringPose(unchanged, true, "Old combined ON setting enables spring limits");
         }
 
         async Task CheckIncompleteAvatarImport(string source, string directory, Actor current)
@@ -241,6 +228,60 @@ namespace AvaAvaDance
             string still = Path.Combine(directory, "素材.avapose"), motion = Path.Combine(directory, "素材.avamotion");
             SavePoseFile(still);
             SaveMotion(motion);
+            var hips = source.bones.Single(b => b.Joint == source.humanBones[HumanBodyBones.Hips]).Track;
+            var move = BonePose.Rest;
+            move.Position = Vector3.forward * .12f;
+            hips.Write(3, move);
+            RestoreModelPlacement(source, Vector3.right, new Vector3(0, 90, 0), 1.5f);
+            string placed = Path.Combine(directory, "placed.vrma");
+            SaveVrma(placed);
+            RestoreModelPlacement(source, Vector3.zero, Vector3.zero, 1);
+            hips.Write(3, null);
+            ChooseMode(target.label);
+            SetFrame(0);
+            sourceHead.Preview(pose);
+            var foreign = CaptureMotion(true);
+            foreign.rigHash = source.rigProfile.sourceHash;
+            int initialHistory = undo.Count;
+            ExpectFileError<InvalidDataException>(() => OverwriteMotion(foreign, false));
+            if (undo.Count != initialHistory || !sourceHead.HasDraft(0))
+                throw new InvalidOperationException("Same-name model with a different rig changed the scene");
+            string native = Path.Combine(directory, "target.avamotion");
+            SaveMotion(native);
+            targetHead.Write(3, pose);
+            LoadMotion(native);
+            if (!sourceHead.HasDraft(0) || targetHead.LastFrame != 0)
+                throw new InvalidOperationException("Standalone motion changed another avatar's draft");
+            ApplyHistory(false);
+            if (!sourceHead.HasDraft(0) || targetHead.LastFrame != 3)
+                throw new InvalidOperationException("Undo standalone motion changed another avatar's draft");
+            targetHead.Write(3, null);
+            var correction = LayerKey.Identity;
+            correction.position = Vector3.right * .02f;
+            correction.rotation = Quaternion.Euler(12, 0, 0);
+            var layer = new MotionLayer { name = "Head offset" };
+            layer.keys.Add(correction);
+            targetHead.Layers.Add(layer);
+            LoadVrma(placed);
+            var targetHips = target.bones.Single(b => b.Joint == target.humanBones[HumanBodyBones.Hips]).Track.Sample(3);
+            var head = targetHead.Sample(3);
+            if (!sourceHead.HasDraft(0) || (head.Position - correction.position).magnitude > .0001f ||
+                Quaternion.Angle(head.Rotation, pose.Rotation) > .2f || Quaternion.Angle(targetHips.Rotation, Quaternion.identity) > .2f ||
+                (targetHips.Position - move.Position).magnitude > .001f)
+                throw new InvalidOperationException("VRMA import combined model placement or layer corrections twice");
+            ApplyHistory(false);
+            if (!sourceHead.HasDraft(0) || targetHead.LastFrame != 0)
+                throw new InvalidOperationException("Undo VRMA changed another avatar's draft");
+            targetHead.Layers.Remove(layer);
+            targetHead.Preview(pose);
+            var initialPose = targetHead.Sample(0);
+            CommitHumanoidMotion(new List<KeyChange> {
+                new KeyChange { Track = targetHead, Frame = 0, After = initialPose },
+                new KeyChange { Track = targetHead, Frame = 3, After = pose }
+            }, new HashSet<Transform>(), 0, 3);
+            ApplyHistory(false);
+            if (targetHead.LastFrame != 0 || !targetHead.HasDraft(0) || Quaternion.Angle(targetHead.Current.Rotation, pose.Rotation) > .1f)
+                throw new InvalidOperationException("Motion Undo lost a draft when the first imported key matched the base");
             foreach (var file in new[] { still, motion })
             {
                 bool single = file == still;

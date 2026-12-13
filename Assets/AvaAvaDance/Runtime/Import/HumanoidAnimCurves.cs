@@ -110,7 +110,8 @@ namespace AvaAvaDance.Import
 
         void RequireHumanoid()
         {
-            if (!Array.Exists(curves,c=>c!=null)) throw new InvalidDataException("Unity Humanoid の筋肉またはルートカーブを含む .anim を選択してください。");
+            if (!curves.Take(HumanTrait.MuscleCount).Any(curve => curve != null))
+                throw new InvalidDataException("Unity Humanoid の筋肉カーブを含む .anim を選択してください。ルートの移動・回転だけのクリップは読み込めません。");
         }
 
         static HumanoidAnimCurves ReadText(TextReader reader)

@@ -81,9 +81,8 @@ namespace AvaAvaDance
                     }
                 }
             }
-            foreach (var bone in owner.bones)
+            foreach (var track in BodyTracks(owner).Cast<MotionTrack<BonePose>>())
             {
-                var track = bone.Track;
                 var arrivals = new KeyFrames(track.Frames).Between(first + 1, last).ToList();
                 bool hasGuard = gap && arrivals.RemoveAll(at => {
                     if (at >= last || !track.MaterialGuards.Contains(at)) return false;
@@ -115,7 +114,7 @@ namespace AvaAvaDance
                 ctx.Item(AnimationLabel("AI中割りでつなぐ…", "Connect with AI inbetweening…"),
                     () => ShowInbetween(gap.first, gap.last), CanInbetween() && gap.last - gap.first >= 4);
                 ctx.Item(AnimationLabel("モーション提案で間を埋める…", "Fill gap with suggested motion…"),
-                    () => ShowMotionSuggestion(gap.first, gap.last), CanSuggestMotion() && gap.last - gap.first <= 241);
+                    () => ShowMotionSuggestion(gap.first, gap.last), CanSuggestMotion());
             }
             ctx.Group(AnimationLabel("モーション素材", "Motion materials"), () => {
                 foreach (var id in new[] { Command.InsertMotionMaterial, Command.MotionSuggestion, Command.VideoPose, Command.VmcCapture,

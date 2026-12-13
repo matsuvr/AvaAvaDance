@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using AvaAvaDance.Import;
 class UnityMaterialDataTests
@@ -31,6 +32,8 @@ class UnityMaterialDataTests
         Reject(Head+"    m_Ints:\n    - _A: 2147483648\n","int overflow");
         Reject(Head+"    m_Floats:\n    - _A: 1\n    - _A: 2\n","duplicate property");
         Reject(Head+"    m_Floats:\n    - _A: 1\n    m_Ints:\n    - _A: 1\n","cross-section duplicate");
+        var mixed = UnityMaterialData.Parse(Head+"    m_TexEnvs:\n    - _A:\n        m_Texture: {fileID: 0}\n    m_Floats:\n    - _A: 1\n    m_Colors:\n    - _A: {r: 1, g: 0, b: 0, a: 1}\n");
+        Check(mixed.Textures.ContainsKey("_A") && mixed.Floats["_A"] == 1 && mixed.Colors["_A"].R == 1, "same name with distinct shader property types");
         Reject(Head+"    m_Floats: []\n    m_Floats: []\n","duplicate section");
         Reject(Head+"    m_Colors:\n    - _C: {r: 1, g: 1, b: 1}\n","missing alpha");
         Reject(Head+"    m_Colors:\n    - _C: {r: 1, g: 1, b: 1, a: 1, r: 0}\n","duplicate inline");
@@ -77,6 +80,7 @@ class UnityMaterialDataTests
         var normal=PackageTextureSettings.Read(meta.Replace("overridden: 0","overridden: 1")+"  textureType: 1\n  bumpmap:\n    flipGreenChannel: 1\n",false);
         Check(normal.Linear && normal.NormalMap && normal.FlipGreen && normal.MaxSize==512,"standalone normal map override");
         CheckTextureSettingsCache(meta);
+        CheckPackageTexturePixels();
         const string modelGuid="11111111111111111111111111111111", matGuid="22222222222222222222222222222222";
         var shaderNames=PackageDependency.ReadNames(modelGuid+"\tliltoon\tHidden/lilToonCutout\n");
         var known=PackageDependency.Shader(modelGuid,"Face",null,shaderNames);
@@ -120,7 +124,143 @@ class UnityMaterialDataTests
             slotList.Append("  - {fileID: 0}\n");
             Check(ReadPrefab(WithSlots(slotList.ToString())).Renderers.Count==0,"257 slots refused "+newline.Length);
         }
+        CheckPrefabVariants(fbx, unused, prefabText);
         Console.WriteLine("PASS "+tests+" material checks");
+    }
+
+    static void CheckPrefabVariants(UnityPackageReader.PackageAsset body, UnityPackageReader.PackageAsset outfit, string text)
+    {
+        UnityPackageReader.PackageAsset Prefab(char id, string yaml) =>
+            new(new string(id,32), $"Assets/{id}.prefab", Encoding.UTF8.GetBytes(yaml), null);
+        string Instance(int id, string guid, int parent, string changes = "") =>
+            $"--- !u!1001 &{id}\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {{fileID: {parent}}}\n" +
+            $"    m_Modifications:\n{changes}  m_SourcePrefab: {{fileID: 100100000, guid: {guid}, type: 3}}\n";
+        string Change(long id, string guid, string property, string value, string reference = "fileID: 0") =>
+            $"    - target: {{fileID: {id}, guid: {guid},\n        type: 3}}\n      propertyPath: {property}\n" +
+            $"      value: {value}\n      objectReference: {{{reference}}}\n";
+        var original = Prefab('c', text);
+        var accessory = Prefab('d', Instance(211, outfit.Guid, 0));
+        var combined = Prefab('3', Instance(100, original.Guid, 0,
+            Change(2, original.Guid, "m_Materials.Array.data[0]", "", "fileID: 2100000, guid: " + body.Guid + ", type: 2")) +
+            Instance(200, accessory.Guid, 17));
+        var variant = Prefab('4', Instance(300, combined.Guid, 0,
+            Change(100 ^ 2, combined.Guid, "m_Materials.Array.size", "1")));
+        var assets = new[] { body, outfit, original, accessory, combined, variant };
+        var choices = PackageAvatar.Choices(assets, new[] { body, outfit });
+        Check(choices[0].Model == body && choices[0].Prefab == combined && choices.TrueForAll(c => c.Model != outfit),
+            "nested source model preferred, component FBX not offered alone");
+        Check(PackageAvatar.ReadParts(assets.ToList(), body, variant).Parts.Single().Model == outfit &&
+            PackageAvatar.ProjectPrefab(assets, body, variant.Guid) == variant &&
+            PackageAvatar.ProjectPrefab(assets, body, null) == null, "nested parts and explicit saved prefab selection");
+        var slots = AvatarMaterialBindings.Read(body, variant, assets).Resolve("Static", 2);
+        Check(slots.Materials.Length == 1 && slots.Materials[0] == body.Guid, "chained array and material overrides");
+        Check(AvatarMaterialBindings.Read(body, original).Resolve("Static", 2).Materials[0] == null, "source unchanged");
+        var source = Prefab('5', Instance(44, body.Guid, 0,
+            Change(1630794972795428178, body.Guid, "m_BlendShapeWeights.Array.data[2]", "67.5") +
+            Change(1630794972795428178, body.Guid, "m_Materials.Array.data[1]", "", "fileID: 2100000, guid: " + outfit.Guid + ", type: 2") +
+            Change(ModelFileId.Hash("Type:GameObject->//RootNode/root/Group0"), body.Guid, "m_IsActive", "0")));
+        var bindings = AvatarMaterialBindings.Read(body, source);
+        Check(bindings.Resolve("Body", 2).Materials.SequenceEqual(new[] { "", outfit.Guid }), "FBX slot override preserves untouched slot");
+        Check(bindings.Resolve("Body", 2).Weights.Single() == (2, 67.5f), "FBX prefab shape weight override");
+        Check(!bindings.Resolve("Body", 2, "Group/Body").Visible, "hidden FBX ancestor");
+        long transformId = ModelFileId.Hash("Type:Transform->//RootNode/root/Transform0");
+        string position = Change(transformId, outfit.Guid, "m_LocalPosition.z", "0.5");
+        string attachment = "--- !u!1 &21\nGameObject:\n  m_Name: Hand\n--- !u!4 &22\nTransform:\n  m_GameObject: {fileID: 21}\n";
+        var placed = Prefab('6', attachment + Instance(45, outfit.Guid, 22, position));
+        var placement = PackageAvatar.ReadParts(assets.ToList(), body, placed).Parts.Single().Placement;
+        Check(placement is { } local && local.Parent == "Hand" && local.Position[2] == 0.5f &&
+            local.Scale[0] == 1 && local.Rotation[3] == 1, "accessory placement on parent bone");
+        string hide = Change(ModelFileId.Hash("Type:GameObject->//RootNode/root0"), outfit.Guid, "m_IsActive", "0");
+        var disabled = Prefab('7', attachment + Instance(45, outfit.Guid, 22, position + hide));
+        Check(PackageAvatar.ReadParts(assets.ToList(), body, disabled).Parts.Count == 0, "inactive accessory is not attached");
+        string Accessory(int id, int parent, string z, string material) => Instance(id, outfit.Guid, parent,
+            Change(transformId, outfit.Guid, "m_LocalPosition.z", z) +
+            Change(1630794972795428178, outfit.Guid, "m_Materials.Array.data[0]", "", "fileID: 2100000, guid: " + material + ", type: 2"));
+        var pair = Prefab('8', (Instance(40, body.Guid, 0) + attachment +
+            attachment.Replace("Hand", "OtherHand").Replace("21", "23").Replace("22", "24") +
+            Accessory(45, 22, "0.5", original.Guid) + Accessory(450, 24, "-0.5", variant.Guid)).Replace("\n", "\r\n"));
+        var assembly = PackageAvatar.ReadParts(assets.ToList(), body, pair);
+        Check(assembly.PrimaryInstance == 40 && assembly.Parts.Count == 2 &&
+            assembly.Parts[0].Placement is { } left && left.Parent == "Hand" && left.Position[2] == 0.5f &&
+            assembly.Parts[1].Placement is { } right && right.Parent == "OtherHand" && right.Position[2] == -0.5f,
+            "two instances of one FBX keep their own parent and position");
+        Check(assembly.Parts.Select(part => AvatarMaterialBindings.Read(part.Model, assembly.Expanded, instanceId: part.InstanceId)
+            .Resolve("Body", 1).Materials.Single()).SequenceEqual(new[] { original.Guid, variant.Guid }),
+            "FBX material overrides are scoped to each instance");
+        long hand = ModelFileId.Hash("Type:Transform->//RootNode/root/Hand/Transform0");
+        var stripped = Prefab('9', Instance(40, body.Guid, 0) +
+            $"--- !u!4 &22 stripped\nTransform:\n  m_CorrespondingSourceObject: {{fileID: {hand}, guid: {body.Guid}, type: 3}}\n" +
+            "  m_PrefabInstance: {fileID: 40}\n" + Accessory(45, 22, "0.5", original.Guid));
+        Check(PackageAvatar.ReadParts(assets.ToList(), body, stripped).Parts.Single().Placement?.ParentSource == hand,
+            "stripped attachment retains the FBX transform fileID without skeleton metadata");
+        long rootRenderer = ModelFileId.Hash("Type:MeshRenderer->//RootNode/root/MeshRenderer0");
+        var flattened = Prefab('a', Instance(46, outfit.Guid, 22, Change(rootRenderer, outfit.Guid,
+            "m_Materials.Array.data[0]", "", "fileID: 2100000, guid: " + original.Guid + ", type: 2")));
+        Check(AvatarMaterialBindings.Read(outfit, flattened, instanceId: 46).Resolve("Triangle", 1, "").Materials[0] == original.Guid,
+            "flattened single-object FBX renderer uses the imported root ID");
+        var direct = Prefab('9', text + attachment + Instance(47, body.Guid, 22, Change(1630794972795428178,
+            body.Guid, "m_Materials.Array.data[0]", "", "fileID: 2100000, guid: " + original.Guid + ", type: 2")));
+        var repeated = PackageAvatar.ReadParts(assets.ToList(), body, direct);
+        var directBindings = AvatarMaterialBindings.Read(body, repeated.Expanded, instanceId: repeated.PrimaryInstance);
+        Check(repeated.PrimaryInstance == 0 && repeated.Parts.Single().InstanceId == 47 &&
+            directBindings.Resolve("Static", 2).Materials[0] == null && directBindings.Resolve("Body", 1) == null,
+            "explicit mesh references stay independent of a child instance of the same FBX");
+        var mesh = new UnityPackageReader.PackageAsset(new string('b', 32), "Assets/Face.asset", Array.Empty<byte>(), null);
+        var linked = new UnityPackageReader.PackageAsset(outfit.Guid, outfit.Path, outfit.Data, "ModelImporter:\n  animationType: 2\n");
+        string Skin(int id, string guid) => $"--- !u!137 &{id}\nSkinnedMeshRenderer:\n" +
+            $"  m_Mesh: {{fileID: 4300000, guid: {guid}, type: 2}}\n  m_RootBone: {{fileID: 22}}\n";
+        var mixed = Prefab('c', attachment + Skin(30, mesh.Guid) + Skin(31, linked.Guid));
+        var mixedAssets = new[] { mixed, mesh, linked }.ToList();
+        Check(PackageAvatar.ReadParts(mixedAssets, mixed, mixed).Parts.Single().Model == linked,
+            "FBX sharing the skin root with a Unity asset mesh belongs to the same avatar");
+    }
+
+    static void CheckPackageTexturePixels()
+    {
+        var rgba = new byte[16];
+        bool Decode(string path, byte[] data)
+        {
+            var asset = new UnityPackageReader.PackageAsset("texture", path, data, null);
+            return PackageTexturePixels.TryRead(asset, out var source) && source.Decode(rgba);
+        }
+        byte[] psd =
+        {
+            56, 66, 80, 83, 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 2, 0, 8, 0, 3,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            0, 2, 0, 3, 0, 2, 0, 3, 0, 2, 0, 3,
+            255, 1, 1, 2, 3, 255, 4, 1, 5, 6, 255, 7, 1, 8, 9
+        };
+        Check(Decode("A.psd", psd) && rgba.AsSpan().SequenceEqual(new byte[]
+            { 2, 5, 8, 255, 3, 6, 9, 255, 1, 4, 7, 255, 1, 4, 7, 255 }), "PSD PackBits composite and bottom-up RGBA");
+        psd[52] = 254;
+        Check(!Decode("A.psd", psd), "PSD PackBits run past row");
+        psd[26] = 255;
+        Check(!Decode("A.psd", psd), "PSD section length overflow");
+        psd[26] = 0;
+        psd[13] = 4;
+        psd[39] = 0;
+        for (int i = 0; i < 16; i++) psd[40 + i] = (byte)i;
+        Check(Decode("A.psd", psd) && rgba.AsSpan(0, 4).SequenceEqual(new byte[] { 2, 6, 10, 14 }),
+            "PSD uncompressed channels with alpha");
+        byte[] tga = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 32, 40, 3, 2, 1, 4, 7, 6, 5, 8 };
+        Check(Decode("A.tga", tga) && rgba.AsSpan(0, 8).SequenceEqual(new byte[] { 5, 6, 7, 8, 1, 2, 3, 4 }),
+            "TGA top origin BGRA");
+        tga[16] = 24;
+        tga[17] = 0;
+        Check(Decode("A.tga", tga) && rgba.AsSpan(0, 8).SequenceEqual(new byte[] { 1, 2, 3, 255, 6, 7, 4, 255 }),
+            "TGA bottom origin BGR");
+        tga[12] = 2;
+        Check(!Decode("A.tga", tga), "truncated TGA");
+        byte[] rle = { 1, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 32, 56, 42,
+            129, 3, 2, 1, 4, 1, 7, 6, 5, 8, 11, 10, 9, 12 };
+        Check(Decode("A.tga", rle) && rgba.AsSpan().SequenceEqual(new byte[]
+            { 9, 10, 11, 12, 5, 6, 7, 8, 1, 2, 3, 4, 1, 2, 3, 4 }), "TGA RLE and raw packets with top-right origin and ID");
+        Check(!Decode("A.tga", rle[..^1]), "truncated TGA raw packet");
+        rle[19] = 131;
+        Check(Decode("A.tga", rle[..24]) && rgba.AsSpan(0, 4).SequenceEqual(new byte[] { 1, 2, 3, 4 }),
+            "TGA RLE packet across rows");
+        rle[19] = 132;
+        Check(!Decode("A.tga", rle), "TGA run past image");
     }
 
     static void CheckTextureSettingsCache(string meta)

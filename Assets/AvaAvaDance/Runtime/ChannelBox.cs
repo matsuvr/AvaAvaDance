@@ -85,29 +85,12 @@ namespace AvaAvaDance
                     FinishDraftGesture();
                 }
                 else {
-                    if (track is MotionTrack<CameraPose>) navigationView = null;
-                    SetDraftValues(new Dictionary<MotionTrack, object> {
-                    [track] = MergeChannels(track.CurrentValue, value, new[] { axis })
-                    }, true);
+                    SetChannelValues(track, MergeChannels(track.CurrentValue, value, new[] { axis }), true);
                 }
             });
             field.RegisterCallback<PointerDownEvent>(e => {
-                if (e.button != 0 || !CanEditChannels || !ChannelIsEditable(selectedTrack, axis)) return;
-                if (e.shiftKey && channelAnchor >= 0)
-                {
-                    for (int i = Math.Min(channelAnchor, axis); i <= Math.Max(channelAnchor, axis); i++)
-                        if (ChannelIsEditable(selectedTrack, i)) channelSelection.Add(i);
-                }
-                else if (e.button == 0 && e.ctrlKey)
-                {
-                    if (!channelSelection.Add(axis)) channelSelection.Remove(axis);
-                    channelAnchor = axis;
-                }
-                else
-                {
-                    channelSelection.Clear(); channelSelection.Add(axis); channelAnchor = axis;
-                }
-                SyncChannelSelection();
+                if (e.button != 0) return;
+                SelectChannel(axis, e.shiftKey, e.ctrlKey);
                 if (e.ctrlKey || e.shiftKey)
                 {
                     e.StopImmediatePropagation(); e.PreventDefault();
@@ -115,7 +98,37 @@ namespace AvaAvaDance
             }, TrickleDown.TrickleDown);
         }
 
+        void SelectChannel(int axis, bool extend = false, bool toggle = false)
+        {
+            if (axis < 0 || !CanEditChannels || !ChannelIsEditable(selectedTrack, axis)) return;
+            if (extend && channelAnchor >= 0)
+            {
+                for (int i = Math.Min(channelAnchor, axis); i <= Math.Max(channelAnchor, axis); i++)
+                    if (ChannelIsEditable(selectedTrack, i)) channelSelection.Add(i);
+            }
+            else
+            {
+                if (!toggle) channelSelection.Clear();
+                if (!channelSelection.Add(axis)) channelSelection.Remove(axis);
+                channelAnchor = axis;
+            }
+            SyncChannelSelection();
+        }
+
         bool CanEditChannels => !playing && !importing && !exporting && modal == null && importDialog == null && !KeysCaptured();
+
+        void SetChannelValues(MotionTrack track, object pose, bool key)
+        {
+            if (!ValidPose(pose))
+            {
+                status.text = pose is AccessoryPose { ScreenSpace: true }
+                    ? "画面座標の Z は 0 より大きい値を指定してください。" : "入力値が範囲外です。";
+                SyncChannelBox();
+                return;
+            }
+            if (track is MotionTrack<CameraPose>) navigationView = null;
+            SetDraftValues(new Dictionary<MotionTrack, object> { [track] = pose }, key);
+        }
 
         int ContextChannel(WorkspaceNode element)
         {
@@ -143,11 +156,7 @@ namespace AvaAvaDance
             }
             void Item(string ja, string en, Action run, bool enabled = true) =>
                 ctx.Item(SceneLabel(ja, en), () => { SelectAxes(axes); run(); }, enabled);
-            void SetValues(object pose, bool key)
-            {
-                if (track is MotionTrack<CameraPose>) navigationView = null;
-                SetDraftValues(new Dictionary<MotionTrack, object> { [track] = pose }, key);
-            }
+            void SetValues(object pose, bool key) => SetChannelValues(track, pose, key);
             Item("選択チャネルを登録", "Key selected channels", () => RegisterChannels(track, axes));
             Item("すべてのチャネルを登録", "Key all keyable channels", () => RegisterChannels(track, editable));
             ctx.Separator();
@@ -164,6 +173,8 @@ namespace AvaAvaDance
                 () => SetValues(MergeChannels(track.CurrentValue, track.SampleValue(frame), axes), false));
             object defaults = track is MotionTrack<CameraPose> ? (object)CameraPose.Initial :
                 track is MotionTrack<BonePose> ? BonePose.Rest : AccessoryPose.Initial;
+            if (track.CurrentValue is AccessoryPose { ScreenSpace: true })
+                defaults = new AccessoryPose { Position = new Vector3(50, 50, CameraPose.Initial.Distance), Scale = 1 };
             Item("選択チャネルを初期値に戻す", "Reset selected channels to defaults",
                 () => SetValues(MergeChannels(track.CurrentValue, defaults, axes), true));
             ctx.Group(SceneLabel("チャネル選択", "Select channels"), () => {
@@ -263,6 +274,11 @@ namespace AvaAvaDance
             if (track != channelOwner)
             {
                 channelOwner = track; channelSelection.Clear(); channelAnchor = -1;
+                SyncChannelSelection();
+            }
+            else if (channelSelection.RemoveWhere(axis => !ChannelIsEditable(track, axis)) != 0)
+            {
+                if (!channelSelection.Contains(channelAnchor)) channelAnchor = -1;
                 SyncChannelSelection();
             }
             bool numeric = HasNumericChannels(track);

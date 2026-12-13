@@ -2,14 +2,13 @@
 Actors == {1, 2}
 Kinds == {"node", "spring"}
 NoConstraints == [a \in Actors |-> {}]
-LegacyModes(authored, disabled) == [a \in Actors |-> IF a \in disabled THEN authored[a] ELSE {}]
 
 VARIABLES authored, present, selected, ignored, saved, applied, dirty
 vars == <<authored, present, selected, ignored, saved, applied, dirty>>
 
 Init == /\ authored \in [Actors -> SUBSET Kinds]
         /\ present = {} /\ selected = 0 /\ ignored = NoConstraints
-        /\ \E disabled \in SUBSET Actors : saved = LegacyModes(authored, disabled)
+        /\ saved = NoConstraints
         /\ applied = NoConstraints /\ dirty = FALSE
 
 Select(a) == /\ a \in present /\ selected' = a

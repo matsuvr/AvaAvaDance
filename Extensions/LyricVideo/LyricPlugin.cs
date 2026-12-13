@@ -11,6 +11,8 @@ namespace Ava.LyricVideo
         IPluginContext host;
         IOverlayEditor editor;
         ILyricTimeline<LyricKey> timeline;
+        ILyricPlacement Placement => timeline as ILyricPlacement;
+        bool Placed(int index) => Placement?.IsPlaced(lyrics.Layers[index].Id) == true;
         IDisposable command, overlay, projects;
         Lyrics lyrics;
         byte[] saved, baseline, canonicalBaseline;
@@ -78,6 +80,7 @@ namespace Ava.LyricVideo
             return new LyricView {
                 Document = host.DocumentGeneration, Frame = editor.CurrentFrame, Limit = editor.FrameLimit,
                 Mmm = editor.MmmMode, Editable = editor.CanEdit,
+                CanPlace = Placement != null, Placed = Placed(selected),
                 Layers = lyrics.Layers.Select(item => item.Name).ToArray(), Selected = selected,
                 Keys = layer.Frames, Value = draft ?? layer.EditValue(editor.CurrentFrame), Undo = CanUndo, Redo = CanRedo
             };
@@ -91,7 +94,7 @@ namespace Ava.LyricVideo
                 view = Snapshot();
                 window = new LyricWindow(host, view, Apply);
             }
-            window.Open("リリックビデオ", 650, 362);
+            window.Open("リリックビデオ", 650, 394);
         }
 
         void Refresh()
@@ -106,17 +109,18 @@ namespace Ava.LyricVideo
         {
             if (window == null) return;
             if (!window.IsOpen) { window = null; view = null; draft = null; return; }
-            if (view.Document != host.DocumentGeneration || view.Mmm != editor.MmmMode || view.Editable != editor.CanEdit ||
+            if (view.Document != host.DocumentGeneration || view.Mmm != editor.MmmMode ||
                 (editor.CanEdit && view.Frame != editor.CurrentFrame))
             {
                 draft = null; windowDirty = true;
             }
-            if (windowDirty || view.Undo != CanUndo || view.Redo != CanRedo) Refresh();
+            if (windowDirty || view.Editable != editor.CanEdit || view.Undo != CanUndo || view.Redo != CanRedo ||
+                view.Placed != Placed(selected)) Refresh();
         }
 
         static LyricKey SnapshotValue(LyricKey key) { key.Frame = 0; return key; }
 
-        sealed class TimelineLayer : ILyricTimelineLayer<LyricKey>
+        sealed class TimelineLayer : ILyricTimelineLayer<LyricKey>, ILyricSceneLayer
         {
             readonly LyricPlugin plugin;
             internal readonly LyricLayer layer;
@@ -130,6 +134,13 @@ namespace Ava.LyricVideo
             bool Selected => plugin.lyrics.Layers[plugin.selected] == layer;
             public LyricKey Current(float frame) => Selected && plugin.draft is LyricKey key && key.Frame == frame
                 ? SnapshotValue(key) : Sample(frame);
+            public string SampleText(float frame, bool editing, out float size, out float opacity, out int rgb, out string fontName)
+            {
+                var key = plugin.Sample(layer, frame, editing, out _, out _, out size, out opacity);
+                rgb = key.Rgb;
+                fontName = key.FontName;
+                return key.Text;
+            }
             public void Restore(float frame, LyricKey value)
             {
                 if (!Selected || plugin.window?.IsOpen != true) return;
@@ -191,10 +202,17 @@ namespace Ava.LyricVideo
         void Apply(LyricView from, LyricAction action, int argument, LyricKey value)
         {
             SyncWindow();
-            if (from != view || view == null || !editor.CanEdit || from.Document != host.DocumentGeneration) return;
+            if (view == null || !editor.CanEdit || from.Document != host.DocumentGeneration) return;
+            bool confirmedLayer = action == LyricAction.DeleteLayer && from.Selected == view.Selected &&
+                from.Keys.Length > 0 && from.Keys == view.Keys;
+            if (from != view && !confirmedLayer) return;
             switch (action)
             {
                 case LyricAction.Draft: draft = value; return;
+                case LyricAction.Place:
+                    Placement?.Place(lyrics.Layers[selected].Id);
+                    Refresh();
+                    return;
                 case LyricAction.Seek: draft = null; editor.Seek(argument); Refresh(); return;
                 case LyricAction.Layer:
                     selected = argument; draft = null; timeline?.SelectLayer(lyrics.Layers[selected].Id); Refresh(); return;
@@ -272,21 +290,34 @@ namespace Ava.LyricVideo
             draft = null; Refresh();
         }
 
+        LyricKey Sample(LyricLayer layer, float frame, bool editing, out float x, out float y, out float size, out float opacity)
+        {
+            if (editing && draft is LyricKey key && layer == lyrics.Layers[selected] && key.Frame == frame)
+            {
+                x = key.X; y = key.Y; size = key.Size; opacity = key.Opacity;
+                return key;
+            }
+            return layer.Sample(frame, out x, out y, out size, out opacity);
+        }
+
         public void Draw(IOverlayCanvas canvas, float frame, bool editing)
         {
             if (lyrics == null) return;
-            SyncWindow();
+            if (editing) SyncWindow();
             for (int i = 0; i < lyrics.Layers.Count; i++)
             {
-                var key = lyrics.Layers[i].Sample(frame, out float x, out float y, out float size, out float opacity);
-                if (editing && draft.HasValue && i == selected && draft.Value.Frame == frame)
-                {
-                    key = draft.Value; x = key.X; y = key.Y; size = key.Size; opacity = key.Opacity;
-                }
+                if (Placed(i)) continue;
+                var key = Sample(lyrics.Layers[i], frame, editing, out float x, out float y, out float size, out float opacity);
                 if (key.Text.Length == 0 || opacity <= 0) continue;
                 uint alpha = (uint)Math.Round(opacity * 2.55);
-                canvas.Text(key.Text, x / 100f, (y + size * .055f) / 100f, size / 100f, alpha * 3 / 4);
-                canvas.Text(key.Text, x / 100f, y / 100f, size / 100f, ((uint)key.Rgb << 8) | alpha);
+                void DrawText(float top, uint color)
+                {
+                    if (canvas is IFontOverlayCanvas fonts)
+                        fonts.Text(key.Text, x / 100f, top / 100f, size / 100f, color, key.FontName);
+                    else canvas.Text(key.Text, x / 100f, top / 100f, size / 100f, color);
+                }
+                DrawText(y + size * .055f, alpha * 3 / 4);
+                DrawText(y, ((uint)key.Rgb << 8) | alpha);
             }
         }
 

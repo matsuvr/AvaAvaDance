@@ -19,6 +19,8 @@ namespace AvaAvaDance
 
         IDisposable RegisterModelEffect(string id, IModelEffectFormat format)
         {
+            if (format.Extensions.Any(extension => UnsupportedMmdFile("." + extension)))
+                throw new InvalidDataException(UnsupportedMmdMessage);
             modelEffectFormats.Add(id, format);
             return new Registration(() => {
                 modelEffectFormats.Remove(id);
@@ -42,7 +44,7 @@ namespace AvaAvaDance
         void ImportModelEffect(string path)
         {
             var format = FindModelEffect(path) ?? throw new InvalidDataException("対応するエフェクト拡張がありません。");
-            var source = ReadVrmFile(path, "エフェクト");
+            var source = ReadModelFile(path, effect: true);
             var descriptor = Controller(format.ControllerDescription(path));
             descriptor.alias = source.Path;
             descriptor.modelEffectProvider = modelEffectFormats.First(pair => pair.Value == format).Key;
@@ -59,7 +61,7 @@ namespace AvaAvaDance
                 size += bytes.Length;
                 assets.Add(new Asset(Guid.NewGuid().ToString("N"), relative, bytes, null));
             }
-            AttachModel(model, assets, null);
+            AttachModelAsync(model, assets, null, new UniGLTF.ImmediateCaller()).GetAwaiter().GetResult();
         }
 
         void ReleaseModelEffect(Actor owner)

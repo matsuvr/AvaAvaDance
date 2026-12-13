@@ -35,7 +35,7 @@ internal sealed class StudioWindow : Window
         if (App.AppIcon is { } icon) Icon = icon;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 14;
-        var startupColor = Color.FromRgb(12, 24, 33);
+        var startupColor = StartupSplash.BaseColor;
         Background = new SolidColorBrush(startupColor);
         root.Children.Add(stage);
         root.Children.Add(splash);
@@ -226,6 +226,7 @@ internal sealed class StudioWindow : Window
     {
         if (splash == null) return;
         root.Children.Remove(splash);
+        splash.EngineSurface.Dispose();
         splash = null;
     }
 

@@ -30,15 +30,18 @@ namespace AvaAvaDance
         {
             if (!CanSuggestMotion()) return;
             var gap = MotionGap(actor, frame);
-            ShowMotionSuggestion(gap?.first ?? -1, gap?.last ?? -1, false);
+            ShowMotionSuggestion(gap?.first ?? -1, gap?.last ?? -1);
         }
 
-        void ShowMotionSuggestion(int leftAnchor, int rightAnchor, bool fill = true)
+        void ShowMotionSuggestion(int gapStart, int gapEnd)
         {
             if (!CanSuggestMotion()) return;
-            bool hasGap = leftAnchor >= 0 && rightAnchor <= MaxFrame && rightAnchor - leftAnchor > 1 &&
-                rightAnchor - leftAnchor - 1 <= MotionSuggestionProtocol.MaxFrames;
-            bool fitGap = hasGap && fill;
+            bool hasGap = gapStart >= 0 && gapEnd <= MaxFrame && gapEnd - gapStart > 1;
+            int gapFrames = Math.Min(gapEnd - gapStart - 1, MotionSuggestionProtocol.MaxFrames);
+            bool longGap = hasGap && gapEnd - gapStart - 1 > gapFrames;
+            int gapFirst = hasGap ? Mathf.Clamp(frame - gapFrames / 2, gapStart + 1, gapEnd - gapFrames) : frame;
+            int leftAnchor = gapFirst - 1, rightAnchor = gapFirst + gapFrames;
+            bool fitGap = hasGap;
             var owner = actor;
             var document = documentGeneration;
             var placement = owner.rigToScene;
@@ -57,12 +60,12 @@ namespace AvaAvaDance
                 name = "motion-suggestion-duration", formatString = "0.###", isDelayed = true
             };
             var length = new IntegerField(AnimationLabel("長さ（フレーム）", "Duration (frames)")) {
-                name = "motion-suggestion-frames", value = fitGap ? rightAnchor - leftAnchor - 1 : 4 * MotionSuggestionProtocol.Fps,
+                name = "motion-suggestion-frames", value = fitGap ? gapFrames : 4 * MotionSuggestionProtocol.Fps,
                 isDelayed = true
             };
             seconds.SetValueWithoutNotify(length.value / (float)MotionSuggestionProtocol.Fps);
             var first = new IntegerField(AnimationLabel("開始フレーム", "First frame")) {
-                name = "motion-suggestion-first", value = fitGap ? leftAnchor + 1 : frame
+                name = "motion-suggestion-first", value = gapFirst
             };
             var info = new Label { name = "motion-suggestion-status" };
             var blend = new Toggle(AnimationLabel("前後の姿勢となじませる", "Blend with boundary poses")) { value = true };
@@ -71,12 +74,17 @@ namespace AvaAvaDance
             foreach (var example in new[] { AnimationLabel("手を振る", "Wave a hand"), AnimationLabel("ゆっくり歩く", "Walk slowly") })
                 Action(examples, example, true, () => prompt.value = example);
             body.Add(usageLabel);
-            var mode = new DropdownField(AnimationLabel("配置", "Placement"), new List<string> {
-                AnimationLabel("前後のキーの間を埋める", "Fill between the two keys"),
-                AnimationLabel("挿入して後続をずらす", "Insert and shift later motion") }, fitGap ? 0 : 1) {
-                name = "motion-suggestion-placement"
-            };
-            if (hasGap) { body.Add(mode); body.Add(blend); }
+            var mode = MotionPlacementField(body, "motion-suggestion-placement", hasGap, fitGap);
+            var gapNote = new Label();
+            if (longGap)
+            {
+                gapNote.text = AnimationLabel(
+                    $"空き区間は {gapStart + 1}～{gapEnd - 1} F です。開始と長さを指定し、最大 {gapFrames} F ずつ生成できます。",
+                    $"Gap at frames {gapStart + 1}–{gapEnd - 1}. Choose a start and length of up to {gapFrames} frames per suggestion.");
+                gapNote.style.whiteSpace = WhiteSpace.Normal;
+                body.Add(gapNote);
+            }
+            if (hasGap) body.Add(blend);
             body.Add(seconds);
             body.Add(length);
             body.Add(first);
@@ -116,12 +124,18 @@ namespace AvaAvaDance
             blend.RegisterValueChangedCallback(_ => InvalidateSuggestion());
             mode.RegisterValueChangedCallback(_ =>
             {
-                fitGap = mode.index == 0;
+                bool wasGap = fitGap;
+                fitGap = PlacementOf(mode) == MotionPlacement.FitGap;
                 InvalidateSuggestion();
                 if (fitGap)
                 {
-                    first.SetValueWithoutNotify(leftAnchor + 1);
-                    length.value = rightAnchor - leftAnchor - 1;
+                    first.SetValueWithoutNotify(gapFirst);
+                    length.value = gapFrames;
+                }
+                else if (wasGap)
+                {
+                    first.SetValueWithoutNotify(frame);
+                    length.value = 4 * MotionSuggestionProtocol.Fps;
                 }
                 SetEditing(true);
             });
@@ -234,6 +248,12 @@ namespace AvaAvaDance
                     info.text = AnimationLabel("長さは1〜240フレームで指定してください。", "Enter a duration of 1 to 240 frames.");
                     return;
                 }
+                if (fitGap && (first.value <= gapStart || first.value > gapEnd - frames))
+                {
+                    info.text = AnimationLabel($"生成範囲を {gapStart + 1}～{gapEnd - 1} F に収めてください。",
+                        $"Keep the generated motion within frames {gapStart + 1}–{gapEnd - 1}.");
+                    return;
+                }
                 if (first.value < 0 || first.value > MaxFrame - frames + 1)
                 {
                     info.text = AnimationLabel("モーション全体が収まる開始フレームを指定してください。", "Choose a frame where the whole motion fits.");
@@ -249,6 +269,7 @@ namespace AvaAvaDance
                 }
                 start = first.value;
                 end = start + frames - 1;
+                if (fitGap) { leftAnchor = start - 1; rightAnchor = end + 1; }
                 InvalidateSuggestion();
                 SetEditing(false);
                 StartCoroutine(Receive(frames, request));
@@ -321,7 +342,7 @@ namespace AvaAvaDance
                             var pose = DecodeSuggestedPose(values, f, inverseHeading);
                             int contactsAt = MotionSuggestionProtocol.RestValues + (f + 1) * MotionSuggestionProtocol.FrameValues - 4;
                             var contacts = new float4(values[contactsAt], values[contactsAt + 1], values[contactsAt + 2], values[contactsAt + 3]);
-                            int source = fitGap ? at : start;
+                            int source = PlacementOf(mode) == MotionPlacement.Insert ? start : at;
                             float mix = 0, weight = 1;
                             if (fitGap)
                             {
@@ -370,7 +391,8 @@ namespace AvaAvaDance
                             return;
                         }
                         int f = (int)((Time.realtimeSinceStartupAsDouble - began) * MotionSuggestionProtocol.Fps % frames);
-                        rig.RenderPreview(fitGap ? start + f : start, poses[f], previewCamera);
+                        int source = PlacementOf(mode) == MotionPlacement.Insert ? start : start + f;
+                        rig.RenderPreview(source, poses[f]);
                     };
                     info.text = AnimationLabel($"{start}〜{end} フレームを試写中", $"Previewing frames {start} to {end}");
                     suggest.text = AnimationLabel("別案を生成", "Generate another");
@@ -389,11 +411,13 @@ namespace AvaAvaDance
                 examples.SetEnabled(enabled);
                 mode.SetEnabled(enabled);
                 blend.SetEnabled(enabled && fitGap);
-                seconds.SetEnabled(enabled && !fitGap);
-                length.SetEnabled(enabled && !fitGap);
-                first.SetEnabled(enabled && !fitGap);
+                if (longGap) gapNote.style.display = fitGap ? DisplayStyle.Flex : DisplayStyle.None;
+                bool editRange = enabled && (!fitGap || longGap);
+                seconds.SetEnabled(editRange);
+                length.SetEnabled(editRange);
+                first.SetEnabled(editRange);
                 suggest.SetEnabled(enabled && promptFits);
-                apply.text = fitGap ? AnimationLabel("区間に適用", "Apply to gap") : AnimationLabel("挿入して後続をずらす", "Insert and shift later motion");
+                apply.text = fitGap ? AnimationLabel("区間に適用", "Apply to gap") : mode.value;
                 apply.tooltip = apply.text;
                 apply.SetEnabled(false);
             }
@@ -443,14 +467,14 @@ namespace AvaAvaDance
                         for (int i = 0; i < rig.Tracks.Length; i++)
                         {
                             var track = (MotionTrack<BonePose>)rig.Tracks[i];
-                            var held = track.Sample(start);
                             foreach (var pose in poses)
                             {
+                                var held = track.Sample(PlacementOf(mode) == MotionPlacement.Insert ? start : pose[i].frame);
                                 var desired = (BonePose)pose[i].Into(held, true);
                                 edits.Add(new KeyChange { Track = track, Frame = pose[i].frame, After = desired });
                             }
                         }
-                        CommitMaterialInsertion(start, poses.Length, edits);
+                        PlaceMotion(PlacementOf(mode), start, poses.Length, edits);
                         count = edits.Count;
                     }
                     CloseDialog();

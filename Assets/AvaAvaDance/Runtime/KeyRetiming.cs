@@ -42,10 +42,24 @@ namespace AvaAvaDance
         {
             internal readonly Change<T>[] Changes;
             internal readonly int[] Destinations;
+            readonly int[] sources;
+            readonly int origin;
+            readonly double factor;
+            readonly bool preserveFrameZero;
             internal readonly int InputCount, MergedCount, OverwrittenCount;
-            internal Plan(Change<T>[] changes, int[] destinations, int inputCount, int mergedCount, int overwrittenCount)
-            { Changes = changes; Destinations = destinations; InputCount = inputCount; MergedCount = mergedCount; OverwrittenCount = overwrittenCount; }
+            internal Plan(Change<T>[] changes, int[] destinations, int[] sources, int overwrittenCount,
+                int origin, double factor, bool preserveFrameZero)
+            {
+                Changes = changes; Destinations = destinations; InputCount = sources.Length;
+                MergedCount = sources.Length - destinations.Length; OverwrittenCount = overwrittenCount;
+                this.sources = sources; this.origin = origin; this.factor = factor; this.preserveFrameZero = preserveFrameZero;
+            }
+            internal int? DestinationOf(int frame) => Array.BinarySearch(sources, frame) < 0 ? (int?)null :
+                (int)Map(frame, origin, factor, preserveFrameZero);
         }
+
+        static double Map(int frame, int origin, double factor, bool preserveFrameZero) =>
+            preserveFrameZero && frame == 0 ? 0 : Math.Round(origin + (frame - (double)origin) * factor, MidpointRounding.AwayFromZero);
 
         internal delegate bool ReadKey<T>(int frame, out T value);
 
@@ -68,15 +82,14 @@ namespace AvaAvaDance
                     throw new ArgumentException("伸縮するキーが見つからないか、フレームが範囲外です。", nameof(selected));
 
             if (factor == 1 || frames.Length == 0)
-                return new Plan<T>(Array.Empty<Change<T>>(), frames, frames.Length, 0, 0);
+                return new Plan<T>(Array.Empty<Change<T>>(), frames, frames, 0, origin, factor, preserveFrameZero);
 
             var destinations = new List<int>(frames.Length);
             var values = new List<T>(frames.Length);
             for (int i = 0; i < frames.Length; i++)
             {
                 int at = frames[i];
-                double destination = preserveFrameZero && at == 0 ? 0 :
-                    Math.Round(origin + (at - (double)origin) * factor, MidpointRounding.AwayFromZero);
+                double destination = Map(at, origin, factor, preserveFrameZero);
                 if (double.IsNaN(destination) || double.IsInfinity(destination) || destination < 0 || destination > maxFrame)
                     throw new ArgumentOutOfRangeException(nameof(factor), "伸縮後のキーが0～" + maxFrame + "フレームを超えます。");
 
@@ -115,8 +128,7 @@ namespace AvaAvaDance
                     changes.Add(new Change<T>(at, before, oldValue, after, newValue));
             }
 
-            return new Plan<T>(changes.ToArray(), destinations.ToArray(), frames.Length,
-                frames.Length - destinations.Count, overwritten);
+            return new Plan<T>(changes.ToArray(), destinations.ToArray(), frames, overwritten, origin, factor, preserveFrameZero);
         }
     }
 }

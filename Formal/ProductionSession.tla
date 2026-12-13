@@ -4,7 +4,8 @@ EXTENDS Integers, Sequences, TLC
 Frames == 0..2
 Cameras == 0..2
 EmptyCuts == [f \in Frames |-> IF f = 0 THEN 0 ELSE -1]
-Empty == [cuts |-> EmptyCuts, focus |-> [c \in Cameras |-> 0], clip |-> -1, follow |-> FALSE, trace |-> 0, look |-> 0, aaEnabled |-> TRUE]
+Empty == [cuts |-> EmptyCuts, focus |-> [c \in Cameras |-> 0], clip |-> -1, follow |-> FALSE, trace |-> 0, look |-> 0, aaEnabled |-> TRUE,
+          draft |-> -1, projection |-> FALSE, backdrop |-> FALSE]
 Antialias(look, enabled, output) == IF ~enabled THEN "off"
                             ELSE CASE look = 1 -> "FXAA" [] look = 2 -> "SMAA" [] look = 3 -> IF output = "still" THEN "SMAA" ELSE "TAA"
                                  [] OTHER -> "standard"
@@ -15,9 +16,9 @@ CameraAt(cuts, f) ==
 View(p, f, output, compare, before) ==
     <<CameraAt(p.cuts, f), p.follow, IF output # "edit" THEN 0 ELSE p.trace,
       IF p.clip >= 0 /\ p.clip <= f THEN f-p.clip ELSE -1,
-      IF compare /\ output = "edit" THEN before ELSE p.look,
+      IF compare /\ output = "edit" THEN before ELSE IF output = "edit" /\ p.draft >= 0 THEN p.draft ELSE p.look,
       Antialias(IF compare /\ output = "edit" THEN before ELSE p.look, p.aaEnabled, output),
-      p.focus[CameraAt(p.cuts, f)]>>
+      p.focus[CameraAt(p.cuts, f)], IF p.projection \/ p.backdrop THEN f ELSE -1>>
 
 VARIABLES project, stored, f, render, observed, loading, subject, comparing, baseline, selected, trim
 vars == <<project, stored, f, render, observed, loading, subject, comparing, baseline, selected, trim>>
@@ -26,7 +27,7 @@ Display(p, at, output, compare, before) ==
     /\ comparing' = compare /\ baseline' = before
     /\ observed' = View(p, at, output, compare, before)
 Present(p, at, output) == Display(p, at, output, comparing, baseline)
-Init == /\ subject \in {"cuts","audio","view","finish","lens"} /\ project = Empty /\ stored = Empty /\ f = 0 /\ render = "edit" /\ loading = FALSE
+Init == /\ subject \in {"cuts","audio","view","finish","lens","draft","screen"} /\ project = Empty /\ stored = Empty /\ f = 0 /\ render = "edit" /\ loading = FALSE
         /\ selected = 0 /\ trim = <<>>
         /\ comparing = FALSE /\ baseline = 0 /\ observed = View(Empty, 0, "edit", FALSE, 0)
 Edit(p) == /\ ~loading /\ render = "edit" /\ Present(p, f, "edit")
@@ -41,6 +42,10 @@ Step == \/ subject = "lens" /\ Edit([project EXCEPT !.focus[selected] = 1-@])
         \/ subject = "view" /\ Edit([project EXCEPT !.follow = ~@])
         \/ subject = "view" /\ \E t \in 0..2 : Edit([project EXCEPT !.trace = t])
         \/ subject = "finish" /\ Edit([project EXCEPT !.aaEnabled = ~@])
+        \/ subject = "draft" /\ Edit([project EXCEPT !.draft = 1-project.look])
+        \/ subject = "draft" /\ project.draft >= 0 /\ Edit([project EXCEPT !.look = project.draft, !.draft = -1])
+        \/ subject = "screen" /\ Edit([project EXCEPT !.backdrop = ~@])
+        \/ subject = "screen" /\ Edit([project EXCEPT !.projection = ~@])
         \/ /\ subject = "finish" /\ ~loading /\ render = "edit"
            /\ \/ Display(project, f, "edit", FALSE, project.look)
               \/ Display(project, f, "edit", ~comparing, baseline)
@@ -69,6 +74,9 @@ Next == /\ UNCHANGED subject
            \/ TrimStep
 Spec == Init /\ [][Next]_vars
 Consistent == observed = View(project, f, render, comparing, baseline)
+ProjectionSynced == project.projection => observed[8] = f
+PendingLook == render = "edit" /\ project.draft >= 0 => observed[5] = project.draft
+RestoreDraft == [][loading /\ ~loading' => project'.draft = stored.draft \/ UNCHANGED project]_vars
 ExportUsesWorkLook == render # "edit" => observed[5] = project.look
 AntialiasSelection == /\ (~project.aaEnabled => observed[6] = "off")
                       /\ (render # "edit" => observed[6] = Antialias(project.look, project.aaEnabled, render))

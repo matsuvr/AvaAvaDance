@@ -69,6 +69,13 @@ static class VpmInstallTests
                 !requests.SequenceEqual(Enumerable.Repeat(new[] {repo, url}, 3).SelectMany(a => a)))
                 throw new Exception("Repeated drop must recheck the index and select the newest compatible stable release");
             Release("2.11.0");
+            string cache = Path.Combine(root, "ShaderCache");
+            int calls = requests.Count;
+            string Choose(bool accept) => VpmInstaller.Install(Json(config), "2022.3.22f1", root, Get, default,
+                confirm: (oldVersion, next) => Task.FromResult(accept && oldVersion == "2.10.0" && next == "2.11.0"),
+                cache: cache).GetAwaiter().GetResult();
+            if (Choose(false) != null || requests.Count != calls + 1 || File.ReadAllText(active) != "2.10.0")
+                throw new Exception("Cancelled update downloaded a release or changed the installation");
             try
             {
                 VpmInstaller.Install(Json(config),"2022.3.22f1",root,Get,default,
@@ -80,10 +87,37 @@ static class VpmInstallTests
             Release("2.11.0", archiveVersion: "2.10.0"); Reject("2.10.0");
             Release("2.11.0", path: "../outside"); Reject("2.10.0");
             Release("2.11.0"); archive[0] ^= 1; Reject("2.10.0");
+            Release("2.11.0");
+            calls = requests.Count;
+            if (Choose(true) != "2.11.0" || Choose(false) != "2.11.0" || requests.Count != calls + 3)
+                throw new Exception("Exact release was not reused");
+            File.WriteAllText(Directory.GetFiles(cache, "*.zip").Single(), "corrupt");
+            if (Choose(false) != "2.11.0" || requests.Count != calls + 5)
+                throw new Exception("Invalid cache was not replaced");
             int before = requests.Count;
             config["vpmRepositories"] = new JArray("https://example.invalid/other");
-            Reject("2.10.0");
+            Reject("2.11.0");
             if (requests.Count != before) throw new Exception("Invalid installer made a network request");
+            byte[] localManifest = Json(new JObject { ["name"] = package, ["version"] = "1.7.3" });
+            VpmInstaller.PendingInstall PrepareLocal(char hash, bool accept) => VpmInstaller.PrepareLocal(localManifest, new string(hash, 64),
+                root, default, _ => Task.CompletedTask, (oldVersion, next) => Task.FromResult(accept && next == "1.7.3"))
+                .GetAwaiter().GetResult();
+            using (var pending = PrepareLocal('a', true))
+                if (pending == null || File.ReadAllText(active) != "2.11.0")
+                    throw new Exception("Preparing a model switched the installed shader before attachment");
+            if (File.ReadAllText(active) != "2.11.0" || Directory.Exists(Path.Combine(root, package + ".installing")))
+                throw new Exception("Discarding a prepared model left a partial installation");
+            string InstallLocal(char hash, bool accept)
+            {
+                using var pending = PrepareLocal(hash, accept);
+                if (pending == null) return null;
+                pending.Commit();
+                return VpmInstaller.InstalledVersion(root);
+            }
+            if (InstallLocal('a', false) != null || File.ReadAllText(active) != "2.11.0" ||
+                InstallLocal('a', true) != "1.7.3" || InstallLocal('a', false) != "1.7.3" ||
+                InstallLocal('b', false) != null || VpmInstaller.InstalledVersion(root) != "1.7.3")
+                throw new Exception("Local package version and content identity must be confirmed before replacement");
             Console.WriteLine("PASS VPM installer source, range, update, repeat, identity, checksum, isolation and rollback");
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }

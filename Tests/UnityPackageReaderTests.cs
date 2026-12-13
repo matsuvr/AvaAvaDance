@@ -51,6 +51,19 @@ class UnityPackageReaderTests
         Reject("truncated preview", Package(preview));
         var vpm=UnityPackageReader.Read(new MemoryStream(Package(Member("./",new byte[0],'5'),Member("./"+G+"/",new byte[0],'5'),Member("./"+G+"/pathname",Bytes("Assets/installer/config.json")),A())));
         if(vpm.Count!=1 || vpm[0].Path!="Assets/installer/config.json")throw new Exception("VPM tar prefix");tests++;
+        var metadata = new byte[26];
+        new byte[] { 0, 5, 22, 7, 0, 2, 0, 0 }.CopyTo(metadata, 0);
+        var mac = UnityPackageReader.Read(new MemoryStream(Package(Member("./"+G+"/._asset.meta", metadata),
+            Member("./"+G+"/._asset", metadata), P("Assets/face.asset"),
+            Member(G+"/asset", Bytes("%YAML 1.1\n--- !u!21 &2100000\nMaterial:\n  m_Name: Face\n")))));
+        if (mac.Count != 1 || mac[0].Meta != null || !mac[0].IsMaterial ||
+            new UnityPackageReader.PackageAsset(G, "Assets/body.asset", Bytes("--- !u!43 &4300000\nMesh:\n"), null).IsMaterial)
+            throw new Exception("Mac resource metadata or Unity native asset type was misread.");
+        tests++;
+        Reject("invalid AppleDouble", Package(P("Assets/file"), A(), Member(G+"/._asset", new byte[26])));
+        var truncated = new byte[20];
+        truncated[11] = 17;
+        Reject("invalid binary prefab size", Package(P("Assets/file.prefab"), Member(G+"/asset", truncated)));
         VpmInstallTests.Run();
         ShaderInstallTests.Run();
         Reject("normalized duplicate",Package(P("Assets/a"),A(),Member("./"+G+"/asset",new byte[]{4})));

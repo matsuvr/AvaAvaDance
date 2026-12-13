@@ -40,6 +40,7 @@ namespace AvaAvaDance
                 StopPlayback();
                 var item = outlinerRows.FirstOrDefault(row => InScenePanel(row.name.parent, e)).item;
                 if (item?.Track != null) AddObjectContext(ctx, item.Track, item.Owner);
+                if (item?.Track != null) AddObjectMaterialContext(ctx, item.Track);
                 AddOutlinerTreeContext(ctx, item);
                 if (item?.Track == null) AddCreateContext(ctx);
                 return;
@@ -48,7 +49,9 @@ namespace AvaAvaDance
             {
                 StopPlayback();
                 var point = viewport.WorldToLocal(e.LocalToWorld(ctx.local));
-                var track = PickSceneTrack(point, out var owner, out var hitPosition);
+                var track = PickSceneTrack(point, out var owner, out var hitPosition, out var surface);
+                if (surface.renderer != null)
+                    AddMaterialContext(ctx, surface.renderer, surface.index);
                 if (track != null) AddObjectContext(ctx, track, owner);
                 else
                 {
@@ -57,16 +60,13 @@ namespace AvaAvaDance
                 }
                 ctx.Group(SceneLabel("ビュー", "View"), () => {
                     ctx.Item(SceneLabel("クリック位置をビューの中心にする", "Center view on clicked point"),
-                        () => FocusViewportPoint(point, true, hitPosition), previewCamera != null);
+                        () => FocusViewportPoint(point, hitPosition), previewCamera != null);
                     ctx.Item(SceneLabel("全体を表示", "Frame all"), () => FrameViewport(false));
                     ctx.Item(SceneLabel("選択対象を表示", "Frame selection"), () => FrameViewport(true), selectedRows.Count != 0);
                     ctx.Item(SceneLabel("アニメーションカメラ", "Look through animation camera"), ShowAnimatedCamera);
                     foreach (var view in new[] { ("正面", "Front", 0, 0), ("背面", "Back", 0, 180),
                         ("左面", "Left", 0, -90), ("右面", "Right", 0, 90), ("上面", "Top", 90, 0), ("下面", "Bottom", -90, 0) })
-                        ctx.Item(SceneLabel(view.Item1, view.Item2), () => {
-                            var pose = ViewportView; pose.Angles = new Vector3(view.Item3, view.Item4, 0);
-                            NavigateViewport(pose);
-                        });
+                        ctx.Item(SceneLabel(view.Item1, view.Item2), () => SetViewAngles(view.Item3, view.Item4));
                 });
                 ctx.Group(SceneLabel("表示", "Show"), () => {
                     foreach (var command in new[] { Command.Grid, Command.ToggleMarkers, Command.ToggleHandles,
@@ -113,7 +113,6 @@ namespace AvaAvaDance
             if (lead == null)
             {
                 SelectTrack(null);
-                if (modelMode) { actor.selectedBone = null; SyncBoneControls(); RedrawOverlay(); }
                 return;
             }
             var owner = drawOrder.Find(a => a.modelTracks.Contains(lead));
@@ -186,7 +185,11 @@ namespace AvaAvaDance
                 ctx.Item(SceneLabel("モデルを削除", "Delete model"), () => { Target(); RemoveCurrentAvatar(); });
             }
             if (clicked is MotionTrack<AccessoryPose>)
+            {
+                ctx.Item(SceneLabel("スケールツール", "Scale tool"), () => { Target(); SelectBoneTool(BoneTool.Scale); },
+                    clicked.Target == null, boneTool == BoneTool.Scale);
                 ctx.Item(SceneLabel("アクセサリを削除", "Delete accessory"), () => RemoveProp(props.Find(p => p.Track == clicked)));
+            }
             if (additionalLights.Any(lamp => lamp.Track == clicked))
                 ctx.Item(SceneLabel("照明を削除", "Delete light"), () => { Target(); RemoveSceneLight(); });
             if (clicked == owner?.modelSwitch || clicked is MotionTrack<AccessoryPose> || additionalLights.Any(l => l.Track == clicked))

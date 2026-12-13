@@ -473,8 +473,7 @@ namespace AvaAvaDance
             if (take.Context.Document != documentGeneration || take.Context.Owner != actor || actor.avatar == null ||
                 offset < 0 || at > take.Last || (result != null && result.Take != take))
             { previewCamera.Render(); return; }
-            using var scope = new MotionEvaluationScope(this);
-            EvaluateMotionAt(at, null, () =>
+            RenderMotionScene(at, () =>
             {
                 if (result == null) return;
                 for (int j = 0; j < result.Deltas.Length; j++)
@@ -488,7 +487,30 @@ namespace AvaAvaDance
                     track.Preview(pose);
                 }
             });
-            previewCamera.Render();
+        }
+
+        void RenderMotionScene(int at, Action beforeIK)
+        {
+            float previousTime = evaluationTime;
+            var scene = sceneTracks.Select(t => (track: t, value: t.CurrentValue)).ToArray();
+            var drafts = finishTracks.Select(t => t.Draft).ToArray();
+            try
+            {
+                using var scope = new MotionEvaluationScope(this);
+                evaluationTime = at;
+                EvaluateMotionAt(at, null, beforeIK);
+                foreach (var track in compositionTracks) track.Seek(at);
+                foreach (var track in sceneTracks) track.Seek(at);
+                previewCamera.Render();
+            }
+            finally
+            {
+                evaluationTime = previousTime;
+                foreach (var track in compositionTracks) track.Seek(previousTime);
+                for (int i = 0; i < drafts.Length; i++) finishTracks[i].Draft = drafts[i];
+                finishSampleDirty = true;
+                foreach (var item in scene) item.track.Restore(item.value);
+            }
         }
 
         int ApplyCleanup(CleanupTake take, CleanupResult result)

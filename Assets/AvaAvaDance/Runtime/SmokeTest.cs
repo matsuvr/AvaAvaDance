@@ -11,8 +11,11 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
+        static UnityPackageReader.PackageAsset SmokePrefab(List<UnityPackageReader.PackageAsset> assets, UnityPackageReader.PackageAsset model)
+            => PackageAvatar.Choices(assets, new[] { model }).FirstOrDefault()?.Prefab;
+
         void ImportModel(UnityPackageReader.PackageAsset model, List<UnityPackageReader.PackageAsset> assets, UnityPackageReader.PackageAsset prefab)
-            => ImportModelAsync(model, assets, prefab, new UniGLTF.ImmediateCaller(), requireHumanoid: false).GetAwaiter().GetResult();
+            => ImportModelAsync(model, assets, prefab, new UniGLTF.ImmediateCaller(), newImport: false).GetAwaiter().GetResult();
 
         void OpenProject(string path)
             => OpenProjectAsync(path, new UniGLTF.ImmediateCaller()).GetAwaiter().GetResult();
@@ -51,7 +54,7 @@ namespace AvaAvaDance
                     yield return null;
                     var assets=UnityPackageReader.Read(args[input+1]);
                     var model=assets.Single(a=>a.Path.EndsWith(".fbx",StringComparison.OrdinalIgnoreCase));
-                    ImportModel(model,assets,PackageAvatar.LegacyPrefab(assets,model));
+                    ImportModel(model,assets,SmokePrefab(assets, model));
                     if(actor.missingShaders.Count!=1)throw new InvalidDataException("Drop fixture needs one unresolved material.");
                     yield return new WaitUntil(()=>actor.missingShaders.Count==0);
                     yield return new WaitForEndOfFrame();
@@ -243,7 +246,7 @@ namespace AvaAvaDance
                 int prefabArg=Array.IndexOf(args,"-avaSmokePrefab");
                 var prefab=prefabArg>=0 ? PackageAvatar.Choices(package,new[]{model})
                     .Single(a=>a.Prefab!=null && Path.GetFileName(a.Prefab.Path)==args[prefabArg+1]).Prefab
-                    : PackageAvatar.LegacyPrefab(package,model);
+                    : SmokePrefab(package, model);
                 ImportModel(model,package,prefab);
                 int properties = Array.IndexOf(args, "-avaMotionPropertySmoke");
                 if (properties >= 0)
@@ -325,11 +328,10 @@ namespace AvaAvaDance
                 if(movieError!=null)result="FAIL AVI: "+movieError;
                 else {
                     LoadBackdrop(Path.Combine(directory,"menu.avi"),true);
-                    double limit=Time.realtimeSinceStartupAsDouble+8;
-                    while(videoPlayer!=null && videoPlayer.texture==null && Time.realtimeSinceStartupAsDouble<limit)yield return null;
+                    while (importing) yield return null;
                     if(videoPlayer==null || videoPlayer.texture==null)result="FAIL background AVI: "+status.text;
-                    else result+="; MMD menus/keys/AvaMotion/VPD/AVI";
-                    SetBackdrop(null,null,true);viewOptions.showVideo=false;UpdateBackdrop();
+                    else result+="; MMD menus/keys/AvaMotion/AVI";
+                    ReplaceBackdropVideo(null,null);viewOptions.showVideo=false;UpdateBackdrop();
                 }
             }
             if (result.StartsWith("FAIL")) { SaveSmokeVerdict(directory,"player",args[input+1],result); Application.Quit(1); yield break; }
@@ -420,9 +422,9 @@ namespace AvaAvaDance
             if (loadPack != null) Debug.Log(await loadPack);
             string path=args[input+1];
             string comparisonMeta=null;
-            if (IsVrm(path))
+            if (GltfAvatar.Supports(path))
             {
-                var asset=ReadVrmFile(path);
+                var asset=ReadModelFile(path);
                 ImportModel(asset,new List<UnityPackageReader.PackageAsset>{asset},null);
             }
             else
@@ -431,10 +433,10 @@ namespace AvaAvaDance
                 int fbx=Array.IndexOf(args,"-avaSmokeFbx"), selected=Array.IndexOf(args,"-avaSmokePrefab");
                 var model=package.First(a=>a.HasFile(".fbx") &&
                     (fbx<0 || Path.GetFileName(a.Path).Equals(args[fbx+1],StringComparison.OrdinalIgnoreCase)));
-                var prefab=selected<0 ? PackageAvatar.LegacyPrefab(package,model) : PackageAvatar.Choices(package,new[]{model})
+                var prefab=selected<0 ? SmokePrefab(package, model) : PackageAvatar.Choices(package,new[]{model})
                     .Single(a=>a.Prefab!=null && Path.GetFileName(a.Prefab.Path)==args[selected+1]).Prefab;
                 comparisonMeta=model.Meta;
-                await ImportPackageAvatarAsync(model,package,prefab,false);
+                await ImportModelAsync(model, package, prefab);
             }
             FinishShaderComparison(directory,path,comparisonMeta);
         }
@@ -665,10 +667,13 @@ namespace AvaAvaDance
                 invalid.sceneDraft.specVersion = "invalid";
                 WriteProjectFile(bad, invalid);
                 ChangeMode(false);SetFrame(7);RegisterKey(lightTrack);
+                string selectedBone = actor.selectedBone?.Track.Id;
                 int count=undo.Count;string current=JsonUtility.ToJson(CaptureProject());
                 try {OpenProject(bad);throw new Exception("Invalid project accepted");}
                 catch(InvalidDataException) { }
-                if(undo.Count!=count || JsonUtility.ToJson(CaptureProject())!=current)throw new Exception("Failed open changed current project");
+                if (actor.selectedBone?.Track.Id != selectedBone) throw new Exception("Failed open changed the previous bone selection");
+                if (undo.Count != count) throw new Exception("Failed open changed the undo stack");
+                if (JsonUtility.ToJson(CaptureProject()) != current) throw new Exception("Failed open changed current project");
                 ApplyHistory(false);
                 if(lightTrack.KeyAt(7)!=null)throw new Exception("History lost after failed open");
                 ChangeMode(true);SetFrame(12);

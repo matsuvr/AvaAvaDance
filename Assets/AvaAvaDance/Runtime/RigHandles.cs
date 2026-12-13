@@ -30,28 +30,37 @@ namespace AvaAvaDance
             screen=ProjectInScene(p);
             return p.z>previewCamera.nearClipPlane;
         }
-        Vector3 HandleAxis(BoneBinding b,int axis)
+        bool CanScaleProp => !modelMode && selectedTrack is MotionTrack<AccessoryPose> && selectedTrack.Target == null;
+        bool ShowPropHandles => !modelMode && !playing && boneTool != BoneTool.Select && (boneTool != BoneTool.Scale || CanScaleProp) &&
+            activeProp != null && selectedTrack == activeProp.Track && activeProp.Object.activeInHierarchy;
+
+        Transform HandleTarget => modelMode ? actor.selectedBone?.Joint : activeProp?.Object.transform;
+
+        Vector3 HandleAxis(int axis)
         {
             var v=Vector3.zero;v[axis]=1;
-            return localAxes?b.Joint.TransformDirection(b.EditingBasis*v):v;
+            if (!localAxes) return v;
+            if (modelMode) return HandleTarget.TransformDirection(actor.selectedBone.EditingBasis * v);
+            return HandleTarget.rotation * Quaternion.Inverse(activeProp.Data.MeshBasis) * v;
         }
         bool AxisSegment(int index,out Vector2 start,out Vector2 end)
         {
-            var b=actor.selectedBone;start=end=default;
-            if(b==null || !ProjectJoint(b.Joint,out start))return false;
-            return ProjectPoint(b.Joint.position+HandleAxis(b,index)*WorldPerPixel()*(extendedHandles?65:43),out end) &&
+            var target = HandleTarget;
+            start=end=default;
+            if(target==null || !ProjectJoint(target,out start))return false;
+            return ProjectPoint(target.position+HandleAxis(index)*WorldPerPixel()*(extendedHandles?65:43),out end) &&
                 (end-start).sqrMagnitude>50;
         }
         bool RotationRing(int index, float radians, out Vector2 point)
         {
-            var joint = actor.selectedBone;
+            var joint = HandleTarget;
             point = default;
             if (joint == null) return false;
-            var axis = HandleAxis(joint, index);
+            var axis = HandleAxis(index);
             var first = Vector3.Cross(axis, Mathf.Abs(axis.y) < .9f ? Vector3.up : Vector3.right).normalized;
             var second = Vector3.Cross(axis, first);
             var radius = WorldPerPixel() * (extendedHandles ? 58 : 41);
-            return ProjectPoint(joint.Joint.position + (Mathf.Cos(radians) * first + Mathf.Sin(radians) * second) * radius, out point);
+            return ProjectPoint(joint.position + (Mathf.Cos(radians) * first + Mathf.Sin(radians) * second) * radius, out point);
         }
 
         bool HitRotationRing(Vector2 point)
@@ -84,6 +93,7 @@ namespace AvaAvaDance
             rig["axes"] = axes;
             bool rotate = boneTool == BoneTool.Rotate;
             rig["rotate"] = rotate;
+            rig["scale"] = boneTool == BoneTool.Scale;
             rig["extended"] = extendedHandles;
             for (int axis = 0; axis < 3; axis++)
             {
@@ -97,19 +107,20 @@ namespace AvaAvaDance
                         if (RotationRing(axis, segment * 2 * Mathf.PI / 48, out var next))
                         { points.Add(next.x); points.Add(next.y); }
                 }
-                else if (AxisSegment(axis, out var start, out var end))
+                else if (boneTool != BoneTool.Select && AxisSegment(axis, out var start, out var end))
                 { points.Add(start.x); points.Add(start.y); points.Add(end.x); points.Add(end.y); }
             }
             var tips = new JArray();
             rig["tips"] = tips;
-            if (showHandles)
+            if (modelMode && showHandles)
                 foreach (var bone in PosePoints())
                     if (ProjectJoint(bone.Joint, out var tip)) tips.Add(new JArray(tip.x, tip.y));
         }
         bool BeginRigHandle(Vector2 point)
         {
-            if(!ribbonProfile || !modelMode || playing)return false;
-            if(showHandles)foreach(var tip in PosePoints())
+            if(!ShowPropHandles && (!ribbonProfile || !modelMode || playing))return false;
+            if (boneTool == BoneTool.Select) return false;
+            if(modelMode && showHandles)foreach(var tip in PosePoints())
             {
                 if(!ProjectJoint(tip.Joint,out var at))continue;
                 float distance=(point-at).magnitude;
@@ -138,7 +149,16 @@ namespace AvaAvaDance
         {
             if(gizmoAxis>=0)
             {
-                DragAxis(gizmoAxis,boneTool!=BoneTool.Move,Vector2.Dot(delta,gizmoDirection)*(fine && gesture==RotationGesture.Normal?.1f:1),gesture);
+                float pixels = Vector2.Dot(delta, gizmoDirection) * (fine && gesture == RotationGesture.Normal ? .1f : 1);
+                if (boneTool == BoneTool.Scale)
+                {
+                    var pose = activeProp.Track.Current;
+                    pose.Scale = Mathf.Clamp((pose.Scale + .01f) * Mathf.Exp(pixels * .012f) - .01f, 0, 100000);
+                    activeProp.Track.Preview(pose);
+                    SyncControls();
+                    RedrawOverlay();
+                }
+                else DragAxis(gizmoAxis, boneTool == BoneTool.Rotate, pixels, gesture);
                 return true;
             }
             if(handleTip==null)return false;

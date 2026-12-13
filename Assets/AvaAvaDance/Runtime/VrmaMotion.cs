@@ -12,7 +12,7 @@ namespace AvaAvaDance
     {
         void LoadVrma(string path)
         {
-            if (!modelMode || actor.avatar == null) throw new InvalidDataException("モデル操作でモーションを読み込むモデルを選択してください。");
+            if (!modelMode || !MaterialTarget(actor)) throw new InvalidDataException("モデル操作で Humanoid モデルを選択してください。");
             using var data = new GlbBinaryParser(ReadMmdFile(path), Path.GetFileName(path)).Parse();
             var clip = new VrmaClip(data, MaxFrame - frame);
             ApplyPreparedMotion(PrepareVrma(actor, frame, clip, true), frame);
@@ -20,6 +20,7 @@ namespace AvaAvaDance
 
         static PreparedMotion PrepareVrma(Actor owner, int start, VrmaClip clip, bool includeExisting = false)
         {
+            RequireMotionHumanoid(clip.Bones, null, node => node.Parent, node => node.World);
             int end = start + clip.LastFrame;
             var changes = new List<KeyChange>();
             var driven = new HashSet<Transform>();
@@ -107,7 +108,7 @@ namespace AvaAvaDance
 
         void CommitHumanoidMotion(List<KeyChange> changes, HashSet<Transform> driven, int start, int end)
         {
-            var ik = actor.ikChains.Where(c => driven.Any(t => c.Tip.IsChildOf(t))).Select(c => c.Handle.Track.Name).ToArray();
+            var ik = DrivenIkHandles(actor, driven);
             if (ik.Length > 0)
             {
                 foreach (int f in actor.modelSwitch.Frames.Where(f => f > start && f <= end).Prepend(start))
@@ -119,8 +120,15 @@ namespace AvaAvaDance
                 if (end < MaxFrame && actor.modelTracks.Any(t => t.LastFrame > end))
                     changes.Add(new KeyChange {Track=actor.modelSwitch,Frame=end+1,After=actor.modelSwitch.Sample(end+1)});
             }
-            CommitKeys(changes);
-            SetFrame(frame);
+            for (int i = 0; i < changes.Count; i++)
+            {
+                var change = changes[i];
+                if (change.After is BonePose pose && change.Track.Layers.Count != 0)
+                    change.After = change.Track.BaseRegistrationValue(change.Frame, pose);
+                change.DocumentFrame = start;
+                changes[i] = change;
+            }
+            CommitKeys(changes, draftFrame: start);
         }
 
         static SortedSet<int> VrmaFrames(MotionTrack track, IEnumerable<VrmaClip.Curve> curves, int start, int end, bool coupled = false)

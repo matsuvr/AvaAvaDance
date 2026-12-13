@@ -32,19 +32,22 @@ namespace AvaAvaDance
                 var materials=model.originals.TryGetValue(r,out var source)?source:r.sharedMaterials;
                 var mesh=r is SkinnedMeshRenderer skin?skin.sharedMesh:r.GetComponent<MeshFilter>()?.sharedMesh;
                 if(mesh==null || mesh.subMeshCount==0)continue;
+                renderLooks.TryGetValue(r, out var overrides);
                 for(int i=0;i<materials.Length;i++) {
-                    var original=materials[i];
+                    var replacement = overrides?.Find(entry => entry.Index == i && entry.ReplacesMaterial)?.Copy;
+                    var original = replacement != null ? replacement : materials[i];
                     if(original==null)continue;
                     if(!shadowMaterials.TryGetValue(original,out var material)) {
                         material=new Material(shader);
-                        if(original.HasProperty("_MainTex")) {
-                            material.mainTexture=original.GetTexture("_MainTex");
-                            material.mainTextureScale=original.GetTextureScale("_MainTex");
-                            material.mainTextureOffset=original.GetTextureOffset("_MainTex");
+                        var fields = new MaterialProperties(original.shader);
+                        if (fields.Map != null) {
+                            material.mainTexture = original.GetTexture(fields.Map);
+                            material.mainTextureScale = original.GetTextureScale(fields.Map);
+                            material.mainTextureOffset = original.GetTextureOffset(fields.Map);
                         }
                         float cutoff=original.HasProperty("_Cutoff")?original.GetFloat("_Cutoff"):0;
                         material.SetFloat("_Cutoff",Mathf.Clamp(cutoff,.03f,.99f));
-                        material.SetFloat("_Opacity",original.HasProperty("_Color")?original.GetColor("_Color").a:1);
+                        material.SetFloat("_Opacity",fields.Color != null ? original.GetColor(fields.Color).a : 1);
                         shadowMaterials.Add(original,material);
                     }
                     bool native=model.vrm!=null || shaderLibrary.IsAvailableMaterialShader(original.shader);

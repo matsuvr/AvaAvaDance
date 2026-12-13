@@ -116,11 +116,7 @@ namespace AvaAvaDance
                 Action(views, names[i], true, () => SetViewAngles(angle.x, angle.y));
             }
             var options = Box(parent, "display-options", "row");
-            Action(options, "カメラ", true, () =>
-            {
-                if (modelMode) ShowAnimatedCamera();
-                else PreviewCameraPose(EditingCamera.Current);
-            });
+            Action(options, "カメラ", true, ShowAnimatedCamera);
             gridToggle = new Toggle("座標軸") { value = true }; options.Add(gridToggle);
             gridToggle.RegisterValueChangedCallback(e => floor.SetActive(MovieOutputView.GridVisible(exporting, e.newValue)));
         }
@@ -153,16 +149,22 @@ namespace AvaAvaDance
 
         CameraPose ActiveView => modelMode && !playing && !exporting && !useCameraView && !viewOptions.follow ? modelView : ViewCamera.Current;
 
+        Pose CameraFrame(CameraPose pose)
+        {
+            Vector3 center = (pose.Center - CameraPose.Initial.Center) * SceneUnit;
+            center += ViewTargetFollowOffset();
+            var basis = Quaternion.LookRotation(-front, Vector3.up);
+            var rotation = basis * Quaternion.Euler(pose.Angles);
+            return new Pose(center - rotation * Vector3.forward * (pose.Distance * SceneUnit), rotation);
+        }
+
         void ApplyView()
         {
             if (previewCamera == null || cameraTrack == null) return;
             SyncRenderLamps();
             var pose = !playing && !exporting ? ViewportView : OutputCamera.Current;
-            Vector3 center = (pose.Center - CameraPose.Initial.Center) * SceneUnit;
-            center += ViewTargetFollowOffset();
-            var basis = Quaternion.LookRotation(-front, Vector3.up);
-            var rotation = basis * Quaternion.Euler(pose.Angles);
-            previewCamera.transform.SetPositionAndRotation(center - rotation * Vector3.forward * (pose.Distance * SceneUnit), rotation);
+            var cameraFrame = CameraFrame(pose);
+            previewCamera.transform.SetPositionAndRotation(cameraFrame.position, cameraFrame.rotation);
             previewCamera.orthographic = !pose.Perspective;
             previewCamera.fieldOfView = pose.ViewAngle;
             previewCamera.orthographicSize = Mathf.Max(.01f, Mathf.Abs(pose.Distance * SceneUnit) * Mathf.Tan(.5f * pose.ViewAngle * Mathf.Deg2Rad));
@@ -175,6 +177,7 @@ namespace AvaAvaDance
                     previewCamera.orthographicSize /= fraction;
                 }
             }
+            PositionCameraProps();
             PreparePostEffects();
             if (!exporting) RefreshViewportTitle();
             RedrawOverlay();
@@ -195,20 +198,11 @@ namespace AvaAvaDance
             SelectTrack(target);
         }
 
-        void PreviewView(CameraPose pose)
-        {
-            navigationView = null;
-            if (modelMode)
-            {
-                StopPlayback(); useCameraView = false; modelView = pose; ApplyView();
-            }
-            else PreviewCameraPose(pose);
-        }
-
         void SetViewAngles(float pitch, float yaw)
         {
-            var pose = ActiveView;
-            pose.Angles = new Vector3(pitch, yaw, 0); PreviewView(pose);
+            var pose = ViewportView;
+            pose.Angles = new Vector3(pitch, yaw, 0);
+            NavigateViewport(pose);
         }
 
         void SetViewYaw(float yaw) => SetViewAngles(0, yaw);
@@ -228,7 +222,7 @@ namespace AvaAvaDance
                 else if (axis < 6) { var angles = SignedAngles(pose.Rotation); angles[axis-3] = value; pose.Rotation = Quaternion.Euler(angles); }
                 PreviewBone(pose);
             }
-            else
+            else if (selectedTrack is MotionTrack<CameraPose>)
             {
                 var pose = EditingCamera.Current;
                 if (axis < 3) pose.Center[axis] = value;

@@ -13,6 +13,12 @@ namespace AvaAvaDance
     [Serializable] internal sealed class BackdropPlacement
     {
         public float x, y, scale = 1;
+        public static long VideoFrame(double seconds, double rate, ulong count)
+        {
+            long index = (long)Math.Floor(Math.Max(0, seconds) * rate + 0.5);
+            return count > 0 && (ulong)index >= count ? (long)count - 1 : index;
+        }
+
         public static BackdropPlacement Normalized(BackdropPlacement value)
         {
             if (value == null) return new BackdropPlacement();

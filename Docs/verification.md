@@ -74,6 +74,7 @@ python Tools/verify_local.py desktop-workflow desktop-host --desktop 'C:\検査�
 | 保存、インポート、物理 | ファイル置換は `file-io`、VRM の制約は `vrm-constraints`。保存失敗を直したときは、失敗後の元ファイルも照合する。 |
 | WPF の入力、ウィンドウ | 入力キューは `wpf-rendering`、配置の復元は `desktop-placement`。IME や右から左に書く言語の入力に影響するときは該当言語を確認する。 |
 | 描画、動画・音声 | `post-effects` と `post-effects-warp` で GPU と CPU それぞれの静止画と、カメラが動く動画のモーションブラー・TAA を画素で検査する。`movie` で動画と音声の同期を確認する。 |
+| 背景画像・動画、3D 歌詞 | `media-placement` でフレーム換算、`menu` で背景画像と小物の出力、`backdrop-video` で背景動画の差し替え・Undo・再読込・出力の同期を確認する。`lyric-placement` は親モデルを削除した後の Undo と、出力小窓を開いたままの歌詞の編集を検査する。 |
 | メモリ、応答性 | 再読込のメモリは `repeated-open`、起動時間は `startup` で変更前後を同じ条件で測る。 |
 | 起動、DLL、インストーラー | WPF の通常起動は `desktop-host`、バッチ起動は `desktop-batch`。配布候補はインストール後に受入手順を実行する。 |
 

@@ -255,8 +255,10 @@ namespace AvaAvaDance
                 track.Write(0, BonePose.Rest);
                 morph.Write(last, 0f);
                 track.Layers.Clear(); track.ActiveLayer = null;
-                track.Id = Guid.NewGuid().ToString("N");
+                string destinationId = Guid.NewGuid().ToString("N");
+                track.Id = destinationId;
                 ChangeMode(true);
+                int history = undo.Count;
                 LoadMotion(path);
                 PropertyRequire(track.Frames.SequenceEqual(keys.Select(key => key.at)), "motion changed frame numbers or the base-only track");
                 foreach (var key in keys) CheckPropertyPose((BonePose)track.KeyAt(key.at), key.pose, $"restored key {key.at}");
@@ -264,15 +266,23 @@ namespace AvaAvaDance
                 using var stream = File.OpenRead(path);
                 var loaded = DecodeMotion(stream);
                 PropertyRequire(loaded.model == saved.model && loaded.scope == "model" &&
-                    track.Id == trackId && loaded.tracks.Single(t => t.name == track.Name).id == trackId,
-                    "motion lost model association or track identity");
+                    track.Id == destinationId && loaded.tracks.Single(t => t.name == track.Name).id == trackId,
+                    "motion overwrote the destination track identity");
                 PropertyRequire(track.ActiveLayer == emptyLayer.id && track.Layers.Single().keys.Count == 0,
                     "motion did not restore the empty editable layer");
+                PropertyRequire(undo.Count == history + 1, "motion overwrite must be a single operation");
+                ApplyHistory(false);
+                PropertyRequire(track.Id == destinationId && track.Layers.Count == 0 && track.Frames.Count == 1 &&
+                    Equals(track.KeyAt(0), BonePose.Rest) && Equals(morph.SnapshotKey(last), 0f), "motion Undo did not restore the old tracks");
+                ApplyHistory(true);
+                PropertyRequire(track.Id == destinationId && track.ActiveLayer == emptyLayer.id && Equals(morph.SnapshotKey(last), weight),
+                    "motion Redo changed the destination identity, layer or expression");
             }
             finally
             {
                 ResetTrack(track); ResetTrack(morph); track.Write(0, BonePose.Rest); morph.Write(0, 0f);
                 track.Layers.Clear(); track.ActiveLayer = null; track.Id = trackId;
+                undo.Clear(); redo.Clear();
             }
         }
 

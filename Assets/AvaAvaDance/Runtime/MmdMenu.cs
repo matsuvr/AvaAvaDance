@@ -5,8 +5,8 @@ namespace AvaAvaDance
 {
     internal enum Command
     {
-        ScaleKeyframes = 1000, ClearBookmarks, AudioPlacement, BackdropPlacement, ModelPlacement, ViewTargetFollow, BakePhysics, ShotCamera, CameraLook, TraceVideo, WaveLip, AudioMixer, VideoPose, SaveVpdPose,
-        VmcCapture, AutoFootIK, MotionSuggestion, InsertMotionMaterial, ConnectCurve, Inbetween,
+        ScaleKeyframes = 1000, ClearBookmarks, AudioPlacement, BackdropPlacement, ModelPlacement, ViewTargetFollow, BakePhysics, ShotCamera, CameraLook, TraceVideo, WaveLip, AudioMixer, VideoPose,
+        VmcCapture = 1014, AutoFootIK, MotionSuggestion, InsertMotionMaterial, ConnectCurve, Inbetween,
         ImportModel = 1100, ImportProp, SaveRig, AddLight, AddLayer, CutKeys, CopyKeys, PasteKeys, PasteMirroredKeys,
         DeleteKeys, InsertTimelineColumn, DeleteTimelineColumn, UndoKeys, RedoKeys, ToggleBookmark, PreviousBookmark,
         NextBookmark, SelectUnregistered, SelectColumn, SelectTimelineRange, MirrorPose, HandPose, ExternalParent, RegisterKeys,
@@ -14,6 +14,7 @@ namespace AvaAvaDance
         ChannelInspector, ExpressionInspector, SceneInspector, CurveInspector, TimelineWindow, AudioWindow, OperationPanel,
         ConfigureToolbar, ShortcutPreferences, ResetWorkspace, BoneUnit, Outliner, SelectMenu, ModifyMenu, CreateMenu, WindowsMenu,
         SettingsPreferences, Preferences, PlugInManager, WorkspacesMenu, PerformanceSettings,
+        ParentProp, UnparentProp, MatchProp, PlaceLyric,
         Separator = 0, File, Edit, View, Background, Facial, Physics, Help, Enhance,
         Quit,
         About,
@@ -137,6 +138,7 @@ namespace AvaAvaDance
             new Entry(Command.File, "ファイル(&F)", "File(&F)",
                 new Entry(Command.New, "新規(&N)", "New project(&N)"),
                 new Entry(Command.Open, "開く(&O)", "Open project(&O)"),
+                new Entry(Command.ImportProp, "アクセサリ読込…", "Import background or accessory (FBX / GLB / X)…"),
                 new Entry(Command.Save, "上書き保存(&S)", "Save project(&S)"),
                 new Entry(Command.SaveAs, "名前を付けて保存(&A)", "Save project as(&A)"),
                 Separator,
@@ -145,7 +147,6 @@ namespace AvaAvaDance
                 new Entry(Command.SaveMotion, "モーション保存（.avamotion）(&L)", "Save motion (.avamotion)(&L)"),
                 new Entry(Command.SaveVrma, "VRMA 書き出し", "Export VRMA"),
                 new Entry(Command.LoadPose, "未登録ポーズとして読込(&P)", "Load pose as draft(&P)"),
-                new Entry(Command.SaveVpdPose, "VPDポーズを書き出す…", "Export VPD pose…"),
                 new Entry(Command.SavePose, "ポーズデータ保存(&Q)", "Export pose(&Q)"),
                 Separator,
                 new Entry(Command.AudioMixer, "音声ミキサー…", "Audio mixer…"),
@@ -310,6 +311,8 @@ namespace AvaAvaDance
                     New(Command.SaveRig, "リグ保存…", "Export rig…") }).ToArray()),
                 new Entry(Command.Edit, Bar[1].Japanese, Bar[1].English, new[] {
                     New(Command.UndoKeys, "元に戻す", "Undo"), New(Command.RedoKeys, "やり直し", "Redo"),
+                    New(Command.ParentProp, "親子付け", "Parent"),
+                    New(Command.UnparentProp, "親子付けを解除", "Unparent"),
                     New(Command.CutKeys, "切り取り", "Cut keys"), New(Command.CopyKeys, "コピー", "Copy keys"),
                     New(Command.PasteKeys, "貼り付け", "Paste keys"), New(Command.PasteMirroredKeys, "反転貼り付け", "Paste mirrored keys"),
                     New(Command.DeleteKeys, "選択キーを削除", "Delete keys"),
@@ -323,7 +326,7 @@ namespace AvaAvaDance
                 }).ToArray()),
                 new Entry(Command.CreateMenu, "作成(&C)", "Create(&C)",
                     New(Command.ImportModel, "モデル読込…", "Import model…"),
-                    New(Command.ImportProp, "アクセサリ読込…", "Import accessory…"),
+                    New(Command.PlaceLyric, "リリックを配置…", "Place lyrics…"),
                     New(Command.AddLight, "方向光を追加", "Add directional light"),
                     New(Command.AddLayer, "モーションレイヤーを追加", "Add motion layer")),
                 new Entry(Command.SelectMenu, "選択(&S)", "Select(&S)", Entries(1, select).Concat(new[] {
@@ -332,6 +335,7 @@ namespace AvaAvaDance
                     New(Command.SelectTimelineRange, "表示範囲のキーを選択", "Select visible frame range"),
                 }).Concat(Entries(5, Command.SelectDynamic, Command.SelectPhysicsOn)).ToArray()),
                 new Entry(Command.ModifyMenu, "修正(&Y)", "Modify(&Y)", Entries(1, modify).Concat(new[] {
+                    New(Command.MatchProp, "位置と回転軸を一致", "Match position and rotation axes"),
                     New(Command.HandPose, "手指の握り…", "Hand pose…"),
                     New(Command.ExternalParent, "外部親…", "External parent…"),
                     new Entry(Command.Enhance, "モデル設定", "Model settings", Entries(6, Command.Enhance)[0].Children),

@@ -14,7 +14,7 @@ namespace AvaAvaDance
             int originalFrame = frame;
             void Require(bool test,string message) { if(!test)throw new InvalidOperationException("Scene lights: "+message); }
             try {
-                ChangeMode(false); RestoreAdditionalLights(null); ResetHistory();
+                ChangeMode(false); RestoreAdditionalLights(Array.Empty<string>(), Array.Empty<LampSettings>()); ResetHistory();
                 AddSceneLight(); var added = EditingLight;
                 Require(added != lightTrack && additionalLights.Count == 1,"add and select");
                 soloToggle.value = true;
@@ -50,7 +50,7 @@ namespace AvaAvaDance
                 Require(item.Lamp.type==LightType.Spot && item.Lamp.transform.position==Vector3.right && item.Lamp.spotAngle==35,"spot cone and location");
                 var savedLamps=CaptureProject().lamps;
                 var savedNames = CaptureAdditionalLights(); var saved = CaptureMotion(false);
-                RestoreAdditionalLights(null); RestoreAdditionalLights(savedNames,savedLamps); RestoreMotion(saved,false);
+                RestoreAdditionalLights(Array.Empty<string>(), Array.Empty<LampSettings>()); RestoreAdditionalLights(savedNames,savedLamps); RestoreMotion(saved,false);
                 Require(additionalLights.Single().Lamp.type==LightType.Spot && additionalLights.Single().Lamp.range==8,"saved local light");
                 Require(additionalLights.Count == 1 && additionalLights[0].Track.Frames.Contains(10),"motion restore");
                 editingLight = additionalLights[0].Track; SelectTrack(editingLight);
@@ -60,7 +60,7 @@ namespace AvaAvaDance
                 for (int i=0;i<MaximumAdditionalLights+2;i++)AddSceneLight();
                 Require(additionalLights.Count == MaximumAdditionalLights,"bounded lights");
                 bool rejected=false;
-                try { RestoreAdditionalLights(new[]{"same","same"}); } catch(System.IO.InvalidDataException) { rejected=true; }
+                try { RestoreAdditionalLights(new[]{"same","same"}, new[] { new LampSettings(), new LampSettings() }); } catch(System.IO.InvalidDataException) { rejected=true; }
                 Require(rejected && additionalLights.Count == MaximumAdditionalLights,"reject malformed names before changing scene");
                 editingLight=lightTrack;SelectTrack(lightTrack);RemoveSceneLight();
                 Require(sceneTracks.Contains(lightTrack),"primary light cannot be removed");

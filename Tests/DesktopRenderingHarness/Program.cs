@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AvaAvaDance.Desktop;
@@ -16,6 +17,7 @@ internal static class Program
     private static void Main()
     {
         CheckInputQueue();
+        CheckChannelFocus();
         CheckPixels();
         CheckPaths();
         CheckNativeLayout();
@@ -60,6 +62,37 @@ internal static class Program
             Check(last > 0 && JsonSerializer.Deserialize<int>(buffer[..last]) == 10, "Lost late resize");
             Check(bridge.ReadCommand((nint)destination, buffer.Length) == 0, "Queue did not drain");
         }
+    }
+
+    private static unsafe void CheckChannelFocus()
+    {
+        var stage = Canvas();
+        var bridge = new EngineBridge();
+        var view = new WorkspaceView(stage, bridge);
+        view.Apply(JsonSerializer.SerializeToElement(new
+        {
+            document = 1,
+            nodes = new[] { new { id = 123, kind = "number", channelMenu = true, delayed = true, value = 1,
+                bounds = new[] { 0, 0, 120, 24 } } }
+        }));
+        var field = (TextBox)stage.Children[0];
+        field.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 1, null, field)
+            { RoutedEvent = Keyboard.GotKeyboardFocusEvent });
+        field.Text = "2";
+        field.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 2, field, null)
+            { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+        var actions = new List<string>();
+        while (bridge.ReadCommand(0, 0) is int size && size < 0)
+        {
+            var buffer = new byte[-size];
+            fixed (byte* destination = buffer)
+                Check(bridge.ReadCommand((nint)destination, buffer.Length) == buffer.Length, "Cannot read channel input");
+            using var json = JsonDocument.Parse(buffer);
+            var command = json.RootElement;
+            if (command.TryGetProperty("id", out var id) && id.GetInt32() == 123)
+                actions.Add(command.GetProperty("action").GetString()!);
+        }
+        Check(actions.SequenceEqual(new[] { "focus", "set", "unfocus" }), "Channel focus must precede its edit");
     }
 
     private static void CheckPixels()
