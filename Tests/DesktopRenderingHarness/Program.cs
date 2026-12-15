@@ -4,7 +4,10 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -21,6 +24,7 @@ internal static class Program
         CheckPixels();
         CheckPaths();
         CheckNativeLayout();
+        CheckAccessibility();
         CheckWorkspaceLanguages();
         CheckTimelineDrawing();
         CheckNativePlots();
@@ -233,6 +237,71 @@ internal static class Program
         ApplyLayout("column");
         Check(ReferenceEquals(viewBox,children.Children[1]) && viewBox.ActualWidth == 256 &&
             viewBox.TranslatePoint(new Point(),stage).Y >= 24, "Reflow should preserve controls and update their measured position");
+    }
+
+    private static void CheckAccessibility()
+    {
+        var stage = Canvas();
+        var view = new WorkspaceView(stage, new EngineBridge());
+        void Apply(bool active)
+        {
+            view.Apply(JsonSerializer.SerializeToElement(new
+            {
+                document = 1, language = "en",
+                nodes = new object[]
+                {
+                    new { id = 1, parent = 0, kind = "panel", type = "VisualElement", classes = new[] { "root" } },
+                    new { id = 2, parent = 1, kind = "button", type = "Button", active, focusable = true,
+                        text = ">", tip = "次のフレーム", classes = new[] { "active-tool" }, shortcut = "Alt+." },
+                    new { id = 3, parent = 1, kind = "slider", type = "Slider", name = "lens", tip = "画角",
+                        active, focusable = true, showInputField = true, min = 0, max = 1, value = .5 },
+                    new { id = 4, parent = 1, kind = "label", type = "Label", name = "status", text = "準備完了" },
+                    new { id = 5, parent = 1, kind = "number", type = "FloatField", fieldLabel = "距離",
+                        active, focusable = true, accessibleName = "距離", classes = new[] { "channel-key" }, value = 0 }
+                }
+            }));
+            Render(stage);
+        }
+        Apply(true);
+        var panel = (Panel)((Border)stage.Children[0]).Child;
+        var button = (Button)((Border)panel.Children[0]).Child;
+        var peer = UIElementAutomationPeer.CreatePeerForElement(button);
+        Check(button.Focusable && peer.GetName() == "Next Frame" && peer.GetAcceleratorKey() == "Alt+." &&
+            peer.GetItemStatus() == "Selected" && button.BorderThickness.Bottom > 1, "Button name, shortcut and selection");
+        var fields = (DockPanel)((Border)panel.Children[1]).Child;
+        var precision = fields.Children.OfType<TextBox>().Single();
+        var slider = fields.Children.OfType<Slider>().Single();
+        Check(AutomationProperties.GetName(precision) == "Angle of view" && AutomationProperties.GetAutomationId(precision) == "lens-value" &&
+            KeyboardNavigation.GetTabIndex(slider) < KeyboardNavigation.GetTabIndex(precision) && slider.SmallChange == .001,
+            "The slider must precede its named numeric input and permit fine adjustments");
+        Check(AutomationProperties.GetLiveSetting(((Border)panel.Children[2]).Child) == AutomationLiveSetting.Polite,
+            "Status updates must be announced");
+        var channel = (DockPanel)((Border)panel.Children[3]).Child;
+        Check(((TextBlock)channel.Children[0]).Text.StartsWith("◆") &&
+            AutomationProperties.GetItemStatus(channel.Children[1]) == "Registered", "Key state must not depend on color");
+        Apply(false);
+        Check(!button.Focusable && !slider.IsEnabled && !precision.IsEnabled, "Modal background must not accept keyboard input");
+        Apply(true);
+        Check(button.Focusable && precision.IsEnabled, "Re-enable the controls when the dialog closes");
+
+        var range = new WorkspaceRange();
+        range.ApplyLanguage(view.Locale);
+        range.Apply(0, 100, 10, 10);
+        var thumbs = range.Children.OfType<Thumb>().ToArray();
+        Check(thumbs[0].Visibility == Visibility.Collapsed, "A zero-width range has no movable span");
+        var end = UIElementAutomationPeer.CreatePeerForElement(thumbs[2]);
+        var provider = (IRangeValueProvider)end.GetPattern(PatternInterface.RangeValue);
+        Check(provider.Minimum == 10 && provider.Maximum == 100 && provider.Value == 10, "Range endpoint limits");
+        provider.SetValue(25);
+        Check(provider.Value == 25 && thumbs[0].Visibility == Visibility.Visible, "Set a range through UI Automation");
+
+        for (int gray = 0; gray < 256; gray++)
+        {
+            var background = Color.FromRgb((byte)gray, (byte)gray, (byte)gray);
+            var foreground = WorkspaceView.Readable(new SolidColorBrush(background), background).Color;
+            double light = background.ScR + .05, dark = foreground.ScR + .05;
+            Check(Math.Max(light, dark) / Math.Min(light, dark) >= 4.5, "Contrast below 4.5 on gray " + gray);
+        }
     }
 
     private static void CheckWorkspaceLanguages()

@@ -1,12 +1,14 @@
 --------------------------- MODULE WorkspaceInput ---------------------------
 VARIABLES dialog, operation, enabled, menu, field, playing, held, local, conflict, target, tool
 VARIABLES working, editing, channel, filter, selected
+VARIABLES focus, origin, available
+navigation == <<focus, origin, available>>
 workspace == <<dialog, operation, enabled>>
 keyboard == <<menu, field, playing, held>>
 preferences == <<local, conflict>>
 viewport == <<target, tool, working, editing, channel>>
 timeline == <<filter, selected>>
-vars == <<workspace, keyboard, preferences, viewport, timeline>>
+vars == <<workspace, keyboard, preferences, viewport, timeline, navigation>>
 Rows == {"base", "layer", "expression", "finish"}
 Visible == IF filter = "expression" THEN {"expression"} ELSE Rows
 Numeric == {"propBase", "propLayer", "bone", "shot"}
@@ -16,7 +18,8 @@ Init == /\ dialog = FALSE /\ operation = FALSE /\ enabled = TRUE
         /\ local = "inherit" /\ conflict = FALSE
         /\ target = "bone" /\ tool = "select"
         /\ working = FALSE /\ editing = "none" /\ channel = "all"
-        /\ filter \in {"off", "all"} /\ selected = {}
+        /\ filter \in {"off", "all", "focus"} /\ selected = {}
+        /\ focus = "button" /\ origin = "none" /\ available = TRUE
 
 OpenDialog == /\ ~dialog /\ dialog' = TRUE /\ enabled' = FALSE /\ UNCHANGED operation
 CloseDialog == /\ dialog /\ dialog' = FALSE /\ enabled' = ~operation /\ UNCHANGED operation
@@ -86,10 +89,30 @@ TimelineInput ==
     \/ /\ filter' \in {"all", "expression"} /\ selected' = selected \cap Visible'
     \/ /\ UNCHANGED filter /\ selected' = Visible
     \/ SelectGroup(TRUE) \/ SelectGroup(FALSE)
-Next == \/ /\ filter = "off" /\ UNCHANGED timeline
+Popup == menu \/ dialog
+KeyboardNavigation ==
+    /\ UNCHANGED <<operation, field, playing, held, preferences, viewport, timeline>>
+    /\ \/ /\ ~Popup /\ available
+          /\ dialog' \in BOOLEAN /\ menu' = ~dialog' /\ enabled' = ~dialog'
+          /\ origin' = focus /\ focus' = "popup" /\ UNCHANGED available
+       \/ /\ menu /\ menu' = FALSE /\ dialog' = TRUE /\ enabled' = FALSE
+          /\ UNCHANGED navigation
+       \/ /\ Popup /\ available /\ available' = FALSE
+          /\ UNCHANGED <<focus, origin, menu, dialog, enabled>>
+       \/ /\ Popup /\ menu' = FALSE /\ dialog' = FALSE /\ enabled' = TRUE
+          /\ focus' = IF available THEN origin ELSE "stage"
+          /\ origin' = "none" /\ UNCHANGED available
+       \/ /\ ~Popup /\ focus' = "button" /\ available' = TRUE
+          /\ UNCHANGED <<origin, menu, dialog, enabled>>
+Next == \/ /\ filter = "off" /\ UNCHANGED <<timeline, navigation>>
            /\ (Input /\ UNCHANGED viewport) \/ ChooseTool
-        \/ /\ filter # "off" /\ UNCHANGED <<workspace, keyboard, preferences, viewport>>
+        \/ /\ filter \in {"all", "expression"} /\ UNCHANGED <<workspace, keyboard, preferences, viewport, navigation>>
            /\ TimelineInput
+        \/ /\ filter = "focus" /\ KeyboardNavigation
+FocusRestored == filter = "focus" =>
+    /\ Popup = (focus = "popup")
+    /\ Popup = (origin = "button")
+    /\ (~Popup => focus = IF available THEN "button" ELSE "stage")
 ScaleTarget == tool = "scale" => target = "propBase"
 TargetSafety ==
     /\ editing \in {"none", target}

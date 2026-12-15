@@ -1,6 +1,13 @@
 {
   "languages": ["ja", "zh-Hans", "zh-Hant", "ko", "en", "es", "fr", "de", "ar", "ru"],
   "text": {
+    "メニューバー": ["メニューバー", "菜单栏", "功能表列", "메뉴 모음", "Menu bar", "Barra de menús", "Barre de menus", "Menüleiste", "شريط القوائم", "Строка меню"],
+    "ツールバー": ["ツールバー", "工具栏", "工具列", "도구 모음", "Toolbar", "Barra de herramientas", "Barre d’outils", "Symbolleiste", "شريط الأدوات", "Панель инструментов"],
+    "タイムラインの先頭フレーム": ["タイムラインの先頭フレーム", "时间线首个可见帧", "時間軸第一個可見影格", "타임라인의 첫 표시 프레임", "First visible timeline frame", "Primer fotograma visible", "Première image visible", "Erstes sichtbares Bild", "أول إطار مرئي", "Первый видимый кадр"],
+    "編集ビューの高さ": ["編集ビューの高さ", "编辑视图高度", "編輯檢視高度", "편집 보기 높이", "Edit view height", "Altura de la vista de edición", "Hauteur de la vue d’édition", "Höhe der Bearbeitungsansicht", "ارتفاع عرض التحرير", "Высота области редактирования"],
+    "操作パネルの幅": ["操作パネルの幅", "控制面板宽度", "控制面板寬度", "조작 패널 너비", "Inspector width", "Ancho del inspector", "Largeur de l’inspecteur", "Breite des Inspektors", "عرض لوحة التحكم", "Ширина панели управления"],
+    "入力エラー": ["入力エラー", "输入错误", "輸入錯誤", "입력 오류", "Invalid input", "Entrada no válida", "Saisie non valide", "Ungültige Eingabe", "إدخال غير صالح", "Ошибка ввода"],
+    "選択中": ["選択中", "已选择", "已選取", "선택됨", "Selected", "Seleccionado", "Sélectionné", "Ausgewählt", "محدد", "Выбрано"],
     "出力カメラ（画面座標）": ["出力カメラ（画面座標）", "输出相机（屏幕坐标）", "輸出攝影機（畫面座標）", "출력 카메라(화면 좌표)", "Output camera (screen coordinates)", "Cámara de salida (coordenadas de pantalla)", "Caméra de sortie (coordonnées écran)", "Ausgabekamera (Bildschirmkoordinaten)", "كاميرا الإخراج (إحداثيات الشاشة)", "Камера вывода (экранные координаты)"],
     "常に最前面に表示": ["常に最前面に表示", "始终置顶", "永遠顯示在最前方", "항상 맨 앞에 표시", "Always on top", "Siempre delante", "Toujours au premier plan", "Immer im Vordergrund", "العرض دائمًا في المقدمة", "Всегда на переднем плане"],
     "XY は画面左下からの %　Z はカメラからの距離": ["XY は画面左下からの %　Z はカメラからの距離", "XY 从左下角起算（%），Z 为相机距离", "XY 從左下角起算（%），Z 為攝影機距離", "XY는 왼쪽 아래 기준 %, Z는 카메라 거리", "XY in % from bottom left, Z is distance from camera", "XY en % desde abajo a la izquierda, Z es distancia a cámara", "XY en % depuis le bas à gauche, Z est la distance à la caméra", "XY in % ab links unten, Z ist der Kameraabstand", "XY نسبة من أسفل اليسار، وZ البعد عن الكاميرا", "XY в % от левого нижнего угла, Z — расстояние до камеры"],
@@ -1752,6 +1759,9 @@
     "ﾄｩｰﾝﾃｸｽﾁｬ変更": ["ﾄｩｰﾝﾃｸｽﾁｬ変更", "文本更改", "文字更改", "텍스트 변경", "Text Changes", "Cambios de texto", "Changements de texte", "Änderungen am Text", "التغييرات في النص", "Текстовые изменения"]
   },
   "patterns": {
+    "フレーム {0} 選択中": ["フレーム {0} 選択中", "帧 {0} 已选择", "影格 {0} 已選取", "프레임 {0} 선택됨", "Frame {0} selected", "Fotograma {0} seleccionado", "Image {0} sélectionnée", "Bild {0} ausgewählt", "الإطار {0} محدد", "Кадр {0} выбран"],
+    "フレーム {0} 登録済み": ["フレーム {0} 登録済み", "帧 {0} 已设关键帧", "影格 {0} 已設關鍵影格", "프레임 {0} 키 등록됨", "Frame {0} with key", "Fotograma {0} con clave", "Image {0} avec clé", "Bild {0} mit Schlüssel", "الإطار {0} مع مفتاح", "Кадр {0} с ключом"],
+    "フレーム {0} 未登録": ["フレーム {0} 未登録", "帧 {0} 无关键帧", "影格 {0} 無關鍵影格", "프레임 {0} 키 없음", "Frame {0} without key", "Fotograma {0} sin clave", "Image {0} sans clé", "Bild {0} ohne Schlüssel", "الإطار {0} بدون مفتاح", "Кадр {0} без ключа"],
     "選択カット {0}": ["選択 {0}", "已选 {0}", "已選 {0}", "선택 {0}", "Selected {0}", "Plano {0}", "Plan {0}", "Auswahl {0}", "المحدد {0}", "Выбран {0}"],
     "編集中 {0}": ["編集中 {0}", "正在编辑 {0}", "編輯中 {0}", "편집 중 {0}", "Editing {0}", "Editando {0}", "Montage {0}", "Bearbeitung {0}", "تحرير {0}", "Монтаж {0}"],
     "出力カメラ {0}": ["出力カメラ {0}", "输出相机 {0}", "輸出攝影機 {0}", "출력 카메라 {0}", "Output camera {0}", "Cámara de salida {0}", "Caméra de sortie {0}", "Ausgabekamera {0}", "كاميرا الإخراج {0}", "Выходная камера {0}"],

@@ -158,7 +158,7 @@ namespace Ava.SurfaceEffects
         void OpenLog(string text)
         {
             if(logWindow!=null){logText.Text=text;return;}
-            logText=new DesktopFormControl{Id=1,Name="effect-log",Kind="multiline",Text=text,ReadOnly=true};
+            logText=new DesktopFormControl{Id=1,Name="effect-log",Kind="multiline",Text=text,ReadOnly=true,AccessibleName="AvaAvaEffect ログ"};
             var form=new DesktopForm{Name="log",Title="AvaAvaEffect ログ",Width=620,Height=480,
                 Layout=(w,h)=>{logText.Width=w;logText.Height=h;},Closed=()=>logWindow=null};
             form.Controls.Add(logText);form.Layout(form.Width,form.Height);

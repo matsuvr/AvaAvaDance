@@ -15,7 +15,7 @@ namespace AvaAvaDance
         {
             layerBar=Box(parent,"layer-target","row");
             layerBar.Add(new Label("編集対象"));
-            layerChoice=Choice(layerBar,new[]{"ベース"});
+            layerChoice=Choice(layerBar,new[]{"ベース"}, "レイヤー");
             layerChoice.authoredChoiceStart=1;
             layerChoice.RegisterValueChangedCallback(_=>{
                 var track=selectedTrack;
@@ -24,7 +24,7 @@ namespace AvaAvaDance
                 track.ActiveClip=track.Target?.clips.FirstOrDefault()?.id;
                 ChangeLayerContext();
             });
-            clipChoice=Choice(layerBar,new[]{"作品"});
+            clipChoice=Choice(layerBar,new[]{"作品"}, "クリップ");
             clipChoice.authoredChoiceStart=0;
             clipChoice.RegisterValueChangedCallback(_=>{
                 var layer=selectedTrack?.Target;
@@ -32,7 +32,7 @@ namespace AvaAvaDance
                     selectedTrack.ActiveClip=layer.clips[clipChoice.index].id; ChangeLayerContext();
                 }
             });
-            Action(layerBar,"＋レイヤー",true,()=>EditLayer(true)).focusable=false;
+            Action(layerBar,"＋レイヤー",true,()=>EditLayer(true));
             layerSettings=Action(layerBar,"レイヤー設定",true,()=>EditLayer(false));
             clipSettings=Action(layerBar,"クリップ",true,EditClip);
         }

@@ -91,6 +91,8 @@ namespace AvaAvaDance
                 ["columns"] = columns, ["rows"] = rows, ["spacing"] = spacing,
                 ["nameWidth"] = NameWidth, ["rowHeight"] = RowHeight, ["frameLimit"] = MaxFrame,
                 ["availableRows"] = ribbonProfile ? Math.Max(0, TimelineRows - top) : -1,
+                ["track"] = selectedTrack == null ? "" : DisplayName(selectedTrack),
+                ["selectedKeys"] = selectedKeys.Count,
                 ["tracks"] = tracks, ["bookmarks"] = new JArray(bookmarks.GetViewBetween(first, first + columns)),
                 ["move"] = TimeMovePreview(window) };
             if (playing)

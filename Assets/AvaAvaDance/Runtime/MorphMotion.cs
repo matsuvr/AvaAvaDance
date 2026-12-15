@@ -32,12 +32,12 @@ namespace AvaAvaDance
                 var category = new Foldout { text = MorphCategories[i], value = true };
                 category.AddToClassList("inspector-foldout"); control.Add(category);
                 var header = Box(category, "weight-row", "row");
-                group.List = Choice(header, new[] { "なし" });
+                group.List = Choice(header, new[] { "なし" }, category.text);
                 group.List.style.flexGrow = 1;
                 Action(header, "登録", true, () => RegisterKey(group.Current)).style.flexGrow = 0;
                 var weights=Box(category,"weight-edit","row");
-                group.Weight=new Slider(0,1); weights.Add(group.Weight);
-                group.Number=new FloatField{isDelayed=true,formatString="0.###"};weights.Add(group.Number);
+                group.Weight=new Slider(0,1) { tooltip = category.text }; weights.Add(group.Weight);
+                group.Number=new FloatField{tooltip=category.text,isDelayed=true,formatString="0.###"};weights.Add(group.Number);
                 group.Number.RegisterValueChangedCallback(e=>{
                     if(group.Current==null || !float.IsFinite(e.newValue)){SyncMorphControls();return;}
                     var track = group.Current;

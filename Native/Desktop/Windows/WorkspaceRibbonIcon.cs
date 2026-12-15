@@ -28,13 +28,16 @@ internal static class WorkspaceRibbonIcon
             _ when label.Contains("ボーン") || label.Contains("IK") || label.Contains("握り") => "bone",
             _ => "tool"
         };
-        if (images.TryGetValue(key, out var image)) return image;
+        bool contrast = SystemParameters.HighContrast;
+        string cacheKey = contrast ? key + SystemColors.WindowTextColor + SystemColors.WindowColor : key;
+        if (images.TryGetValue(cacheKey, out var image)) return image;
         var group = new DrawingGroup();
         using (var draw = group.Open())
         {
             draw.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, 24, 24));
-            var pen = new Pen(ink, 1.6);
-            void Path(string data, Brush? fill = null) => draw.DrawGeometry(fill, pen, Geometry.Parse(data));
+            var pen = new Pen(contrast ? SystemColors.WindowTextBrush : ink, 1.6);
+            void Path(string data, Brush? fill = null) => draw.DrawGeometry(
+                contrast && fill != null ? SystemColors.WindowBrush : fill, pen, Geometry.Parse(data));
             switch (key)
             {
                 case "new":
@@ -66,7 +69,7 @@ internal static class WorkspaceRibbonIcon
         }
         image = new DrawingImage(group);
         image.Freeze();
-        images.Add(key, image);
+        images.Add(cacheKey, image);
         return image;
     }
 }

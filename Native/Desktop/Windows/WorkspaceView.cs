@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -24,7 +25,7 @@ internal sealed partial class WorkspaceView
         internal long Document;
         internal long? TimeHitMap;
         internal string Previous = "";
-        internal bool Delayed, Integer, Dirty, Composing, ChannelMenu, ViewportInput, FileDrop;
+        internal bool Delayed, Integer, Dirty, Composing, ChannelMenu, ViewportInput, FileDrop, KeyCapture;
         internal string ModelValue = "";
         internal string LastText = "";
         internal string[] Choices = [];
@@ -32,14 +33,31 @@ internal sealed partial class WorkspaceView
 
     private sealed class WorkspaceBorder : Border
     {
+        internal Action? Invoke;
+
         internal WorkspaceBorder(bool isLabel = false)
         {
             if (isLabel) Child = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         }
 
-        protected override AutomationPeer? OnCreateAutomationPeer() => Child is TextBlock
+        protected override AutomationPeer? OnCreateAutomationPeer() => Invoke != null
+            ? new CellPeer(this) : Child is TextBlock
             ? new WorkspaceNodePeer(this, AutomationControlType.Text, nameof(TextBlock))
             : NamedGroupPeer(this, nameof(Border));
+    }
+
+    private sealed class CellPeer(WorkspaceBorder cell) : FrameworkElementAutomationPeer(cell), IInvokeProvider
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Button;
+        protected override string GetClassNameCore() => nameof(Button);
+        protected override List<AutomationPeer>? GetChildrenCore() => null;
+        public override object? GetPattern(PatternInterface pattern) =>
+            pattern == PatternInterface.Invoke ? this : base.GetPattern(pattern);
+        public void Invoke()
+        {
+            if (!cell.IsEnabled) throw new ElementNotEnabledException();
+            cell.Invoke?.Invoke();
+        }
     }
 
     private sealed partial class WorkspaceCanvas : Canvas
@@ -48,7 +66,7 @@ internal sealed partial class WorkspaceView
     }
 
     private static AutomationPeer? NamedGroupPeer(FrameworkElement element, string className) =>
-        string.IsNullOrEmpty(AutomationProperties.GetName(element)) ? null
+        string.IsNullOrEmpty(AutomationProperties.GetAutomationId(element)) ? null
             : new WorkspaceNodePeer(element, AutomationControlType.Group, className);
 
     private sealed class WorkspaceNodePeer(FrameworkElement owner, AutomationControlType type, string className)
@@ -56,6 +74,8 @@ internal sealed partial class WorkspaceView
     {
         protected override AutomationControlType GetAutomationControlTypeCore() => type;
         protected override string GetClassNameCore() => className;
+        protected override bool IsControlElementCore() => !string.IsNullOrWhiteSpace(GetNameCore());
+        protected override bool IsContentElementCore() => IsControlElementCore();
         protected override List<AutomationPeer>? GetChildrenCore() => type == AutomationControlType.Group ? base.GetChildrenCore() : null;
     }
 
@@ -77,6 +97,8 @@ internal sealed partial class WorkspaceView
         this.window = window;
         this.windowId = windowId;
         ListenForInput();
+        stage.Loaded += (_, _) => SystemParameters.StaticPropertyChanged += SystemSettingsChanged;
+        stage.Unloaded += (_, _) => SystemParameters.StaticPropertyChanged -= SystemSettingsChanged;
         stage.SizeChanged += (_, _) =>
         {
             foreach (var root in stage.Children.OfType<FrameworkElement>())
@@ -99,6 +121,10 @@ internal sealed partial class WorkspaceView
         dropRevision = snapshot.TryGetProperty("acceptsFiles", out var accepts) && accepts.GetBoolean()
             ? snapshot.GetProperty("revision").GetInt64() : null;
         long nextDocument = ownerDocument ?? snapshot.GetProperty("document").GetInt64();
+        Item? dialog = null;
+        bool newDocument = document != nextDocument;
+        var focused = stage.IsKeyboardFocusWithin ? Keyboard.FocusedElement as UIElement : null;
+        bool hadMenu = commandMenuId != 0;
         applying = true;
         try
         {
@@ -145,6 +171,7 @@ internal sealed partial class WorkspaceView
                     int ordinal = siblingIndices.GetValueOrDefault(parent);
                     siblingIndices[parent] = ordinal + 1;
                     styleChanged = PlaceNativeItem(item, parent, ordinal, row);
+                    if (item.Rules!.HasClass("modal") || item.Rules.HasClass("import-dialog")) dialog = item;
                 }
                 else Panel.SetZIndex(item.Layout, index++);
                 string raw = row.GetRawText();
@@ -163,6 +190,7 @@ internal sealed partial class WorkspaceView
             QueueGeometry();
         }
         finally { applying = false; }
+        UpdateDialogFocus(dialog, newDocument, hadMenu, focused);
     }
 
     private void Remove(Item item)
@@ -207,6 +235,7 @@ internal sealed partial class WorkspaceView
         };
         var item = new Item(id, kind, element);
         element.Tag = item;
+        element.SetResourceReference(FrameworkElement.FocusVisualStyleProperty, SystemParameters.FocusVisualStyleKey);
         if (element is Control control)
         {
             control.MinHeight = control.MinWidth = 0;
@@ -394,21 +423,25 @@ internal sealed partial class WorkspaceView
         if (ToolTipService.GetToolTip(e) is not string oldTip || oldTip != tip)
             ToolTipService.SetToolTip(e, tip.Length == 0 ? null : tip);
         ToolTipService.SetShowOnDisabled(e, disabledTip);
-        AutomationProperties.SetAutomationId(e, name.Length == 0 ? item.Id.ToString() : name);
-        string accessible = Locale.Text(String(row, "accessibleName"));
-        AutomationProperties.SetName(e, accessible.Length > 0 ? accessible : label.Length > 0 ? label : tip.Length > 0 ? tip : name);
+        item.KeyCapture = Flag(row, "keyCapture");
+        if (e is WorkspaceBorder cell && item.Kind == "label" && item.Rules == null && Flag(row, "hit"))
+        {
+            cell.Invoke ??= () => Action(item, "activate");
+            cell.Focusable = true;
+        }
+        SetAccessibility(item, row, name, label, tip);
         var background = Brush(String(row, "background"), "#00000000");
         var foreground = Brush(String(row, "color"), "#FFFFFFFF");
         double font = Math.Max(1, Number(row, "fontSize", 12));
         string align = String(row, "align");
         row.TryGetProperty("value", out var value);
+        e.IsEnabled = Flag(row, "enabled", true);
         if (e is Control control)
         {
-            control.IsEnabled = Flag(row, "enabled", true);
             if (item.Rules == null)
             {
-                control.Background = background;
-                control.Foreground = foreground;
+                control.Background = SystemParameters.HighContrast ? SystemColors.WindowBrush : background;
+                control.Foreground = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : foreground;
                 control.FontSize = font;
             }
         }
@@ -466,6 +499,8 @@ internal sealed partial class WorkspaceView
                 double min = Number(row, "min", 0), max = Number(row, "max", 1);
                 slider.Minimum = Math.Min(min, max); slider.Maximum = Math.Max(min, max);
                 slider.TickFrequency = item.Integer ? 1 : Math.Max(0.000001, (max - min) / 1000);
+                slider.SmallChange = slider.TickFrequency;
+                slider.LargeChange = slider.SmallChange * 10;
                 slider.AutoToolTipPrecision = item.Integer ? 0 : Math.Clamp((int)Math.Ceiling(-Math.Log10(slider.TickFrequency)), 0, 6);
                 slider.Value = Number(row, "value", min);
                 break;
@@ -477,7 +512,7 @@ internal sealed partial class WorkspaceView
                 item.ModelValue = value.ValueKind == JsonValueKind.Null ? "" : value.ToString();
                 if (item.Kind == "number" && value.ValueKind == JsonValueKind.Number)
                     item.ModelValue = value.GetDouble().ToString(String(row, "format"), CultureInfo.CurrentCulture);
-                if ((!field.IsKeyboardFocusWithin || Flag(row, "keyCapture")) && field.Text != item.ModelValue)
+                if ((!field.IsKeyboardFocusWithin || item.KeyCapture) && field.Text != item.ModelValue)
                 {
                     RestoreText(item, field);
                 }
@@ -491,12 +526,12 @@ internal sealed partial class WorkspaceView
                 UpdatePaths(canvas, row);
                 break;
             case Border border:
-                border.Background = background;
+                border.Background = item.Rules == null && SystemParameters.HighContrast ? SystemColors.WindowBrush : background;
                 if (border.Child is TextBlock text)
                 {
                     if (name == "hover-help") hoverHint = text; else text.Text = label;
                     text.FlowDirection = Locale.Direction;
-                    text.FontSize = font; text.Foreground = foreground;
+                    text.FontSize = font; text.Foreground = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : foreground;
                     text.TextWrapping = Flag(row, "wrap") ? TextWrapping.Wrap : TextWrapping.NoWrap;
                     text.TextTrimming = Flag(row, "wrap") ? TextTrimming.None : TextTrimming.CharacterEllipsis;
                     text.TextAlignment = align == "center" ? TextAlignment.Center : align == "right" ? TextAlignment.Right : TextAlignment.Left;

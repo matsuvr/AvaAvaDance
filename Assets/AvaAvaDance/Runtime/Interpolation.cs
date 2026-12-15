@@ -88,7 +88,7 @@ namespace AvaAvaDance
             var row = Box(sidebar, "interpolation", "interpolation");
             curveGraph = Box(row, "curve", "curve");
             var tools = Box(row, "interpolation-controls", "interpolation-controls");
-            curveChannel = Choice(tools, BoneChannels.ToArray()); curveChannel.index = 3;
+            curveChannel = Choice(tools, BoneChannels.ToArray(), "補間曲線"); curveChannel.index = 3;
             curveChannel.RegisterValueChangedCallback(_ => RefreshCurveViews());
             var commands = Box(tools, "curve-actions", "row");
             copyCurveButton = Action(commands, "コピー", false, () => { copiedCurve = SelectedCurve(); SyncCurve(); });

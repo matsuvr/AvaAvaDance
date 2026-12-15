@@ -86,7 +86,7 @@ namespace AvaAvaDance
             autoCurve.RemoveFromHierarchy();
             statusLine.rig.Add(autoCurve);
             modeSwitch = Action(statusLine.mode, "モデル編", false, () => ChangeMode(!modelMode));
-            modeField = Choice(statusLine.mode, new[] { SceneModeName });
+            modeField = Choice(statusLine.mode, new[] { SceneModeName }, "モデルを選択");
             modeField.authoredChoiceStart = 1;
             modeField.name = "active-model";
             modeField.RegisterValueChangedCallback(e => ChooseMode(e.newValue));
@@ -97,9 +97,8 @@ namespace AvaAvaDance
             workspacePreset = (WorkspacePreset)settings.preset;
             viewportPercent = settings.viewport;
             inspectorWidth = settings.dock;
-            workspaceChoice = Choice(statusLine.tools, new[] { "Animation", "Pose / IK", "Compact" });
+            workspaceChoice = Choice(statusLine.tools, new[] { "Animation", "Pose / IK", "Compact" }, "Workspace");
             workspaceChoice.name = "workspace-preset";
-            workspaceChoice.tooltip = "Workspace";
             workspaceChoice.index = (int)workspacePreset;
             workspaceChoice.RegisterValueChangedCallback(_ => ChooseWorkspace((WorkspacePreset)workspaceChoice.index));
             Action(statusLine.tools, "Dock", true, () => SelectInspector(inspectorTab, true));
@@ -391,6 +390,17 @@ namespace AvaAvaDance
         {
             Vector2 origin = default;
             float size = 0;
+            splitter.focusable = true;
+            splitter.RegisterCallback<KeyDownEvent>(e => {
+                if (e.modifiers != 0 || splitter.HasPointerCapture(PointerId.mousePointerId)) return;
+                int step = horizontal
+                    ? e.keyCode == KeyCode.UpArrow ? -1 : e.keyCode == KeyCode.DownArrow ? 1 : 0
+                    : e.keyCode == KeyCode.LeftArrow ? 1 : e.keyCode == KeyCode.RightArrow ? -1 : 0;
+                if (step == 0) return;
+                resize(initial() + step * 16);
+                save();
+                e.StopPropagation();
+            });
             splitter.RegisterCallback<PointerDownEvent>(e => {
                 if (e.button != 0) return;
                 origin = e.position; size = initial();

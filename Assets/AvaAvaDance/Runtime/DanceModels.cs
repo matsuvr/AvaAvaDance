@@ -139,7 +139,7 @@ namespace AvaAvaDance
         {
             var order=drawing?drawOrder:calculationOrder;
             ShowDialog(drawing?"モデル描画順":"モデル計算順",out var body);
-            var list=new DropdownField(order.Select(a=>a.label).ToList(),Math.Max(0,order.IndexOf(actor))) { authoredChoiceStart=0 };body.Add(list);
+            var list=new DropdownField(order.Select(a=>a.label).ToList(),Math.Max(0,order.IndexOf(actor))) { authoredChoiceStart=0, tooltip="モデルを選択" };body.Add(list);
             void Move(int step) {
                 int i=list.index,j=Mathf.Clamp(i+step,0,order.Count-1);
                 if(i==j)return;

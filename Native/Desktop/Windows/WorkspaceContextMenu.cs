@@ -58,13 +58,16 @@ internal sealed partial class WorkspaceView
             Language = Locale.Language, FlowDirection = Locale.Direction,
             HorizontalOffset = contextPosition.X, VerticalOffset = contextPosition.Y };
         AutomationProperties.SetAutomationId(menu, "WorkspaceContextMenu");
+        AutomationProperties.SetName(menu, AutomationProperties.GetName(target.Element));
         void Populate(ItemsControl owner, JsonElement rows)
         {
             foreach (var row in rows.EnumerateArray())
             {
                 if (Flag(row, "separator")) { owner.Items.Add(new Separator()); continue; }
-                var entry = new MenuItem { Header = Locale.Message(String(row, "label")), IsEnabled = Flag(row, "enabled", true),
+                string label = Locale.Message(String(row, "label"));
+                var entry = new MenuItem { Header = label.Replace("_", "__"), IsEnabled = Flag(row, "enabled", true),
                     IsChecked = Flag(row, "checked") };
+                AutomationProperties.SetName(entry, label);
                 owner.Items.Add(entry);
                 if (row.TryGetProperty("items", out var nested)) { Populate(entry, nested); continue; }
                 int command = row.GetProperty("command").GetInt32();

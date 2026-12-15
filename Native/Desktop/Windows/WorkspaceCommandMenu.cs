@@ -29,6 +29,7 @@ internal sealed partial class WorkspaceView
         var menu = new ContextMenu { PlacementTarget = anchor.Layout, Placement = PlacementMode.Bottom,
             Language = Locale.Language, FlowDirection = Locale.Direction };
         AutomationProperties.SetAutomationId(menu, "WorkspaceCommandMenu");
+        AutomationProperties.SetName(menu, AutomationProperties.GetName(anchor.Element));
         MenuItem? expanded = null;
         void Populate(ItemsControl parent, JsonElement rows)
         {
@@ -45,11 +46,18 @@ internal sealed partial class WorkspaceView
                     if (at >= 0) header = header.Insert(at, "_");
                 }
                 var entry = new MenuItem { Header = header, IsEnabled = Flag(row, "enabled", true),
-                    IsChecked = Flag(row, "checked"), InputGestureText = String(row, "shortcut") };
+                    IsCheckable = Flag(row, "checkable"), IsChecked = Flag(row, "checked"), InputGestureText = String(row, "shortcut") };
                 AutomationProperties.SetName(entry, label);
+                AutomationProperties.SetAcceleratorKey(entry, entry.InputGestureText);
+                AutomationProperties.SetAccessKey(entry, access);
                 AutomationProperties.SetAutomationId(entry, String(row, "name"));
                 var tip = Locale.Message(String(row, "tip"));
-                if (tip.Length > 0) { entry.ToolTip = tip; ToolTipService.SetShowOnDisabled(entry, true); }
+                if (tip.Length > 0)
+                {
+                    AutomationProperties.SetHelpText(entry, tip);
+                    entry.ToolTip = tip;
+                    ToolTipService.SetShowOnDisabled(entry, true);
+                }
                 parent.Items.Add(entry);
                 if (row.TryGetProperty("items", out var children))
                 {

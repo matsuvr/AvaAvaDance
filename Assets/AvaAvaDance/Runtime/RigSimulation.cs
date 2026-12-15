@@ -35,7 +35,7 @@ namespace AvaAvaDance
 
         void BuildRigControls(WorkspaceNode model)
         {
-            ikList = Choice(model, new[] { "IKなし" });
+            ikList = Choice(model, new[] { "IKなし" }, "IK");
             ikList.RegisterValueChangedCallback(_ => { if (modelMode && CurrentIK!=null) SelectTrack(CurrentIK.Handle.Track); else SyncRigControls(); });
             var row = Box(model, "ik-controls", "row");
             ikOn = new Toggle("ON"); ikOff = new Toggle("OFF");

@@ -98,7 +98,7 @@ namespace AvaAvaDance
                 });
             }
             shadowPanel.Add(new Label("影範囲"));
-            shadowRange = new SliderInt(0, 9999) { showInputField = true }; shadowPanel.Add(shadowRange);
+            shadowRange = new SliderInt(0, 9999) { showInputField = true, tooltip = "セルフ影" }; shadowPanel.Add(shadowRange);
             shadowRange.RegisterValueChangedCallback(e => {
                 var pose = shadowTrack.Current; pose.Range = e.newValue; shadowTrack.Preview(pose); SelectTrack(shadowTrack);
             });

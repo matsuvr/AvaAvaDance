@@ -128,7 +128,7 @@ namespace AvaAvaDance
                 string url=dep.SearchUrl;
                 var link=Action(body,dep.Name==null ? "GUID で Google 検索" : "「"+dep.Name+"」を Google 検索",true,()=>Application.OpenURL(url));
                 link.tooltip=url;
-                var address=new TextField {value=url,isReadOnly=true};
+                var address=new TextField {value=url,isReadOnly=true,tooltip="URL"};
                 address.AddToClassList("dependency-url");body.Add(address);
             }
         }
@@ -139,7 +139,7 @@ namespace AvaAvaDance
             ShowDialog("lilToon の版を指定して導入", out var body);
             body.Add(new Label("現在の版　" + (installedLilToonVersion ?? "未導入")));
             body.Add(new Label("公式 VPM で確認するバージョンを入力してください。例　1.8.3"));
-            var input = new TextField { name = "liltoon-version" };
+            var input = new TextField { name = "liltoon-version", tooltip = "lilToon の版を指定して導入" };
             body.Add(input);
             var row = Box(body, "liltoon-actions", "row");
             Action(row, "キャンセル", true, CloseDialog);

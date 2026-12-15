@@ -43,12 +43,13 @@ internal sealed partial class WorkspaceView
                     {
                         string caption = frame.ToString(CultureInfo.InvariantCulture);
                         label = new TextBlock { Text = caption, FontFamily = new FontFamily("Segoe UI"),
-                            FontSize = 10, Foreground = TimelineDrawing.TickForeground, IsHitTestVisible = false };
+                            FontSize = 10, IsHitTestVisible = false };
                         AutomationProperties.SetName(label, caption);
                         AutomationProperties.SetAutomationId(label, "timeline-tick-" + caption);
                         tickLabels.Add(frame, label);
                         Children.Add(label);
                     }
+                    label.Foreground = TimelineDrawing.Current.text;
                     label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                     SetLeft(label, names + (frame - first) * spacing);
                     SetTop(label, Math.Max(0, (height - label.DesiredSize.Height) / 2));
@@ -64,12 +65,26 @@ internal sealed partial class WorkspaceView
         {
             base.OnRender(drawing);
             if (timelineState is { } state && ActualWidth > 0 && ActualHeight > 0)
-                TimelineDrawing.Draw(drawing, RenderSize, state, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                TimelineDrawing.Current.Draw(drawing, RenderSize, state, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         }
     }
 
-    private static class TimelineDrawing
+    private sealed class TimelineDrawing
     {
+        private static TimelineDrawing? current;
+        private readonly Brush? paper = SystemParameters.HighContrast ? SystemColors.WindowBrush : null;
+        private readonly Brush? ink = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : null;
+
+        internal static TimelineDrawing Current
+        {
+            get
+            {
+                if (current == null || current.paper != (SystemParameters.HighContrast ? SystemColors.WindowBrush : null) ||
+                    current.ink != (SystemParameters.HighContrast ? SystemColors.WindowTextBrush : null))
+                    current = new TimelineDrawing();
+                return current;
+            }
+        }
         private static SolidColorBrush Color(string value)
         {
             var brush = (SolidColorBrush)new BrushConverter().ConvertFromInvariantString(value)!;
@@ -82,18 +97,42 @@ internal sealed partial class WorkspaceView
             pen.Freeze();
             return pen;
         }
-        private static readonly Brush
-            header = Color("#393E45"), text = Color("#B8C2CD"), even = Color("#2B2E33"), odd = Color("#31343A"),
-            active = Color("#334453"), span = Color("#D77C6630"), key = Color("#DE7560"),
-            selected = Color("#FFD77C"), disabled = Color("#8F97A4"), rangeFill = Color("#304FA5B8"),
-            shotA = Color("#365770"), shotB = Color("#675075"), shotC = Color("#466959");
-        private static readonly Pen grid = Stroke(Color("#383C41")), major = Stroke(Color("#4F545C")),
-            bookmark = Stroke(Color("#E7A65B")), playhead = Stroke(Color("#EE646B"), 2),
-            marquee = Stroke(Color("#3F5AA9")), tick = Stroke(Color("#8895A3")),
-            keyTick = Stroke(Color("#E8816D")), frameTick = Stroke(Color("#FFDB90")),
-            cutBorder = Stroke(selected, 2), liveCut = Stroke(Color("#8FE6CF"), 2),
-            physics = Stroke(key), pickedPhysics = Stroke(selected), valuePen = Stroke(Color("#75D4BC"), 2);
-        internal static Brush TickForeground => text;
+        internal readonly Brush text;
+        private readonly Brush header, even, odd, active, span, key, selected, disabled, rangeFill, shotA, shotB, shotC;
+        private readonly Pen grid, major, bookmark, playhead, marquee, tick, keyTick, frameTick, cutBorder, liveCut,
+            physics, pickedPhysics, valuePen;
+
+        private TimelineDrawing()
+        {
+            Brush Fill(string hex) => paper ?? Color(hex);
+            Brush Mark(string hex) => ink ?? Color(hex);
+            header = Fill("#393E45");
+            text = Mark("#FFFFFF");
+            even = Fill("#2B2E33");
+            odd = Fill("#31343A");
+            active = Fill("#334453");
+            span = ink == null ? Color("#D77C6630") : Brushes.Transparent;
+            rangeFill = ink == null ? Color("#304FA5B8") : Brushes.Transparent;
+            key = Mark("#DE7560");
+            selected = Mark("#FFD77C");
+            disabled = Mark("#8F97A4");
+            shotA = Fill("#365770");
+            shotB = Fill("#675075");
+            shotC = Fill("#466959");
+            grid = Stroke(ink == null ? Color("#383C41") : SystemColors.GrayTextBrush, ink == null ? 1 : .5);
+            major = Stroke(Mark("#4F545C"));
+            bookmark = Stroke(Mark("#E7A65B"));
+            playhead = Stroke(Mark("#EE646B"), 2);
+            marquee = Stroke(Mark("#3F5AA9"));
+            tick = Stroke(Mark("#8895A3"));
+            keyTick = Stroke(Mark("#E8816D"));
+            frameTick = Stroke(Mark("#FFDB90"));
+            cutBorder = Stroke(selected, 2);
+            liveCut = Stroke(Mark("#8FE6CF"), 2);
+            physics = Stroke(key);
+            pickedPhysics = Stroke(selected, 2);
+            valuePen = Stroke(Mark("#75D4BC"), 2);
+        }
         internal static int TickStep(double spacing, int frameLimit)
         {
             int step = 5;
@@ -115,7 +154,7 @@ internal sealed partial class WorkspaceView
             return geometry;
         }
 
-        internal static void Draw(DrawingContext d, Size size, JsonElement state, double pixelsPerDip)
+        internal void Draw(DrawingContext d, Size size, JsonElement state, double pixelsPerDip)
         {
             d.PushClip(new RectangleGeometry(new Rect(size)));
             switch (state.GetProperty("kind").GetString())
@@ -132,7 +171,7 @@ internal sealed partial class WorkspaceView
         private static void Vertical(DrawingContext d, Pen pen, double x, double from, double to) =>
             d.DrawLine(pen, new Point(x,from), new Point(x,to));
 
-        private static void Caption(DrawingContext d, string caption, double x, double y, double width, double dpi)
+        private void Caption(DrawingContext d, string caption, double x, double y, double width, double dpi)
         {
             if (width < 8) return;
             var label = new FormattedText(caption, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
@@ -141,7 +180,7 @@ internal sealed partial class WorkspaceView
             d.DrawText(label, new Point(x, y));
         }
 
-        private static void DrawShots(DrawingContext d, Size size, JsonElement state, double dpi)
+        private void DrawShots(DrawingContext d, Size size, JsonElement state, double dpi)
         {
             int first = state.GetProperty("first").GetInt32();
             double names = state.GetProperty("nameWidth").GetDouble(), spacing = state.GetProperty("spacing").GetDouble();
@@ -167,7 +206,7 @@ internal sealed partial class WorkspaceView
             if (head >= names) Vertical(d, playhead, head, 0, size.Height);
         }
 
-        private static void DrawValues(DrawingContext d, Size size, JsonElement state, double dpi)
+        private void DrawValues(DrawingContext d, Size size, JsonElement state, double dpi)
         {
             var samples = state.GetProperty("values");
             if (samples.GetArrayLength() == 0 || size.Height <= 28) return;
@@ -208,7 +247,7 @@ internal sealed partial class WorkspaceView
             Vertical(d, playhead, head, 0, size.Height);
         }
 
-        private static void DrawMaterials(DrawingContext d, Size size, JsonElement state)
+        private void DrawMaterials(DrawingContext d, Size size, JsonElement state)
         {
             bool selectedActor = state.GetProperty("selected").GetBoolean();
             d.DrawRectangle(selectedActor ? active : odd, null, new Rect(size));
@@ -219,13 +258,13 @@ internal sealed partial class WorkspaceView
             for (int i = 0; i < spans.GetArrayLength(); i += 2)
             {
                 double left = X(spans[i].GetInt32()), right = X(spans[i + 1].GetInt32() + 1);
-                d.DrawRectangle(selectedActor ? selected : key, null, new Rect(left, size.Height * .35, Math.Max(2, right - left), size.Height * .3));
+                d.DrawRectangle(selectedActor ? selected : key, null, new Rect(left, size.Height * (selectedActor ? .25 : .35), Math.Max(2, right - left), size.Height * (selectedActor ? .5 : .3)));
             }
             double cursor = X(state.GetProperty("frame").GetInt32()) + spacing / 2;
             if (cursor >= names) Vertical(d, playhead, cursor, 0, size.Height);
         }
 
-        private static void DrawTransport(DrawingContext d, double width, JsonElement s)
+        private void DrawTransport(DrawingContext d, double width, JsonElement s)
         {
             int end = s.GetProperty("end").GetInt32();
             double scale = Math.Max(0,width - 12) / end;
@@ -246,7 +285,7 @@ internal sealed partial class WorkspaceView
             Vertical(d,frameTick,X(s.GetProperty("frame").GetInt32()),0,10);
         }
 
-        private static void DrawSheet(DrawingContext d, Size size, JsonElement s, double dpi)
+        private void DrawSheet(DrawingContext d, Size size, JsonElement s, double dpi)
         {
             int first = s.GetProperty("first").GetInt32(), rows = s.GetProperty("rows").GetInt32();
             int columns = s.GetProperty("columns").GetInt32(), visible = s.GetProperty("availableRows").GetInt32();
@@ -267,7 +306,7 @@ internal sealed partial class WorkspaceView
             {
                 double left = Math.Clamp(X(range[0].GetInt32()) - spacing/2, names, width);
                 double right = Math.Clamp(X(range[1].GetInt32()) + spacing/2, names, width);
-                if (right > left) d.DrawRectangle(rangeFill, null, new Rect(left, 0, right-left, height));
+                if (right > left) d.DrawRectangle(rangeFill, tick, new Rect(left, 1, right-left, Math.Max(0, height - 1)));
             }
 
             int frameLimit=s.GetProperty("frameLimit").GetInt32();
@@ -307,7 +346,7 @@ internal sealed partial class WorkspaceView
                     void Span(double shift)
                     {
                         double a=Math.Clamp(left+shift,names,width), b=Math.Clamp(right+shift,names,width);
-                        if (b>a) d.DrawRectangle(span,null,new Rect(a,y-7,b-a,14));
+                        if (b>a) d.DrawRectangle(span,tick,new Rect(a,y-7,b-a,14));
                     }
                     Span(0);
                     if (move!=0) Span(move*spacing);
@@ -325,6 +364,7 @@ internal sealed partial class WorkspaceView
                         if ((flags&1)==0 && x-previous<3) { at++; continue; }
                         previous=x;
                         bool picked=(flags&3)!=0;
+                        if (picked) d.DrawRectangle(null, pickedPhysics, new Rect(x - 6, y - 6, 12, 12));
                         if ((flags&4)!=0)
                         {
                             var pen=picked ? pickedPhysics : physics;
@@ -334,7 +374,8 @@ internal sealed partial class WorkspaceView
                         else
                         {
                             d.PushTransform(new TranslateTransform(x,y));
-                            d.DrawGeometry((flags&8)!=0 ? disabled : picked ? selected : key,null,diamond);
+                            if ((flags&8)!=0) d.DrawEllipse(disabled,null,new Point(),4,4);
+                            else d.DrawGeometry(picked ? selected : key,null,diamond);
                             d.Pop();
                         }
                         at+=stride;

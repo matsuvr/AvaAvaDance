@@ -14,7 +14,7 @@
             <RowDefinition Height="2.3*"/>
             <RowDefinition Height="*" MaxHeight="260"/>
         </Grid.RowDefinitions>
-        <Rectangle>
+        <Rectangle x:Name="Glow">
             <Rectangle.Fill>
                 <RadialGradientBrush RadiusX="0.66" RadiusY="0.5">
                     <GradientStop Color="#203A49" Offset="0"/>
@@ -35,7 +35,7 @@
                         </TransformGroup>
                     </Image.RenderTransform>
                 </Image>
-                <TextBlock Text="AvaAvaDance" Margin="0,18,0,0" HorizontalAlignment="Center"
+                <TextBlock x:Name="Brand" Text="AvaAvaDance" Margin="0,18,0,0" HorizontalAlignment="Center"
                            FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="35" Foreground="#F1F7FA"/>
                 <TextBlock x:Name="Activity" Margin="0,11,0,0" HorizontalAlignment="Center"
                            AutomationProperties.AutomationId="StartupActivity" FontSize="13" Foreground="#BCD0DC"/>

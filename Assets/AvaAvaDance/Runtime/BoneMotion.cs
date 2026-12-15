@@ -35,7 +35,7 @@ namespace AvaAvaDance
         void BuildBoneControls(WorkspaceNode parent)
         {
             bone = Panel(parent, "bone", "ボーン操作");
-            boneList = Choice(bone, new[] { "ボーンなし" });
+            boneList = Choice(bone, new[] { "ボーンなし" }, "ボーン");
             boneList.RegisterValueChangedCallback(_ =>
             {
                 if (boneList.index >= 0 && boneList.index < actor.bones.Count) SelectTrack(actor.bones[boneList.index].Track);

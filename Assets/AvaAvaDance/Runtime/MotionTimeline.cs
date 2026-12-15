@@ -82,11 +82,11 @@ namespace AvaAvaDance
             var row = Box(transportBar, "frame-row", "row", "frame-nav");
             Action(row, "|<", true, () => SetFrame(0)).tooltip = "先頭フレーム";
             Action(row, ".<", true, () => JumpKey(false)).tooltip = "前の登録キー";
-            Action(row, "<", true, () => SetFrame(frame - 1));
+            Action(row, "<", true, () => SetFrame(frame - 1)).tooltip = "前のフレーム";
             frameField = new IntegerField("現在フレーム") { name = "current-frame", isDelayed = true, tooltip = "表示中のフレーム。数値を確定するとその位置に移動します。" };
             row.Add(frameField);
             frameField.RegisterValueChangedCallback(e => SetFrame(e.newValue));
-            Action(row, ">", true, () => SetFrame(frame + 1));
+            Action(row, ">", true, () => SetFrame(frame + 1)).tooltip = "次のフレーム";
             Action(row, ">.", true, () => JumpKey(true)).tooltip = "次の登録キー";
             Action(row, ">|", true, () => SetFrame(LastFrame())).tooltip = "最終登録フレーム";
 
@@ -145,7 +145,7 @@ namespace AvaAvaDance
             shotLane.RegisterCallback<WheelEvent>(ScrollTimeline);
             var scroll = Box(sidebar, "time-scroll", "row");
             Action(scroll, "現フレーム", true, () => SetFirstFrame(frame - VisibleColumns / 2));
-            horizontal = new SliderInt(0, MaxFrame) { value = 0 };
+            horizontal = new SliderInt(0, MaxFrame) { value = 0, tooltip = "タイムラインの先頭フレーム" };
             scroll.Add(horizontal);
             horizontal.RegisterValueChangedCallback(e => SetFirstFrame(e.newValue));
             var edit = Box(tools, "key-edit", "row");
@@ -158,7 +158,7 @@ namespace AvaAvaDance
             rangeEnd = new IntegerField { isDelayed = true, tooltip = "選択終了フレーム" };
             range.Add(rangeStart); range.Add(new Label("～")); range.Add(rangeEnd);
             var scope = Box(tools, "key-scope", "row");
-            rangeScope = Choice(scope, new[] { "選択行", "全ての行" });
+            rangeScope = Choice(scope, new[] { "選択行", "全ての行" }, "範囲選択");
             Action(scope, "範囲選択", true, () => {
                 SelectKeys(rangeStart.value, rangeEnd.value, rangeScope.index == 1);
                 RememberTimeRange(rangeStart.value, rangeEnd.value);

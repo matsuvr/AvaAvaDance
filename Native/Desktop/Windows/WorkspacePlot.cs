@@ -1,11 +1,22 @@
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Media;
 
 namespace AvaAvaDance.Desktop;
 
 internal sealed class WorkspacePlot : FrameworkElement
 {
+    protected override AutomationPeer? OnCreateAutomationPeer() =>
+        string.IsNullOrEmpty(AutomationProperties.GetName(this)) ? null : new PlotPeer(this);
+
+    private sealed class PlotPeer(WorkspacePlot owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Image;
+        protected override string GetClassNameCore() => nameof(WorkspacePlot);
+    }
+
     private JsonElement plot;
     private static Pen Stroke(byte r, byte g, byte b, double thickness = 1, byte alpha = 255)
     {
@@ -57,7 +68,8 @@ internal sealed class WorkspacePlot : FrameworkElement
                     var end = new Point(24 + 17 * axis[0].GetDouble(), 24 + 17 * axis[1].GetDouble());
                     var pen = axisPens[index++];
                     drawing.DrawLine(pen, origin, end);
-                    drawing.DrawEllipse(pen.Brush, null, end, 2.5, 2.5);
+                    if (index == 1) drawing.DrawRectangle(pen.Brush, null, new Rect(end.X - 2.5, end.Y - 2.5, 5, 5));
+                    else drawing.DrawEllipse(index == 2 ? pen.Brush : null, pen, end, 2.5, 2.5);
                 }
                 break;
         }
@@ -146,7 +158,10 @@ internal sealed class WorkspacePlot : FrameworkElement
             if (joint.GetArrayLength() >= 6) drawing.DrawLine(pens.link, position, PointAt(joint, 4));
             bool selected = joint[2].GetBoolean();
             double radius = selected ? 5 : 3.5;
-            drawing.DrawEllipse(null, selected ? pens.selected : pens.marker, position, radius, radius);
+            if (joint[3].GetString() == "ik")
+                drawing.DrawRectangle(null, selected ? pens.selected : pens.marker, new Rect(position.X - radius, position.Y - radius, radius * 2, radius * 2));
+            else drawing.DrawEllipse(null, selected ? pens.selected : pens.marker, position, radius, radius);
+            if (joint[3].GetString() == "dynamic") drawing.DrawEllipse(pens.marker.Brush, null, position, 1.5, 1.5);
         }
     }
 
@@ -154,6 +169,7 @@ internal sealed class WorkspacePlot : FrameworkElement
     {
         double header = plot.GetProperty("header").GetDouble();
         bool floating = header > 0;
+        var waveform = SystemParameters.HighContrast ? new Pen(SystemColors.WindowTextBrush, 1) : floating ? floatingInk : waveInk;
         double mid = (ActualHeight + header) / 2;
         double scale = floating ? Math.Max(1, (ActualHeight - header) * .46) : ActualHeight * .48;
         double spacing = plot.GetProperty("spacing").GetDouble(), gutter = plot.GetProperty("gutter").GetDouble();
@@ -165,7 +181,7 @@ internal sealed class WorkspacePlot : FrameworkElement
             double min = samples.Current.GetDouble();
             if (!samples.MoveNext()) break;
             double x = gutter + (column + .5) * spacing;
-            drawing.DrawLine(floating ? floatingInk : waveInk, new Point(x, mid - samples.Current.GetDouble() * scale),
+            drawing.DrawLine(waveform, new Point(x, mid - samples.Current.GetDouble() * scale),
                 new Point(x, mid - min * scale));
             column += step;
         }
@@ -178,6 +194,7 @@ internal sealed class WorkspacePlot : FrameworkElement
 
     private void Curves(DrawingContext drawing)
     {
+        var line = SystemParameters.HighContrast ? new Pen(SystemColors.WindowTextBrush, 2) : curvePen;
         if (plot.TryGetProperty("first", out var startFrame))
         {
             int first = startFrame.GetInt32();
@@ -210,9 +227,9 @@ internal sealed class WorkspacePlot : FrameworkElement
                 path.BezierTo(a, b, to, true, true);
             }
             curve.Freeze();
-            drawing.DrawGeometry(null, curvePen, curve);
-            drawing.DrawEllipse(curvePen.Brush, null, a, 3, 3);
-            drawing.DrawEllipse(curvePen.Brush, null, b, 3, 3);
+            drawing.DrawGeometry(null, line, curve);
+            drawing.DrawEllipse(line.Brush, null, a, 3, 3);
+            drawing.DrawRectangle(line.Brush, null, new Rect(b.X - 3, b.Y - 3, 6, 6));
         }
     }
 }

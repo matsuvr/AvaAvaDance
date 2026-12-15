@@ -8,7 +8,7 @@ namespace AvaAvaDance.Desktop;
 
 internal partial class StartupSplash : UserControl
 {
-    public static Color BaseColor { get; } = Color.FromRgb(12, 24, 33);
+    public static Color BaseColor => SystemParameters.HighContrast ? SystemColors.WindowColor : Color.FromRgb(12, 24, 33);
 
     internal UnitySplashHost EngineSurface => PlayerSurface;
 
@@ -19,6 +19,11 @@ internal partial class StartupSplash : UserControl
         Language = locale.Language;
         Activity.FlowDirection = locale.Direction;
         Activity.Text = locale.Text("起動中…");
+        if (SystemParameters.HighContrast)
+        {
+            Glow.Visibility = Visibility.Collapsed;
+            Brand.Foreground = Activity.Foreground = SystemColors.WindowTextBrush;
+        }
         AutomationProperties.SetName(this, locale.Text("AvaAvaDance を起動しています"));
         AutomationProperties.SetName(PlayerSurface, locale.Text("Unity Player スプラッシュスクリーン"));
         Loaded += (_, _) => Animate();

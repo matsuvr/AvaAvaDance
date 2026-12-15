@@ -296,7 +296,7 @@ namespace AvaAvaDance
             var before = viewOptions.trace?.configured == true ? viewOptions.trace : null;
             var settings = before ?? new TraceSettings();
             var layouts = new List<string> { "背景として出力", "半透明で重ねる", "左に動画・右に作品" };
-            var layout = new DropdownField { choices = layouts, value = layouts[Mathf.Clamp(settings.mode, 0, 2)] };
+            var layout = new DropdownField { choices = layouts, tooltip = "撮影プレビュー", value = layouts[Mathf.Clamp(settings.mode, 0, 2)] };
             var start = new IntegerField("動画の開始フレーム") { value = settings.start };
             var alpha = new Slider("重ね表示の濃さ", 0, 1) { value = settings.opacity, showInputField = true };
             body.Add(layout); body.Add(start); body.Add(alpha);

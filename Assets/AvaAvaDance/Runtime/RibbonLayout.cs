@@ -70,7 +70,9 @@ namespace AvaAvaDance
             void Tool(string id,string label,System.Action action,System.Func<bool> enabled=null)=>
                 transportDefaults.Add((id,label,ProfileAction(transport,label,action,enabled)));
             Tool("model","モデル読込",PickPackage);Tool("register","登録",RegisterSelection,()=>selectedTrack!=null);
-            Tool("start","|◀",()=>SetFrame(0));Tool("previous","‹ キー",()=>JumpKey(false));
+            Tool("start","|◀",()=>SetFrame(0));
+            transportDefaults.Last().button.tooltip = "先頭フレーム";
+            Tool("previous","‹ キー",()=>JumpKey(false));
             transportDefaults.Last().button.tooltip = "前の登録キー";
             Tool("play","▶ 再生",TogglePlayback);
             transportPlayButton = transportDefaults.Last().button;

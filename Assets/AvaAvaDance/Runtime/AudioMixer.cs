@@ -134,7 +134,7 @@ namespace AvaAvaDance
             body.Add(new Label("主音声は再生パネルで調整できます。追加した音声はそれぞれの位置・音量で再生、書き出しします。"));
             var choices = mixTracks.Select((t,i) => (i+1) + "　" + t.clip.name).ToList();
             if (choices.Count > 0) {
-                var choice = new DropdownField { choices = choices, value = choices[0] }; body.Add(choice);
+                var choice = new DropdownField { choices = choices, value = choices[0], tooltip = "オーディオ" }; body.Add(choice);
                 var start = new IntegerField("開始フレーム"); body.Add(start);
                 var gain = new Slider("トラック音量", 0, 1) { showInputField = true }; body.Add(gain);
                 int Index() => choices.IndexOf(choice.value);
@@ -168,7 +168,7 @@ namespace AvaAvaDance
             ShowDialog("WAVから口の開閉を生成", out var body);
             var names = tracks.Select(MorphName).ToList();
             var preferred = names.Find(n => new[] { "あ", "aa", "a", "vrc.v_aa" }.Contains(n, StringComparer.OrdinalIgnoreCase));
-            var mouth = new DropdownField { choices = names, value = preferred ?? names[0] };
+            var mouth = new DropdownField { choices = names, value = preferred ?? names[0], tooltip = "表情" };
             var level = new Slider("感度", 1, 12) { value = 5, showInputField = true };
             body.Add(mouth); body.Add(level);
             body.Add(new Label("話し声や歌声だけのWAVを選んでください。現在フレームから、声の強さを選んだ口形のキーにします。"));

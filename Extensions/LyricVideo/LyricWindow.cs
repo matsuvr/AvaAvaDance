@@ -68,10 +68,10 @@ namespace Ava.LyricVideo
         public Task CloseAsync() { Dispose(); return Task.CompletedTask; }
         public void Dispose() => openForm?.Dispose();
 
-        void Add(int id, string kind, string label)
+        void Add(int id, string kind, string label, string accessibleName = null)
         {
             var field = new DesktopFormControl { Id = id, Name = "lyric-" + id, Kind = kind,
-                Text = label, MaxLength = id == Words ? 4096 : 0,
+                Text = label, AccessibleName = accessibleName, MaxLength = id == Words ? 4096 : 0,
                 Hit = kind != "label" || id >= Header && id < Header + Columns || id >= Cell && id < Cell + Columns };
             fields.Add(id, field);
             desktop.Controls.Add(field);
@@ -87,11 +87,11 @@ namespace Ava.LyricVideo
 
         void Build()
         {
-            Add(Layer, "choice", "");
+            Add(Layer, "choice", "", "レイヤー");
             Add(AddLayer, "button", "レイヤー追加");
             Add(DeleteLayer, "button", "レイヤー削除");
             Add(Undo, "button", "元に戻す"); Add(Redo, "button", "やり直す");
-            Add(FrameLabel, "label", "フレーム"); Add(Frame, "text", "");
+            Add(FrameLabel, "label", "フレーム"); Add(Frame, "text", "", "フレーム");
             Add(Jump, "button", "移動"); Add(Previous, "button", "前のキー");
             Add(Next, "button", "次のキー");
             for (int i = 0; i < Columns; i++)
@@ -100,12 +100,12 @@ namespace Ava.LyricVideo
                 Add(Cell + i, "label", "");
             }
             Add(Caption, "label", "歌詞　Enterで登録・Shift+Enterで改行・空欄で非表示");
-            Add(Words, "multiline", "");
+            Add(Words, "multiline", "", Text(Caption));
             Add(FontLabel, "label", "フォント");
-            Add(FontChoice, "choice", "");
+            Add(FontChoice, "choice", "", Text(FontLabel));
             for (int i = 0; i < labels.Length; i++)
             {
-                Add(60 + i, "label", labels[i]); Add(X + i, "text", "");
+                Add(60 + i, "label", labels[i]); Add(X + i, "text", "", labels[i]);
             }
             Add(Put, "button", "登録"); Add(DeleteKey, "button", "このキーを削除");
             Add(Placement, "button", "3D配置");
@@ -162,7 +162,10 @@ namespace Ava.LyricVideo
             {
                 int at = First + i;
                 Text(Header + i, at > view.Limit ? "" : at == view.Frame ? "[" + at + "]" : at.ToString());
-                Text(Cell + i, at > view.Limit ? "" : Array.BinarySearch(view.Keys, at) >= 0 ? "◆" : "·");
+                bool keyed = Array.BinarySearch(view.Keys, at) >= 0;
+                Text(Cell + i, at > view.Limit ? "" : keyed ? "◆" : "·");
+                fields[Header + i].AccessibleName = "フレーム " + at + (at == view.Frame ? " 選択中" : "");
+                fields[Cell + i].AccessibleName = "フレーム " + at + (keyed ? " 登録済み" : " 未登録");
                 Enable(Header + i, view.Editable && at <= view.Limit);
                 Enable(Cell + i, view.Editable && at <= view.Limit);
             }
@@ -240,7 +243,7 @@ namespace Ava.LyricVideo
                 return;
             }
             if (id == Words && action == "submit") { WriteKey(LyricAction.Put, view.Frame); return; }
-            if (action == "input" && clicks > 1 && id >= Cell && id < Cell + Columns)
+            if ((action == "activate" || action == "input" && clicks > 1) && id >= Cell && id < Cell + Columns)
             {
                 int at = First + id - Cell;
                 if (view.Mmm) WriteKey(LyricAction.Put, at); else Send(LyricAction.Seek, at);

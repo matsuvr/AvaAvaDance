@@ -90,7 +90,7 @@ namespace AvaAvaDance
                     ["name"] = "preview", ["id"] = previewWindowId, ["title"] = "AvaAvaDance プレビュー", ["language"] = workspaceLanguage,
                     ["width"] = size.x, ["height"] = size.y, ["top"] = previewTop,
                     ["nodes"] = new JArray(new JObject {
-                        ["id"] = previewWindowId, ["kind"] = "viewport", ["bounds"] = bounds, ["clip"] = bounds,
+                        ["id"] = previewWindowId, ["kind"] = "viewport", ["bounds"] = bounds, ["clip"] = bounds, ["accessibleName"] = "撮影プレビュー",
                         ["enabled"] = active == root, ["hit"] = active == root, ["background"] = "#FF24272B", ["color"] = "#FFFFFFFF"
                     })
                 };
@@ -167,6 +167,17 @@ namespace AvaAvaDance
                 DropdownField d => d.label, Slider s => s.label, SliderInt i => i.label, _ => null
             };
             if (!string.IsNullOrEmpty(fieldLabel)) node["fieldLabel"] = node["accessibleName"] = fieldLabel;
+            if (e == viewport) node["accessibleName"] = "編集ビュー";
+            if (e == modal) node["accessibleName"] = e.Q<Label>("dialog-title")?.text;
+            if (e == importDialog || e is RadioButtonGroup) node["accessibleName"] = "読み込むアバターを選択";
+            if (e is Button && e.Children().FirstOrDefault() is RibbonGlyph icon) node["accessibleName"] = icon.Key;
+            if (e == timeline || e.name == "floating-timeline") node["accessibleName"] = "タイムライン";
+            if (e == waveform || e.name == "floating-wave") node["accessibleName"] = "オーディオ";
+            if (e.ClassListContains("attribute-key"))
+                node["keyTarget"] = e.parent[0] is FloatField attribute ? attribute.label : "画角";
+            if (e == transportPlayButton) node["shortcut"] = ActiveShortcut(McpCommandId(Command.PlayStop), mainKeyArea);
+            if (e == undoButton) node["shortcut"] = ActiveShortcut(McpCommandId(Command.UndoKeys), mainKeyArea);
+            if (e == redoButton) node["shortcut"] = ActiveShortcut(McpCommandId(Command.RedoKeys), mainKeyArea);
             if (e is ILabeledBinding labeled && labeled.LabelWidth is float labelWidth) node["labelWidth"] = labelWidth;
             if (e is ScrollView scroll)
             {
@@ -254,7 +265,8 @@ namespace AvaAvaDance
             {
                 row["command"] = (int)entry.Id;
                 row["enabled"] = Available(entry.Id);
-                row["checked"] = commands.TryGetValue(entry.Id, out var binding) && binding.Checked?.Invoke() == true;
+                row["checkable"] = commands.TryGetValue(entry.Id, out var binding) && binding.Checked != null;
+                row["checked"] = binding?.Checked?.Invoke() == true;
                 row["shortcut"] = ActiveShortcut(McpCommandId(entry.Id), mainKeyArea);
                 row["tip"] = Available(entry.Id) ? MenuKeyHint(entry) : CommandRequirement(entry.Id);
             }

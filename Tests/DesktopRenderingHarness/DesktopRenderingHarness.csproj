@@ -24,6 +24,7 @@
     <EmbeddedResource Include="../../Native/Desktop/Windows/Localization/WorkspaceStrings.json" LogicalName="WorkspaceStrings.json" />
     <Compile Include="../../Native/Desktop/Windows/PixelConversion.cs" Link="PixelConversion.cs" />
     <Compile Include="../../Native/Desktop/Windows/WorkspaceView.cs" Link="WorkspaceView.cs" />
+    <Compile Include="../../Native/Desktop/Windows/WorkspaceAccessibility.cs" Link="WorkspaceAccessibility.cs" />
     <Compile Include="../../Native/Desktop/Windows/WorkspaceInput.cs" Link="WorkspaceInput.cs" />
     <Compile Include="../../Native/Desktop/Windows/WorkspaceContextMenu.cs" Link="WorkspaceContextMenu.cs" />
     <Compile Include="../../Native/Desktop/Windows/EngineBridge.cs" Link="EngineBridge.cs" />

@@ -106,6 +106,7 @@ namespace Ava.SurfaceEffects
             for(int i=0;i<actions.Length;i++)Button(actions[i].Item1,actions[i].Item2,i%columns,4+i/columns*27);
             Add(SkipValidation,"toggle","検証をスキップ",8+3*width,31,width,true,skipValidation);
             Add(Target,"choice",target,8,60,2*width);
+            form.Controls.Last().AccessibleName="適用先";
             form.Controls.Last().Choices=targets.Select(t=>t.id).ToArray();
             form.Controls.Last().ChoiceLabels=targets.Select(t=>t.label).ToArray();
             Add(1004,"label",message,10+2*width,60,2*width-4);
@@ -119,6 +120,7 @@ namespace Ava.SurfaceEffects
                 string path=entry?.mode=="effect"?entry.path:entry?.mode=="none"?"効果なし":supplied?.path??"既定の割当を使用";
                 Add(FirstRow+i*2,"toggle",row.name,8,y,2*width-2,true,selectedKeys.Contains(row.key));
                 Add(FirstRow+i*2+1,"toggle",path,8+2*width,y,2*width,true,entry?.visible!=false);
+                form.Controls.Last().AccessibleName=row.name+"　表示　"+path;
             }
             bool any=selectedKeys.Count>0;
             Button(Select,"ファイル選択",0,h-84,any);Button(Clear,"解除",1,h-84,any);

@@ -299,6 +299,8 @@ namespace AvaAvaDance
 
         void MainMenuKey(KeyDownEvent e)
         {
+            if (e.target?.ClassListContains("workspace-splitter") == true && e.modifiers == 0 &&
+                e.keyCode is KeyCode.UpArrow or KeyCode.DownArrow or KeyCode.LeftArrow or KeyCode.RightArrow) return;
             if (importDialog != null && modal == null) return;
             var key = e.keyCode;
             if (suppressedKeys.Contains(key)) { e.StopImmediatePropagation(); e.PreventDefault(); return; }

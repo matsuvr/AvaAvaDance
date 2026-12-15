@@ -155,9 +155,9 @@ namespace AvaAvaDance
             var row = Box(parent, "buttons", "row");
             foreach (var name in names) Action(row, name, false);
         }
-        private static DropdownField Choice(WorkspaceNode parent, string[] choices)
+        private static DropdownField Choice(WorkspaceNode parent, string[] choices, string description)
         {
-            var field = new DropdownField(new List<string>(choices), 0);
+            var field = new DropdownField(new List<string>(choices), 0) { tooltip = description };
             if (choices.Length == 1) field.SetEnabled(false);
             parent.Add(field); return field;
         }

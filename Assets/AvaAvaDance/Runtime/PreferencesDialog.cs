@@ -110,7 +110,7 @@ namespace AvaAvaDance
         {
             body.Add(new Label("ボーンの位置単位") { name = "preferences-section-title" });
             int saved = BonePositionUnit == 1 ? 1 : 0;
-            var unit = new DropdownField(new List<string> { "0.1 m", "1 m" }, saved) { name = "preferences-bone-unit" };
+            var unit = new DropdownField(new List<string> { "0.1 m", "1 m" }, saved) { name = "preferences-bone-unit", tooltip = "ボーンの位置単位" };
             body.Add(unit);
             return () =>
             {

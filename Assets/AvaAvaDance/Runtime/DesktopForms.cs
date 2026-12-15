@@ -92,6 +92,7 @@ namespace AvaAvaDance
                         ["fontSize"] = 12, ["wrap"] = c.Kind == "multiline", ["align"] = c.Hit && c.Kind == "label" ? "center" : "left",
                         ["value"] = c.Kind == "toggle" ? new JValue(c.Checked) : new JValue(c.Text), ["readOnly"] = c.ReadOnly, ["maxLength"] = c.MaxLength
                     };
+                    if (!string.IsNullOrEmpty(c.AccessibleName)) node["accessibleName"] = c.AccessibleName;
                     if (c.Choices != null) node["choices"] = new JArray(c.Choices);
                     if (c.ChoiceLabels != null) node["choiceLabels"] = new JArray(c.ChoiceLabels);
                     nodes.Add(node);

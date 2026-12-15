@@ -36,7 +36,7 @@ namespace AvaAvaDance
             ProfileAction(quickAccess, "元に戻す", () => ApplyHistory(false), () => undo.Count > 0);
             ProfileAction(quickAccess, "やり直し", () => ApplyHistory(true), () => redo.Count > 0);
             var rig = Box(bar, "rig-toggles", "row");
-            ProfileAction(rig, "L/G", ToggleCoordinateSpace);
+            ProfileAction(rig, "L/G", ToggleCoordinateSpace).tooltip = "ローカル / ワールド";
             ProfileAction(rig, "Bones", ToggleMarkers);
             ProfileAction(rig, "IK", ToggleHandles);
             ProfileAction(rig, "Handles", ToggleExtendedHandles);
@@ -62,7 +62,6 @@ namespace AvaAvaDance
             var button = Action(parent, label, true, () => {
                 if (!importing && !exporting && modal == null && importDialog == null && (available == null || available())) action();
             });
-            button.focusable = false;
             if (parent == quickAccess || ribbonTools != null && (parent == ribbonTools || ribbonTools.Contains(parent)))RibbonIcon(button,label);
             ribbonActions.Add((button, available));return button;
         }
@@ -84,9 +83,9 @@ namespace AvaAvaDance
             for (int i = 0; i < categories.Length; i++)
             {
                 int tab = i;
-                Action(ribbonTabs, categories[i], true, () => SelectRibbonTab(tab)).focusable = false;
+                Action(ribbonTabs, categories[i], true, () => SelectRibbonTab(tab));
             }
-            Action(ribbonTabs, "折りたたみ", true, ToggleShelf).focusable = false;
+            Action(ribbonTabs, "折りたたみ", true, ToggleShelf);
             SelectRibbonTab(Mathf.Clamp(WorkspacePreferences.GetInt("Workspace.ShelfTab", 0),0,categories.Length-1));
             workspace.schedule.Execute(RefreshRibbonActions).Every(125);
         }

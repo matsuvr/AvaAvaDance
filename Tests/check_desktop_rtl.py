@@ -113,10 +113,13 @@ def exercise_lyrics(api, pid, layout, directory, evidence, locale, hid_driver):
 
     undo = field.root.child_window(auto_id="lyric-13")
     assert field.focused() and not undo.wrapper_object().is_enabled(), "Typing Arabic registered lyrics or moved focus"
+    assert snapshot(api) == baseline, "Arabic input triggered a workspace action before registration"
     field.press(ENTER)
     wait_for("registered Arabic lyric key", lambda: undo.wrapper_object().is_enabled())
     field.check("registered Arabic lyrics", expected)
-    assert snapshot(api) == baseline, "Arabic input triggered an unrelated workspace action"
+    registered = snapshot(api)
+    expected_state = {**baseline, "undo": baseline["undo"] + 1, "redo": 0}
+    assert registered == expected_state, f"Expected one lyric edit at the same frame: {expected_state}, got {registered}"
     close_panel(field.hwnd)
 
     reopened = open_lyrics()

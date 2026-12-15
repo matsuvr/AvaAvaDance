@@ -132,7 +132,7 @@ namespace AvaAvaDance
         void BuildAccessories(WorkspaceNode bottom)
         {
             accessory=Panel(bottom,"accessory","アクセサリ操作");
-            propList=Choice(accessory,new[]{"アクセサリ未読込"});
+            propList=Choice(accessory,new[]{"アクセサリ未読込"}, "アクセサリ操作");
             propList.RegisterValueChangedCallback(e=>{
                 var prop=props.Find(p=>p.Data.name==e.newValue); if(prop!=null)SelectTrack(prop.Track);
             });
@@ -146,7 +146,7 @@ namespace AvaAvaDance
             propLyrics.name = "prop-lyrics";
             propVisible=new Toggle("表示");accessory.Add(propVisible);
             propVisible.RegisterValueChangedCallback(e=>EditProp(p=>{p.Hidden=!e.newValue;return p;}));
-            propParent=Choice(accessory,SceneParents);
+            propParent=Choice(accessory,SceneParents, "外部親");
             propParent.name = "prop-parent";
             propParent.tooltip = "親を変更（現在の位置と向きを維持）";
             propParent.authoredChoiceStart=SceneParents.Length;
@@ -721,7 +721,7 @@ namespace AvaAvaDance
         void ShowAccessoryEdit()
         {
             ShowDialog("アクセサリ編集",out var body);
-            var list=new DropdownField(props.Select(p=>p.Data.name).ToList(),Math.Max(0,props.IndexOf(activeProp))) { authoredChoiceStart=0 };body.Add(list);
+            var list=new DropdownField(props.Select(p=>p.Data.name).ToList(),Math.Max(0,props.IndexOf(activeProp))) { authoredChoiceStart=0, tooltip="アクセサリ操作" };body.Add(list);
             void Move(int step) {
                 int i=list.index,j=Mathf.Clamp(i+step,0,props.Count-1);if(i==j)return;
                 var prop = props[i];

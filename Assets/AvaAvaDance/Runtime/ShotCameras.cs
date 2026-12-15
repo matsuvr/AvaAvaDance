@@ -176,7 +176,7 @@ namespace AvaAvaDance
             if (!CanEditCuts) return;
             ShowDialog("撮影カメラとカット", out var body);
             var names = new List<string> { "カメラ A", "カメラ B", "カメラ C" };
-            var choice = new DropdownField { choices = names, value = names[CameraIndex(EditingCamera)] };
+            var choice = new DropdownField { choices = names, tooltip = "カメラを変更", value = names[CameraIndex(EditingCamera)] };
             body.Add(choice);
             body.Add(new Label("各カメラの位置・回転・画角をタイムラインで編集できます。切替キーを登録したフレームから、そのカメラを撮影に使います。"));
             void SelectCamera(bool cut) {

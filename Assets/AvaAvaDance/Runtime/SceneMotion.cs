@@ -64,7 +64,7 @@ namespace AvaAvaDance
             });
             lens.Add(new Label("FOV (°)"));
             var fieldRow = Box(lens, "field-of-view", "row", "camera-attribute");
-            fov = new SliderInt(1, 135) { showInputField = true, name = "camera-fov" };
+            fov = new SliderInt(1, 135) { showInputField = true, name = "camera-fov", tooltip = "画角" };
             fieldRow.Add(fov);
             fieldOfViewMark = Action(fieldRow, "◇", true, () => RegisterKey(EditingCamera));
             fieldOfViewMark.name = "key-camera-pose";

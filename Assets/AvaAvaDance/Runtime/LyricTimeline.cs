@@ -234,7 +234,7 @@ namespace AvaAvaDance
             StopPlayback();
             ShowDialog("リリックを配置", out var body);
             int index = layers.FindIndex(t => t == selectedTrack || t.Id == activeProp?.Data.lyricId);
-            var choice = new DropdownField(layers.Select(t => t.Name).ToList(), Math.Max(0, index)) { authoredChoiceStart = 0 };
+            var choice = new DropdownField(layers.Select(t => t.Name).ToList(), Math.Max(0, index)) { authoredChoiceStart = 0, tooltip = "レイヤー" };
             body.Add(choice);
             Action(body, "配置して編集", true, () => {
                 var layer = layers[choice.index];

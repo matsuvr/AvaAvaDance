@@ -26,7 +26,7 @@ namespace Ava.Extensions
     public sealed class DesktopFormControl
     {
         public int Id, X, Y, Width, Height, MaxLength;
-        public string Kind, Name, Text = "";
+        public string Kind, Name, Text = "", AccessibleName;
         public bool Enabled = true, Hit = true;
         public bool Checked, ReadOnly;
         public string[] Choices, ChoiceLabels;

@@ -117,7 +117,13 @@ def check(app, player, output):
     def control(number):
         return root.child_window(auto_id=f"lyric-{number}").wrapper_object()
     def text(number):
-        return control(number).element_info.name
+        element = control(number)
+        return element.selected_text() if number in (10, 33) else element.element_info.name
+    def selected(frame):
+        return text(100 + frame % 10) == f"フレーム {frame} 選択中"
+    def key_state(frame, registered):
+        status = "登録済み" if registered else "未登録"
+        return text(120 + frame % 10) == f"フレーム {frame} {status}"
     def write(number, value):
         control(number).iface_value.SetValue(value)
     def click(number):
@@ -146,7 +152,14 @@ def check(app, player, output):
         return box and max(abs(a - b) for a, b in zip(box, expected)) <= 2
 
     def choose_font(name):
-        control(33).select(name)
+        choice = control(33)
+        def font_item():
+            choice.expand()
+            return next(iter(choice.children(title=name)), None)
+        try:
+            until(font_item, f"lyric font option {name}").iface_selection_item.Select()
+        finally:
+            choice.collapse()
         until(lambda: text(33) == name, f"select lyric font {name}")
 
     def blue_width():
@@ -157,7 +170,7 @@ def check(app, player, output):
         until(lambda: text(52) == "3D配置", "lyric window")
         write(31, "空に光る"); write(44, "0033FF"); write(41, "30")
         click(1)
-        until(lambda: text(126) == "◆" and color_pixels(camera(), "blue"), "screen lyric registered")
+        until(lambda: key_state(6, True) and color_pixels(camera(), "blue"), "screen lyric registered")
         win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
         until(lambda: not find_window(), "close screen lyric editor")
         fixed = blue_in_gate()
@@ -272,14 +285,14 @@ def check(app, player, output):
         app.call("command", id="ava.lyric-video.edit")
         window = until(find_window, "inspect lyric after insertion")
         root = Desktop(backend="uia").window(handle=window)
-        until(lambda: text(126) == "·" and text(127) == "◆", "ripple lyric from 6 to 7")
+        until(lambda: key_state(6, False) and key_state(7, True), "ripple lyric from 6 to 7")
         app.call("transport", action="undo")
-        until(lambda: text(126) == "◆" and text(127) == "·", "undo lyric ripple")
+        until(lambda: key_state(6, True) and key_state(7, False), "undo lyric ripple")
         app.call("transport", action="redo")
-        until(lambda: text(126) == "·" and text(127) == "◆", "redo lyric ripple")
+        until(lambda: key_state(6, False) and key_state(7, True), "redo lyric ripple")
         app.call("transport", action="undo")
         app.call("transport", action="seek", frame=6)
-        until(lambda: text(106) == "[6]" and control(31).iface_value.CurrentValue == "空に光る星",
+        until(lambda: selected(6) and control(31).iface_value.CurrentValue == "空に光る星",
               "restore placed lyric text at its original time")
         win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
         until(lambda: not find_window(), "close lyric editor after insertion")
@@ -327,21 +340,24 @@ def check(app, player, output):
         return
 
     until(lambda: text(51).startswith("MMM"), "native lyric controls")
-    until(lambda: text(102) == "[2]", "empty native lyric cell sets the property editor frame")
-    assert text(122) == "·", text(122)
+    assert control(31).element_info.name.startswith("歌詞")
+    assert control(10).element_info.name == "レイヤ" and control(33).element_info.name == "フォント"
+    assert control(102).element_info.control_type == "Button" and control(122).iface_invoke
+    until(lambda: selected(2), "empty native lyric cell sets the property editor frame")
+    assert key_state(2, False), text(122)
     assert not app.call("state", section="document")["modified"], "opening an empty cell changed the document"
     words = "光のなかへ\nふたたび"
     write(31, words); write(44, "FF0022"); write(42, "12")
     until(lambda: color_pixels(camera(), "red"), "Japanese lyric draft in live camera")
-    assert text(122) == "·" and not app.call("state", section="document")["modified"]
+    assert key_state(2, False) and not app.call("state", section="document")["modified"]
     enter()
-    until(lambda: text(122) == "◆", "Enter registers multiline lyric")
+    until(lambda: key_state(2, True), "Enter registers multiline lyric")
     assert control(31).iface_value.CurrentValue.splitlines() == words.splitlines()
     app.call("transport", action="undo")
-    until(lambda: text(122) == "·", "undo first lyric key")
+    until(lambda: key_state(2, False), "undo first lyric key")
     assert not app.call("state", section="document")["modified"], "undo must restore the absent plugin block"
     app.call("transport", action="redo")
-    until(lambda: text(122) == "◆" and color_pixels(camera(), "red"), "redo first lyric key")
+    until(lambda: key_state(2, True) and color_pixels(camera(), "red"), "redo first lyric key")
     write(31, "青い空iiiiiiii"); write(44, "0033FF"); write(41, "30")
     original_width = until(blue_width, "default lyric font")
     if custom_font := os.getenv("AVA_TEST_LYRIC_FONT"):
@@ -350,71 +366,71 @@ def check(app, player, output):
     choose_font("Courier New")
     until(lambda: blue_width() > original_width * 1.2, "screen lyric font preview")
     double_cell(6)
-    until(lambda: text(126) == "◆" and text(106) == "[6]", "MMM double-click registers at cell")
+    until(lambda: key_state(6, True) and selected(6), "MMM double-click registers at cell")
     double_cell(2)
-    until(lambda: text(102) == "[2]" and color_pixels(camera(), "red"), "existing key keeps its own value")
+    until(lambda: selected(2) and color_pixels(camera(), "red"), "existing key keeps its own value")
     assert text(33) == "標準"
     double_cell(6)
-    until(lambda: text(106) == "[6]" and color_pixels(camera(), "blue"), "second key keeps its own value")
+    until(lambda: selected(6) and color_pixels(camera(), "blue"), "second key keeps its own value")
     assert text(33) == "Courier New"
     click(50)
-    until(lambda: text(126) == "·", "delete lyric key")
+    until(lambda: key_state(6, False), "delete lyric key")
     click(13)
-    until(lambda: text(126) == "◆", "local undo")
+    until(lambda: key_state(6, True), "local undo")
     click(14)
-    until(lambda: text(126) == "·", "local redo")
+    until(lambda: key_state(6, False), "local redo")
     click(13)
-    until(lambda: text(126) == "◆", "restore last key")
+    until(lambda: key_state(6, True), "restore last key")
     app.call("transport", action="seek", frame=9)
-    until(lambda: text(109) == "[9]", "host seek follows")
+    until(lambda: selected(9), "host seek follows")
     write(31, ""); click(1)
-    until(lambda: text(129) == "◆", "blank key")
+    until(lambda: key_state(9, True), "blank key")
     assert app.call("state", section="timeline")["lastFrame"] == 9
     app.call("transport", action="undo")
-    until(lambda: text(129) == "·", "main timeline undo reaches lyric editor")
+    until(lambda: key_state(9, False), "main timeline undo reaches lyric editor")
     assert app.call("state", section="timeline")["lastFrame"] == 6
     app.call("transport", action="redo")
-    until(lambda: text(129) == "◆", "main timeline redo restores blank key")
+    until(lambda: key_state(9, True), "main timeline redo restores blank key")
 
     app.call("transport", action="seek", frame=6)
     app.call("command", id="core.CopyKeys")
     app.call("transport", action="seek", frame=0)
     app.call("command", id="core.PasteKeys")
-    until(lambda: text(120) == "◆" and color_pixels(camera(), "blue"), "native lyric paste at zero")
+    until(lambda: key_state(0, True) and color_pixels(camera(), "blue"), "native lyric paste at zero")
     assert text(33) == "Courier New"
     app.call("command", id="core.DeleteKeys")
-    until(lambda: text(120) == "·" and not color_pixels(camera(), "blue"), "delete lyric at zero")
+    until(lambda: key_state(0, False) and not color_pixels(camera(), "blue"), "delete lyric at zero")
     app.call("transport", action="undo")
-    until(lambda: text(120) == "◆", "restore lyric at zero")
+    until(lambda: key_state(0, True), "restore lyric at zero")
     app.call("transport", action="undo")
-    until(lambda: text(120) == "·", "undo paste without disturbing later keys")
+    until(lambda: key_state(0, False), "undo paste without disturbing later keys")
 
     app.call("transport", action="seek", frame=6)
-    until(lambda: text(106) == "[6]", "select second line")
+    until(lambda: selected(6), "select second line")
     click(11)
     until(lambda: "歌詞 2" in text(10), "independent second layer")
     write(31, "重ねる歌詞"); write(44, "FF0022"); click(1)
-    until(lambda: text(126) == "◆", "second layer registered")
+    until(lambda: key_state(6, True), "second layer registered")
     until(lambda: color_pixels(camera(), "red") and color_pixels(camera(), "blue"), "simultaneous layers")
     win32gui.ShowWindow(window, win32con.SW_MINIMIZE)
     until(lambda: win32gui.IsIconic(window), "minimize lyric properties")
     assert open_layer_cell("歌詞 1", 2) == window
-    until(lambda: not win32gui.IsIconic(window) and "歌詞 1" in text(10) and text(102) == "[2]" and
+    until(lambda: not win32gui.IsIconic(window) and "歌詞 1" in text(10) and selected(2) and
           control(31).iface_value.CurrentValue.splitlines() == words.splitlines(), "raise existing editor on another layer")
     win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
     until(lambda: not find_window(), "lyric property editor close")
     window = open_layer_cell("歌詞 2", 6)
     root = Desktop(backend="uia").window(handle=window)
-    until(lambda: "歌詞 2" in text(10) and text(106) == "[6]" and control(31).iface_value.CurrentValue == "重ねる歌詞",
+    until(lambda: "歌詞 2" in text(10) and selected(6) and control(31).iface_value.CurrentValue == "重ねる歌詞",
           "native lyric cell reopens its own overlapping key")
     click(13)
-    until(lambda: text(126) == "·", "undo second layer key")
+    until(lambda: key_state(6, False), "undo second layer key")
     click(12)
-    until(lambda: "歌詞 1" in text(10) and text(126) == "◆", "remove empty second row")
+    until(lambda: "歌詞 1" in text(10) and key_state(6, True), "remove empty second row")
     app.call("transport", action="undo")
-    until(lambda: "歌詞 2" in text(10) and text(126) == "·", "undo layer removal")
+    until(lambda: "歌詞 2" in text(10) and key_state(6, False), "undo layer removal")
     app.call("transport", action="undo")
-    until(lambda: "歌詞 1" in text(10) and text(126) == "◆", "undo layer creation")
+    until(lambda: "歌詞 1" in text(10) and key_state(6, True), "undo layer creation")
     win32gui.SendMessage(window, win32con.WM_CLOSE, 0, 0)
     project = str(output / "lyrics.avaproject")
     app.call("command", id="core.SaveAs", paths=[project])

@@ -111,6 +111,13 @@ internal sealed class WorkspaceStyle
     private readonly string type, name;
     private readonly HashSet<string> classes;
     internal bool HasClass(string name) => classes.Contains(name);
+    internal bool Selected => HasClass("active-tool") || HasClass("selected") || HasClass("selected-track") || HasClass("channel-selected");
+    internal bool Invalid => HasClass("invalid-output-field");
+    internal bool Draft => HasClass("channel-draft");
+    internal bool Keyed => HasClass("channel-key");
+    internal bool Locked => HasClass("channel-locked");
+    internal string Marker => Invalid ? "! " : Draft ? "* " : Locked ? "× " : Keyed ? "◆ " : "";
+    internal System.Windows.Media.Color Backdrop { get; set; }
     internal WorkspaceStyle? Parent { get; }
     internal WorkspaceStyle(JsonElement row, WorkspaceStyle? parent)
     {

@@ -84,11 +84,15 @@ internal sealed partial class WorkspaceView
             (e.OldSource as HwndSource)?.RemoveHook(HorizontalWheel);
             (e.NewSource as HwndSource)?.AddHook(HorizontalWheel);
         });
+        stage.PreviewKeyDown += Navigate;
         stage.PreviewKeyDown += PreviewContextKey;
+        stage.GotKeyboardFocus += (_, e) => ShowHoverHint(e.OriginalSource);
         stage.PreviewKeyUp += PreviewContextKey;
         stage.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) => Key("keyDown", e)), true);
         stage.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, e) => Key("keyUp", e)), true);
         stage.Focusable = true;
+        KeyboardNavigation.SetIsTabStop(stage, false);
+        KeyboardNavigation.SetTabNavigation(stage, KeyboardNavigationMode.Cycle);
         stage.SizeChanged += (_, _) => CancelContext();
         stage.Unloaded += (_, _) => CancelContext();
         stage.Loaded += (_, _) => stage.Focus();
@@ -332,7 +336,13 @@ internal sealed partial class WorkspaceView
             CancelContext();
             if (wasOpen && e.Key == WpfKey.Escape) { e.Handled = true; return; }
         }
-        if (e.OriginalSource is TextBox { IsReadOnly: false } || target?.Element is TextBox { IsReadOnly: false }) return;
+        if (e.Key == WpfKey.Tab) return;
+        bool captureKey = target?.KeyCapture == true;
+        if (kind == "keyDown" && !captureKey && (e.Handled ||
+            e.OriginalSource is ButtonBase && e.Key is WpfKey.Return or WpfKey.Space && Keyboard.Modifiers == ModifierKeys.None)) return;
+        if (target?.Composing == true) return;
+        if ((e.OriginalSource is TextBox || target?.Element is TextBox) && !captureKey &&
+            !(activeDialog != null && e.Key == WpfKey.Escape)) return;
         string? name = KeyName(e.Key == WpfKey.System ? e.SystemKey : e.Key);
         if (name == null) return;
         bridge.Send(new { document, window, windowId, id = target?.Id ?? 0, action = "input", kind, key = name,

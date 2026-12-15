@@ -102,7 +102,7 @@ namespace AvaAvaDance
             var box=Box(parent,"timeline-curve","timeline-curve");
             box.Add(new Label{name="curve-interval"});
             var line=Box(box,"curve-lane","row","curve-lane");
-            var channel=new DropdownField(BoneChannels,0){name="curve-axis"};line.Add(channel);
+            var channel=new DropdownField(BoneChannels,0){name="curve-axis", tooltip="補間曲線"};line.Add(channel);
             channel.RegisterValueChangedCallback(_=>{if(channel.index>=0 && channel.index<curveChannel.choices.Count)curveChannel.index=channel.index;});
             var graph=Box(line,"segment","curve","timeline-segment");
             if (window == null) graphCanvas = graph;

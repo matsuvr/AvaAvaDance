@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
@@ -94,6 +95,9 @@ internal sealed partial class WorkspaceView
                 {
                     var precision = new TextBox { Width = 48, Padding = new Thickness(2, 0, 2, 0), Tag = item };
                     item.Precision = precision;
+                    KeyboardNavigation.SetTabNavigation(fields, KeyboardNavigationMode.Local);
+                    KeyboardNavigation.SetTabIndex(presented, 0);
+                    KeyboardNavigation.SetTabIndex(precision, 1);
                     DockPanel.SetDock(precision, Dock.Right);
                     fields.Children.Add(precision);
                     precision.LostKeyboardFocus += (_, _) => { if (!applying) CommitPrecision(item); };
@@ -196,6 +200,20 @@ internal sealed partial class WorkspaceView
         var background = color == null && (!hit || !active) ? null : ThemeBrush(color);
         var foreground = ThemeBrush(style.Inherit("color"), "#FFE3E8EF");
         var outline = ThemeBrush(style.Get("border-bottom-color") ?? style.Get("border-left-color"));
+        bool field = element is TextBox or ComboBox;
+        if (field && color == null) background = ThemeBrush("#24272C");
+        if (style.HasClass("viewport-note") || style.HasClass("viewport-title")) background = ThemeBrush("#24272C");
+        if (SystemParameters.HighContrast)
+        {
+            if (style.HasClass("workspace-splitter")) background = SystemColors.WindowTextBrush;
+            else if (style.Selected) background = SystemColors.HighlightBrush;
+            else if (background?.Color.A > 0 || field || element is Button || style.Parent == null)
+                background = SystemColors.WindowBrush;
+            foreground = style.Selected ? SystemColors.HighlightTextBrush : SystemColors.WindowTextBrush;
+            outline = foreground;
+        }
+        style.Backdrop = Composite(background, style.Parent?.Backdrop ?? Color.FromRgb(39, 42, 46));
+        foreground = Readable(foreground, style.Backdrop);
         double font = Math.Max(1, WorkspaceStyle.Length(style.Inherit("font-size"), double.NaN, 12));
         var weight = style.Inherit("font-weight") is "bold" or "Bold" ? FontWeights.Bold : FontWeights.Normal;
         border.Background = background;
@@ -206,22 +224,25 @@ internal sealed partial class WorkspaceView
         TextElement.SetForeground(border, foreground);
         TextElement.SetFontSize(border, font);
         TextElement.SetFontWeight(border, weight);
-        if (row.TryGetProperty("focusable", out var focusable))
-            element.Focusable = focusable.GetBoolean();
+        element.Focusable = active && enabled && element is not (Expander or WorkspaceRange or StackPanel) &&
+            (Flag(row, "focusable") || item.Kind == "viewport");
+        if (item.Kind == "panel" && !style.HasClass("workspace-splitter"))
+            KeyboardNavigation.SetIsTabStop(element, false);
+        if (element is WorkspaceRange or StackPanel) element.IsEnabled = active && enabled;
         if (element is Control control)
         {
             control.IsEnabled = enabled && (active || item.Kind == "scroll");
             control.FontSize = font;
             control.FontWeight = weight;
             control.Foreground = foreground;
-            if (color != null) control.Background = background;
+            control.Background = background;
             if (element is Button)
             {
                 control.HorizontalAlignment = HorizontalAlignment.Stretch;
                 control.VerticalAlignment = VerticalAlignment.Stretch;
                 control.Padding = padding;
-                control.BorderThickness = thickness;
-                control.BorderBrush = outline;
+                control.BorderThickness = style.Selected ? new Thickness(thickness.Left, thickness.Top, thickness.Right, 3) : thickness;
+                control.BorderBrush = style.Selected ? foreground : outline;
                 border.Padding = border.BorderThickness = new Thickness(0);
             }
             control.MinHeight = control.MinWidth = 0;
@@ -235,7 +256,9 @@ internal sealed partial class WorkspaceView
         }
         if (element is WorkspaceBorder { Child: TextBlock label })
         {
+            if (style.Parent?.HasClass("channel-legend") == true) label.Text = style.Marker + label.Text;
             label.Foreground = foreground;
+            label.TextDecorations = style.Selected ? TextDecorations.Underline : null;
             label.FontSize = font;
             label.FontWeight = weight;
             label.TextWrapping = style.Inherit("white-space") == "normal" ? TextWrapping.Wrap : TextWrapping.NoWrap;
@@ -245,14 +268,21 @@ internal sealed partial class WorkspaceView
         if (element is WorkspaceCanvas canvas) canvas.Background = item.Hit ? Brushes.Transparent : null;
         if (item.Caption != null)
         {
-            item.Caption.Text = Locale.Text(String(row, "fieldLabel"));
-            if (style.HasClass("channel-draft")) item.Caption.Text += " *";
+            item.Caption.Text = style.Marker + Locale.Text(String(row, "fieldLabel"));
+            item.Caption.TextDecorations = style.Selected ? TextDecorations.Underline : null;
             item.Caption.FlowDirection = Locale.Direction;
             item.Caption.Width = Number(row, "labelWidth", double.NaN);
             item.Caption.Visibility = item.Caption.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
-        if (item.Precision != null && !item.Precision.IsKeyboardFocusWithin && element is Slider slider)
-            item.Precision.Text = item.PrecisionValue = slider.Value.ToString(CultureInfo.CurrentCulture);
+        if (item.Precision is { } precision && element is Slider slider)
+        {
+            precision.IsEnabled = slider.IsEnabled;
+            precision.Background = SystemParameters.HighContrast ? SystemColors.WindowBrush : ThemeBrush("#24272C");
+            precision.Foreground = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : Brushes.White;
+            if (!precision.IsKeyboardFocusWithin)
+                precision.Text = item.PrecisionValue = slider.Value.ToString(CultureInfo.CurrentCulture);
+        }
+        if (item.Placeholder != null) item.Placeholder.Foreground = foreground;
         switch (element)
         {
             case ScrollViewer scroll:
@@ -295,6 +325,7 @@ internal sealed partial class WorkspaceView
                     {
                         int index = i;
                         var radio = new RadioButton { Content = choices[i], Margin = new Thickness(2) };
+                        AutomationProperties.SetName(radio, choices[i]);
                         radio.Checked += (_, _) => Action(item, "set", index);
                         radios.Children.Add(radio);
                     }
