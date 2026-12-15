@@ -23,6 +23,7 @@ Retime(keys, selected, origin, factor, pin) ==
           Cardinality(selected) - Cardinality(dests),
           Cardinality(dests \cap (keys \ selected))>>
           \o [i \in 1..(MaxFrame + 1) |-> value(i - 1)]
+          \o [i \in 1..(MaxFrame + 1) |-> IF i - 1 \in selected THEN dest(i - 1) ELSE -1]
 Bake(first, last, bones, budget) ==
     LET valid == first \in Frames /\ last \in first..MaxFrame /\ bones > 0
                  /\ bones * (last - first + 3) <= budget
@@ -32,6 +33,9 @@ Ripple(keys, at, duration) ==
     LET moved == {IF f >= at THEN f + duration ELSE f : f \in keys}
         valid == at \in Frames /\ duration >= 1 /\ at + duration - 1 <= MaxFrame /\ moved \subseteq Frames
     IN <<"ripple", Mask(keys), at, duration, MaxFrame, Bit(valid), Mask(IF valid THEN moved ELSE keys)>>
+VideoFrame(tick, rate, count) ==
+    LET nearest == IF tick < 0 THEN 0 ELSE (tick * rate + 30) \div 60
+    IN <<"videoFrame", tick, rate, count, IF count > 0 /\ nearest >= count THEN count - 1 ELSE nearest>>
 Audio(frame, start, hz, outSample) ==
     LET n == (frame - start) * hz
     IN <<"audio", frame, start, hz, outSample,
@@ -83,6 +87,8 @@ Init ==
           sample = Bake(a,b,bones,budget)
     \/ \E keys \in SUBSET Frames, at \in -1..(MaxFrame+1), duration \in 0..(MaxFrame+1) :
           sample = Ripple(keys, at, duration)
+    \/ \E tick \in -1..7, rate \in {24,30,60}, count \in {0,1,3,8} :
+          sample = VideoFrame(tick, rate, count)
     \/ \E f,s \in Frames, hz \in {11, 44100, 48000}, n \in {0,1,1599,1600} :
           sample = Audio(f,s,hz,n)
     \/ \E w,h \in Sizes, rate \in {0,1,30,120,121} : sample = Output(w,h,rate)

@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="*.cs" />
+    <Compile Include="../../Assets/AvaAvaDance/ExtensionSdk/BoundedFile.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/PlaybackRange.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/FootContact.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/WindowPlacement.cs" />
@@ -15,6 +16,7 @@
     <Compile Include="../../Assets/AvaAvaDance/Runtime/KeyRetiming.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/PhysicsBakeRange.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/MediaPlacement.cs" />
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/MotionSuggestionProtocol.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/OutputPreset.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/MovieOutputView.cs" />
     <Compile Include="../../Assets/AvaAvaDance/Runtime/PasteFeedback.cs" />

@@ -1,4 +1,4 @@
-"""Package the release build from BuildApp.Windows with NSIS 3."""
+"""Package the Windows x64 release build from BuildApp.Windows as MSIX."""
 import argparse
 import hashlib
 import os
@@ -8,11 +8,13 @@ import shutil
 import subprocess
 import tempfile
 from urllib.request import urlopen
+from xml.dom import minidom
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "Native/Desktop/Windows/Installer.nsi"
-PRODUCT_CHECK = SCRIPT.with_name("check-product-build.ps1")
+MANIFEST = ROOT / "Native/Desktop/Windows/AppxManifest.xml"
+PRODUCT_CHECK = MANIFEST.with_name("check-product-build.ps1")
+LOGOS = ("msix-44.png", "msix-50.png", "msix-150.png")
 ROOT_FILES = ("AvaAvaDance.exe", "UnityPlayer.dll", "UnityCrashHandler64.exe", "LICENSE",
               "DirectWriteForwarder.dll", "System.Printing.dll", "ijwhost.dll", "vcruntime140_cor3.dll")
 APP_DIRS = ("AvaAvaDance_Data", "MonoBleedingEdge", "Extensions", "ShaderPackages", "ThirdPartyNotices",
@@ -100,36 +102,38 @@ def payload_files(app, work):
     return files
 
 
-def payload_include(files, path):
-    directories = sorted({parent for relative in files for parent in relative.parents},
-                         key=lambda folder: (len(folder.parts), str(folder)))
+def find_sdk_bin():
+    kits = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
+    sdk_bins = [tool.parent for tool in kits.glob("10.*/x64/makeappx.exe")]
+    return max(sdk_bins, key=lambda path: tuple(map(int, path.parent.name.split("."))), default=None)
 
-    def destination(relative):
-        return "${root}" + ("\\" + str(relative).replace("$", "$$") if relative.parts else "")
 
-    extract = ["!macro ExtractPayload root failed"]
-    check = ["!macro CheckPayloadDirs root failed"]
-    delete = ["!macro DeletePayload root"]
-    for folder in directories:
-        extract.extend((f'  SetOutPath "{destination(folder)}"', "  IfErrors ${failed}"))
-        if folder.parts:
-            check.append(f'  !insertmacro CheckDirectory "{destination(folder)}" ${{failed}}')
-        for relative, source in files.items():
-            if relative.parent == folder:
-                extract.extend((f'  File "{source}"', "  IfErrors ${failed}"))
-                delete.append(f'  Delete "{destination(relative)}"')
-    delete.extend(f'  RMDir "{destination(folder)}"' for folder in reversed(directories) if folder.parts)
-    content = "\n!macroend\n\n".join(("\n".join(extract), "\n".join(check), "\n".join(delete)))
-    path.write_text(content + "\n!macroend\n", encoding="utf-8-sig")
+def package_mapping(files, work, version, publisher):
+    manifest = work / MANIFEST.name
+    with minidom.parse(str(MANIFEST)) as document:
+        identity = document.getElementsByTagName("Identity")[0]
+        identity.setAttribute("Version", version)
+        if publisher:
+            identity.setAttribute("Publisher", publisher)
+        manifest.write_bytes(document.toxml(encoding="utf-8"))
+    files[Path(manifest.name)] = manifest
+    for logo in LOGOS:
+        files[Path("Assets") / logo] = ROOT / "Icons/png" / logo
+    mapping = work / "PackageMapping.txt"
+    lines = ["[Files]", *(f'"{source}" "{relative}"' for relative, source in files.items())]
+    mapping.write_text("\n".join(lines) + "\n", encoding="utf-16")
+    return mapping
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-dir", type=Path, default=ROOT / "Builds/Windows")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "Builds/Release")
-    parser.add_argument("--makensis", default=shutil.which("makensis") or str(
-        Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "NSIS/makensis.exe"))
+    parser.add_argument("--sdk-bin", type=Path, help="Windows SDK x64 tools directory")
     parser.add_argument("--version", help="Defaults to Unity's bundleVersion")
+    parser.add_argument("--publisher", help="Signing certificate subject (defaults to CN=matsuvr)")
+    parser.add_argument("--sign-thumbprint", help="Code-signing certificate thumbprint in CurrentUser\\My")
+    parser.add_argument("--timestamp-url", help="RFC 3161 timestamp server for SignTool")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Run this command on Windows.")
@@ -139,21 +143,38 @@ def main():
     if not re.fullmatch(r"[0-9]{1,5}(?:\.[0-9]{1,5}){1,3}", version) or any(
             int(part) > 65535 for part in version.split(".")):
         parser.error("Use a version with two to four numeric components in the range 0–65535.")
-    file_version = ".".join((version.split(".") + ["0"] * 4)[:4])
+    if args.sign_thumbprint and not re.fullmatch(r"[0-9a-fA-F]{40}", args.sign_thumbprint):
+        parser.error("Use a 40-digit hexadecimal certificate thumbprint.")
+    if args.timestamp_url and not args.sign_thumbprint:
+        parser.error("--timestamp-url requires --sign-thumbprint.")
+    sdk_bin = args.sdk_bin.resolve() if args.sdk_bin else find_sdk_bin()
+    if sdk_bin is None or not (sdk_bin / "makeappx.exe").is_file():
+        parser.error("Install Windows SDK or set --sdk-bin to its x64 tools directory.")
+    if args.sign_thumbprint and not (sdk_bin / "signtool.exe").is_file():
+        parser.error("SignTool.exe is missing from the Windows SDK tools directory.")
+    parts = [str(int(part)) for part in version.split(".")]
+    package_version = ".".join(parts + ["0"] * (4 - len(parts)))
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    setup = output / f"AvaAvaDance-{version}-Windows-x64-Setup.exe"
-    with tempfile.TemporaryDirectory(prefix="nsis-", dir=output) as folder:
+    suffix = "" if args.sign_thumbprint else "-Unsigned"
+    setup = output / f"AvaAvaDance-{'.'.join(parts)}-Windows-x64{suffix}.msix"
+    with tempfile.TemporaryDirectory(prefix="msix-", dir=output) as folder:
         work = Path(folder)
-        include = work / "Payload.nsh"
-        compiled = work / setup.name
-        payload_include(payload_files(args.app_dir.resolve(), work), include)
-        subprocess.run([args.makensis, "/WX", "/V2", "/INPUTCHARSET", "UTF8",
-                        f"/DPAYLOAD_INCLUDE={include}", f"/DSETUP_FILE={compiled}",
-                        f"/DPRODUCT_VERSION={version}", f"/DFILE_VERSION={file_version}", SCRIPT], check=True)
-        os.replace(compiled, setup)
+        package = work / setup.name
+        mapping = package_mapping(payload_files(args.app_dir.resolve(), work), work, package_version, args.publisher)
+        packed = subprocess.run([sdk_bin / "makeappx.exe", "pack", "/f", mapping, "/p", package],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        if packed.returncode:
+            raise ValueError(packed.stdout.strip())
+        if args.sign_thumbprint:
+            sign = [sdk_bin / "signtool.exe", "sign", "/fd", "SHA256", "/sha1", args.sign_thumbprint]
+            if args.timestamp_url:
+                sign.extend(["/tr", args.timestamp_url, "/td", "SHA256"])
+            subprocess.run([*sign, package], check=True)
+        digest = sha256(package)
+        os.replace(package, setup)
     print(setup)
-    print(f"SHA-256 {sha256(setup)}", flush=True)
+    print(f"SHA-256 {digest}", flush=True)
 
 
 if __name__ == "__main__":

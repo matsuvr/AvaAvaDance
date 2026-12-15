@@ -6,7 +6,9 @@ Windows 版の編集画面は WPF で動作します。3D ビューポートに�
 
 ## Windows 版のインストール
 
-Windows 10 以降の x64 PC で、配布用の `AvaAvaDance-<バージョン>-Windows-x64-Setup.exe` を実行してください。インストールが終わったら、スタートメニューから「AvaAvaDance」を開きます。
+Windows 10 バージョン 1903 以降の x64 PC で、配布用の `AvaAvaDance-<バージョン>-Windows-x64.msix` を開き、アプリ インストーラーで「インストール」を選びます。インストールが終わったら、スタートメニューから「AvaAvaDance」を開きます。
+
+旧セットアップ版から移行する場合は、Windows の「インストールされているアプリ」から旧版をアンインストールしてから MSIX 版を入れてください。
 
 モデルの読み込み、ポーズの登録、動画の書き出しは、Windows 版の画面を使って説明しています。[AvaAvaDance 操作マニュアル](https://matsuvr.github.io/AvaAvaDance/)
 
@@ -41,16 +43,16 @@ Windows 10 以降の x64 PC で、配布用の `AvaAvaDance-<バージョン>-Wi
 AvaAvaDance を開くと、MCP サーバーも起動します。最初の一度だけ、Windows の PowerShell で使うクライアントに登録してください。
 
 ```powershell
-$ava = Join-Path $env:LOCALAPPDATA 'Programs\AvaAvaDance\app\AvaAvaDance.exe'
+$ava = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\AvaAvaDance.exe'
 codex mcp add avaavadance -- "$ava" --mcp
 ```
 
 ```powershell
-$ava = Join-Path $env:LOCALAPPDATA 'Programs\AvaAvaDance\app\AvaAvaDance.exe'
+$ava = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\AvaAvaDance.exe'
 claude mcp add --scope user --transport stdio avaavadance -- "$ava" --mcp
 ```
 
-別の場所にインストールした場合は、`$ava` を実際の exe のパスに置き換えます。登録後は、AvaAvaDance でモデルを開き、同じ Windows ユーザーで Codex または Claude Code を起動してください。「AvaAvaDance でアバターが右手を振るモーションを作って」のように頼めます。
+旧セットアップ版のパスを登録していた場合は、`codex mcp remove avaavadance` または `claude mcp remove --scope user avaavadance` で既存の登録を削除し、上のコマンドで登録し直します。登録後は、AvaAvaDance でモデルを開き、同じ Windows ユーザーで Codex または Claude Code を起動してください。「AvaAvaDance でアバターが右手を振るモーションを作って」のように頼めます。
 
 接続の許可は「プリファレンス」→「外部連携」→「MCP 接続を許可する」で変更できます。既定はオンです。[操作例と接続の確認方法](Docs/mcp.md)
 
@@ -155,3 +157,5 @@ AvaAvaDance の表示言語を個別に指定するには、Windows の検索で
 ## 開発者向け
 
 開発時の自動テスト、Windows版の起動確認、配布前の受入手順は[ローカル検証ガイド](Docs/verification.md)にまとめています。
+
+Windows 版の配布物を作るときは [MSIX のビルドと署名](Docs/windows-packaging.md)を参照してください。

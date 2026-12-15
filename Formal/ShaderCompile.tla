@@ -1,20 +1,33 @@
 --------------------------- MODULE ShaderCompile ----------------------------
-EXTENDS Naturals
-VARIABLES phase, scratch, output, attempts
-vars == <<phase,scratch,output,attempts>>
-MaxAttempts == 3
-Init == /\ phase = "prepare" /\ scratch = TRUE /\ output = FALSE /\ attempts = 0
-Launch == /\ phase = "prepare" /\ phase' = "run" /\ UNCHANGED <<scratch,output,attempts>>
-Convert == /\ phase = "run" /\ phase' = "cleanup" /\ output' = TRUE /\ UNCHANGED <<scratch,attempts>>
-Fail == /\ phase \in {"prepare","run"} /\ phase' = "cleanup" /\ UNCHANGED <<scratch,output,attempts>>
-Delete == /\ phase = "cleanup" /\ scratch' = FALSE
-          /\ phase' = (IF output THEN "result" ELSE "failed") /\ UNCHANGED <<attempts,output>>
-Locked == /\ phase = "cleanup" /\ attempts < MaxAttempts /\ attempts' = attempts + 1
-          /\ phase' = (IF attempts' = MaxAttempts THEN "cleanupFailed" ELSE phase)
-          /\ UNCHANGED <<scratch,output>>
-Next == Launch \/ Convert \/ Fail \/ Delete \/ Locked
+VARIABLES phase, cached, compiled, sourcePublished, cacheWritten
+vars == <<phase, cached, compiled, sourcePublished, cacheWritten>>
+Init == /\ phase = "lookup"
+        /\ cached \in {"disabled", "missing", "wrongKey", "corrupt", "invalidSize", "valid"}
+        /\ compiled = "none" /\ sourcePublished = FALSE /\ cacheWritten = FALSE
+
+Lookup == /\ phase = "lookup"
+          /\ compiled' = IF cached = "valid" THEN "reused" ELSE "none"
+          /\ phase' = IF compiled' = "none" THEN "build" ELSE "checked"
+          /\ UNCHANGED <<sourcePublished, cacheWritten>>
+Build == /\ phase = "build" /\ compiled' = "built" /\ phase' = "checked"
+         /\ UNCHANGED <<sourcePublished, cacheWritten>>
+Cancel == /\ phase \in {"lookup", "checked"} /\ phase' = "canceled"
+          /\ UNCHANGED <<compiled, sourcePublished, cacheWritten>>
+Fail == /\ phase \in {"build", "checked"} /\ phase' = "failed"
+        /\ UNCHANGED <<compiled, sourcePublished, cacheWritten>>
+PublishSource == /\ phase = "checked" /\ sourcePublished' = TRUE
+                 /\ phase' = IF compiled = "built" /\ cached # "disabled" THEN "cache" ELSE "result"
+                 /\ UNCHANGED <<compiled, cacheWritten>>
+WriteCache == /\ phase = "cache" /\ cacheWritten' \in BOOLEAN /\ phase' = "result"
+              /\ UNCHANGED <<compiled, sourcePublished>>
+Next == /\ UNCHANGED cached
+        /\ (Lookup \/ Build \/ Cancel \/ Fail \/ PublishSource \/ WriteCache
+            \/ (phase \in {"result", "failed", "canceled"} /\ UNCHANGED vars))
 Spec == Init /\ [][Next]_vars
-NoProjectOnReturn == phase \in {"result","failed"} => ~scratch
-NoResultWithoutOutput == phase = "result" => output
-LockRetriesExhausted == phase = "cleanupFailed" => attempts = MaxAttempts
+VerifiedReuse == /\ (compiled = "reused" => cached = "valid")
+                 /\ (cached = "valid" => phase # "build" /\ ~cacheWritten)
+Publication == /\ (phase = "result" => sourcePublished /\ compiled # "none")
+               /\ (phase \in {"failed", "canceled"} => ~sourcePublished /\ ~cacheWritten)
+               /\ (cacheWritten => sourcePublished /\ compiled = "built" /\ cached # "disabled")
+OptionalCache == [][phase = "cache" => phase' = "result"]_vars
 ===========================================================================

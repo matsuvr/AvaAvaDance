@@ -1,5 +1,5 @@
 ------------------------ MODULE MotionSuggestionInput ------------------------
-EXTENDS Naturals
+EXTENDS Naturals, TLC
 VARIABLES open, revision, input, worker, result, checked, submitted
 vars == <<open, revision, input, worker, result, checked, submitted>>
 Inputs == {"empty", "fits", "overCharacters", "overTokens", "overModel"}
@@ -14,9 +14,10 @@ Edit(value) == /\ open /\ ~submitted /\ revision < 4 /\ input # value
                /\ checked' = InitialCheck
                /\ UNCHANGED <<open, worker, result, submitted>>
 
-Begin == /\ open /\ ~submitted /\ input # "empty" /\ worker = InitialCheck /\ result = InitialCheck
-         /\ checked.revision # revision /\ worker' = [revision |-> revision, verdict |-> input]
-         /\ UNCHANGED <<open, revision, input, result, checked, submitted>>
+Begin == /\ open /\ ~submitted /\ input # "empty" /\ worker = InitialCheck
+         /\ checked.revision # revision /\ result.revision # revision
+         /\ worker' = [revision |-> revision, verdict |-> input] /\ result' = InitialCheck
+         /\ UNCHANGED <<open, revision, input, checked, submitted>>
 
 Finish(verdict) == /\ worker # InitialCheck
                    /\ verdict \in {worker.verdict, "failed"}
@@ -45,4 +46,10 @@ Spec == Init /\ [][Next]_vars
 
 NoStaleValidation == checked # InitialCheck => open /\ checked.revision = revision
 SafeToSubmit == (Enabled \/ submitted) => input = "fits"
+Replay == IF revision = 1 /\ open THEN
+    \A japanese \in 0..1, chars, tokens \in 99..101, total \in 127..129 :
+        LET within == IF japanese = 1 THEN chars <= 100 ELSE tokens <= 100
+        IN PrintT(<<"promptUsage", japanese, chars, tokens, total,
+                    IF within THEN 1 ELSE 0, IF within /\ total <= 128 THEN 1 ELSE 0>>)
+    ELSE TRUE
 =============================================================================

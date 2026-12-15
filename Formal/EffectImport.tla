@@ -1,28 +1,47 @@
 --------------------------- MODULE EffectImport ----------------------------
-Kinds == {"embedded", "package", "direct"}
-Locations == {"inside", "outside", "linked", "network"}
-VARIABLES origin, location, fitting, image, commented, phase, read, watched, resources, frozen, saved
-vars == <<origin, location, fitting, image, commented, phase, read, watched, resources, frozen, saved>>
-Init == /\ origin \in Kinds /\ location \in Locations /\ fitting \in BOOLEAN /\ image \in BOOLEAN
-        /\ commented \in BOOLEAN /\ saved = "none"
-        /\ phase = "new" /\ read = FALSE /\ watched = FALSE /\ resources = {} /\ frozen = FALSE
-Input == <<origin,location,fitting,image,commented>>
-ReadLocal == /\ phase = "new" /\ origin = "direct" /\ location = "inside" /\ fitting /\ ~commented
-             /\ phase' = "validate" /\ read' = TRUE /\ UNCHANGED <<Input,watched,resources,frozen,saved>>
-Restore == /\ phase = "new" /\ fitting /\ (origin = "embedded" \/ location = "inside" \/ commented)
-           /\ (origin # "direct" \/ commented)
-           /\ phase' = "validate" /\ UNCHANGED <<Input,read,watched,resources,frozen,saved>>
-Reject == /\ ((phase = "new" /\ (~fitting \/ (origin # "embedded" /\ location # "inside" /\ ~commented))) \/ (phase = "validate" /\ ~image))
-          /\ phase' = "rejected" /\ UNCHANGED <<Input,read,watched,resources,frozen,saved>>
-Commit == /\ phase = "validate" /\ image /\ phase' = "ready" /\ watched' = (origin = "direct")
-          /\ UNCHANGED <<Input,read,resources,frozen,saved>>
-Save == /\ phase = "ready" /\ saved' = "portable" /\ UNCHANGED <<Input,phase,read,watched,resources,frozen>>
-Add(r) == /\ ~frozen /\ resources' = resources \cup {r} /\ UNCHANGED <<Input,phase,read,watched,frozen,saved>>
-Render == /\ ~frozen /\ frozen' = TRUE /\ UNCHANGED <<Input,phase,read,watched,resources,saved>>
-Next == ReadLocal \/ Restore \/ Reject \/ Commit \/ Save \/ Render \/ (\E r \in {1,2}: Add(r))
+EXTENDS Naturals, TLC
+VARIABLES origin, reference, fitting, image, commented, phase, read, local, watch, saved, resources
+inputs == <<origin, reference, fitting, image, commented>>
+vars == <<inputs, phase, read, local, watch, saved, resources>>
+Paths == 0..6
+Relative == reference \in {0, 1}
+NeedsImage == origin # "embedded" /\ ~commented
+Linked == 7
+ValidImage == commented \/ (image /\ (origin = "embedded" \/ Relative))
+Init == /\ phase = "new" /\ read = FALSE /\ local = FALSE /\ saved = {} /\ resources = {}
+        /\ \/ /\ origin \in {"direct", "package"}
+              /\ reference \in IF origin = "direct" THEN Paths \cup {Linked} ELSE Paths
+              /\ fitting \in BOOLEAN /\ image \in BOOLEAN /\ commented \in BOOLEAN /\ watch \in BOOLEAN
+           \/ /\ origin = "embedded" /\ reference = 0 /\ commented = FALSE
+              /\ fitting \in BOOLEAN /\ image \in BOOLEAN /\ watch = FALSE
+           \/ /\ origin = "effekseer" /\ reference = 0 /\ commented = FALSE
+              /\ fitting = TRUE /\ image = TRUE /\ watch = FALSE
+Load == /\ phase = "new" /\ origin # "effekseer"
+        /\ read' = (origin = "direct" /\ NeedsImage /\ Relative /\ fitting)
+        /\ phase' = IF fitting /\ ValidImage THEN "ready" ELSE "rejected"
+        /\ local' = (phase' = "ready" /\ origin = "direct")
+        /\ UNCHANGED <<watch, saved, resources>>
+Save == /\ phase = "ready" /\ phase' = "saved"
+        /\ saved' = (IF local THEN {"absolute", "dependencies", "source", "images"} ELSE {"source", "images"})
+                     \ {"absolute", "dependencies"}
+        /\ UNCHANGED <<read, local, watch, resources>>
+Reopen == /\ phase = "saved" /\ phase' = "restored"
+          /\ local' = ("absolute" \in saved) /\ UNCHANGED <<read, watch, saved, resources>>
+Toggle == /\ phase \in {"ready", "saved", "restored"} /\ watch' = ~watch
+          /\ UNCHANGED <<phase, read, local, saved, resources>>
+QueueEffect == /\ origin = "effekseer"
+               /\ UNCHANGED <<read, local, watch, saved>>
+               /\ \/ /\ phase = "new" /\ phase' = "sealed" /\ UNCHANGED resources
+                  \/ /\ UNCHANGED phase /\ \E r \in {1, 2} :
+                        resources' = IF phase = "sealed" THEN resources ELSE resources \cup {r}
+Next == /\ UNCHANGED inputs
+        /\ (Load \/ Save \/ Reopen \/ Toggle \/ QueueEffect \/ (phase = "rejected" /\ UNCHANGED vars))
 Spec == Init /\ [][Next]_vars
-SafeRead == read => origin = "direct" /\ location = "inside" /\ fitting /\ ~commented
-SafeWatch == watched => origin = "direct" /\ phase = "ready"
-PortableSave == saved \in {"none", "portable"}
-NoLateResources == [][(frozen => frozen' /\ UNCHANGED resources)]_vars
+SafeRead == /\ (read => origin = "direct" /\ reference \in {0, 1} /\ fitting /\ ~commented)
+            /\ (phase = "ready" => fitting /\ (commented \/ image))
+SafeWatch == (watch /\ local) => origin = "direct" /\ phase \in {"ready", "saved"}
+PortableSave == phase \in {"saved", "restored"} => saved = {"source", "images"}
+NoLateResources == [][(phase = "sealed" => UNCHANGED resources)]_vars
+Replay == IF phase = "new" /\ origin = "direct" /\ reference \in Paths /\ fitting /\ image /\ ~commented /\ watch
+          THEN PrintT(<<"effectPath", reference, IF Relative THEN 1 ELSE 0>>) ELSE TRUE
 ===========================================================================

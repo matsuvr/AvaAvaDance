@@ -10,6 +10,7 @@
 !/Icons/AvaAvaDance.ico
 !/Icons/png/
 !/Icons/png/icon-256.png
+!/Icons/png/msix-*.png
 
 # Unity source and asset metadata. Only known source directories are open.
 !/Assets/
@@ -121,7 +122,7 @@
 !/Native/Desktop/Windows/app.manifest
 !/Native/Desktop/Windows/build.ps1
 !/Native/Desktop/Windows/check-product-build.ps1
-!/Native/Desktop/Windows/Installer.nsi
+!/Native/Desktop/Windows/AppxManifest.xml
 
 # Scripts needed to build, install or control the application.
 !/Tools/
@@ -138,6 +139,7 @@
 !/AGENTS.md
 !/Docs/
 !/Docs/verification.md
+!/Docs/windows-packaging.md
 !/Docs/formal-verification.md
 !/Docs/mcp.md
 !/Docs/mcp-motion.md

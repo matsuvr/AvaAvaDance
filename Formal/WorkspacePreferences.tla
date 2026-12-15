@@ -1,18 +1,18 @@
 ----------------------- MODULE WorkspacePreferences -----------------------
 EXTENDS Integers
 
-Pages == {"files", "output", "advanced"}
+Pages == {"files", "output", "advanced", "integrations"}
 GpuFeatures == {"inbetween", "suggestion"}
 OutputValues == 0..2
 ValidOutput == 0..1
+Preferences == [remember : BOOLEAN, output : ValidOutput, gpu : [GpuFeatures -> BOOLEAN], mcp : BOOLEAN]
 
-VARIABLES page, saved, draft
-vars == <<page, saved, draft>>
+VARIABLES page, saved, draft, submitted
+vars == <<page, saved, draft, submitted>>
 
 Init ==
-    /\ page = "closed"
-    /\ saved \in [remember : BOOLEAN, output : ValidOutput, gpu : [GpuFeatures -> BOOLEAN]]
-    /\ saved.gpu = [f \in GpuFeatures |-> TRUE]
+    /\ page = "closed" /\ submitted = FALSE
+    /\ saved \in Preferences
     /\ draft = saved
 
 Open(p) == /\ page = "closed"
@@ -27,6 +27,10 @@ Select(p) == /\ page \in Pages
 EditFile == /\ page = "files"
             /\ draft' = [draft EXCEPT !.remember = ~@]
             /\ UNCHANGED <<page, saved>>
+
+EditMcp == /\ page = "integrations"
+           /\ draft' = [draft EXCEPT !.mcp = ~@]
+           /\ UNCHANGED <<page, saved>>
 
 EditGpu(f) == /\ page = "advanced"
               /\ draft' = [draft EXCEPT !.gpu[f] = ~@]
@@ -49,11 +53,20 @@ Save == /\ page \in Pages
               ELSE /\ page' = "output"
                    /\ UNCHANGED <<saved, draft>>
 
-Next == (\E p \in Pages : Open(p) \/ Select(p))
-         \/ (\E f \in GpuFeatures : EditGpu(f)) \/ EditFile \/ (\E n \in OutputValues : EditOutput(n)) \/ Cancel \/ Save
+Next == \/ submitted' = TRUE /\ Save
+        \/ /\ submitted' = FALSE
+           /\ ((\E p \in Pages : Open(p) \/ Select(p))
+               \/ (\E f \in GpuFeatures : EditGpu(f)) \/ EditFile \/ EditMcp
+               \/ (\E n \in OutputValues : EditOutput(n)) \/ Cancel)
 Spec == Init /\ [][Next]_vars
 
-ValidCommit == saved \in [remember : BOOLEAN, output : ValidOutput, gpu : [GpuFeatures -> BOOLEAN]]
+ValidCommit == saved \in Preferences
 ClosedHasNoDraft == page = "closed" => saved = draft
-SaveCommitsDraft == [][(saved' # saved) => (saved' = draft /\ page' = "closed")]_vars
+SaveCommitsDraft == [][
+    /\ IF submitted' /\ draft.output \in ValidOutput
+       THEN saved' = draft /\ page' = "closed"
+       ELSE UNCHANGED saved
+    /\ (submitted' /\ draft.output \notin ValidOutput => page' = "output" /\ UNCHANGED draft)
+    /\ (page # "closed" /\ page' # page /\ page' # "closed" => UNCHANGED draft)
+]_vars
 =============================================================================

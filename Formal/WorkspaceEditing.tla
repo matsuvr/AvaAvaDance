@@ -7,7 +7,7 @@ Destinations == {"base", "clip"}
 Frames == 0..1
 Empty == [axis \in Channels |-> FALSE]
 Start == [at \in Frames |-> [target \in Destinations |-> Empty]]
-NoGesture == [frame |-> 2, target |-> "base", auto |-> FALSE, before |-> Empty]
+NoGesture == [frame |-> 2, target |-> "base", auto |-> FALSE, before |-> Empty, stale |-> FALSE]
 NoHistory == [frame |-> 2, target |-> "base", undone |-> FALSE,
               before |-> Start, after |-> Start, oldDraft |-> Empty, newDraft |-> Empty]
 
@@ -20,7 +20,7 @@ Init ==
 
 Begin ==
     /\ gesture = NoGesture
-    /\ gesture' = [frame |-> frame, target |-> destination, auto |-> auto, before |-> draft]
+    /\ gesture' = [frame |-> frame, target |-> destination, auto |-> auto, before |-> draft, stale |-> FALSE]
     /\ UNCHANGED <<frame, destination, auto, writable, saved, draft, history>>
 
 Edit(axis) ==
@@ -40,10 +40,11 @@ Toggle ==
 
 SetWritable ==
     /\ writable' = ~writable
-    /\ IF gesture = NoGesture
-       THEN UNCHANGED <<gesture, draft>>
-       ELSE /\ gesture' = NoGesture /\ draft' = CurrentKey
-    /\ UNCHANGED <<frame, destination, auto, saved, history>>
+    /\ UNCHANGED <<frame, destination, auto, saved, history, gesture, draft>>
+
+RevisionChanged ==
+    /\ gesture.auto /\ gesture' = [gesture EXCEPT !.stale = TRUE]
+    /\ UNCHANGED <<frame, destination, auto, writable, saved, draft, history>>
 
 Commit(next, beforeDraft, afterDraft) ==
     /\ saved' = next /\ draft' = afterDraft
@@ -54,7 +55,7 @@ Finish(solvable) ==
     /\ gesture # NoGesture
     /\ gesture' = NoGesture
     /\ UNCHANGED <<frame, destination, auto, writable>>
-    /\ IF gesture.before = draft
+    /\ IF gesture.before = draft \/ gesture.stale
        THEN UNCHANGED <<saved, draft, history>>
        ELSE IF gesture.auto /\ writable /\ solvable
             THEN Commit([saved EXCEPT ![frame][destination] = draft], gesture.before, draft)
@@ -81,7 +82,7 @@ ReplaceDocument ==
 Next ==
     \/ Begin \/ \E a \in Channels : Edit(a)
     \/ \E at \in Frames, target \in Destinations : ChangeContext(at, target)
-    \/ Toggle \/ SetWritable \/ \E ok \in BOOLEAN : Finish(ok)
+    \/ Toggle \/ SetWritable \/ RevisionChanged \/ \E ok \in BOOLEAN : Finish(ok)
     \/ \E axes \in (SUBSET Channels) \ {{}} : RegisterChannels(axes)
     \/ \E forward \in BOOLEAN : Replay(forward) \/ ReplaceDocument
 
@@ -102,7 +103,7 @@ OnlyCurrentKey ==
 Editing ==
     /\ \A ok \in BOOLEAN : Finish(ok) =>
           /\ OnlyCurrentKey
-          /\ ((gesture.before # draft /\ gesture.auto /\ writable /\ ok) => saved'[frame][destination] = draft)
+          /\ ((gesture.before # draft /\ ~gesture.stale /\ gesture.auto /\ writable /\ ok) => saved'[frame][destination] = draft)
           /\ ((~gesture.auto \/ ~writable \/ ~ok) => saved' = saved)
     /\ \A axes \in (SUBSET Channels) \ {{}} : RegisterChannels(axes) =>
           /\ OnlyCurrentKey
@@ -110,7 +111,8 @@ Editing ==
           /\ \A a \in Channels :
                  /\ saved'[frame][destination][a] = (IF a \in axes THEN draft[a] ELSE CurrentKey[a])
                  /\ draft'[a] = draft[a]
-    /\ (Begin \/ ChangeContext(frame, IF destination = "base" THEN "clip" ELSE "base") \/
+    /\ (gesture.stale /\ gesture' = NoGesture /\ ~ReplaceDocument => UNCHANGED <<saved, history>>)
+    /\ (Begin \/ (\E at \in Frames, target \in Destinations : ChangeContext(at, target)) \/
         (\E a \in Channels : Edit(a))) => saved' = saved
 
 KeyContract == [][Editing]_vars

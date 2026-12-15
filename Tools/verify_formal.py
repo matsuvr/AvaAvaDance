@@ -20,7 +20,9 @@ MODELS = {"AiInbetween", "AvatarDependencies", "DesktopCapture", "DesktopContext
 HOOK = b'#!/bin/sh\nexec python Tools/verify_formal.py --staged\n'
 REQUIRED_OBSERVATIONS = {
     "Playback": {"play", "transport"},
-    "TimelineData": {"retime", "ripple", "bake", "audio", "output", "movieBackdrop", "movieThumbnail", "pasteFeedback"},
+    "EffectImport": {"effectPath"},
+    "MotionSuggestionInput": {"promptUsage"},
+    "TimelineData": {"retime", "ripple", "bake", "audio", "videoFrame", "output", "movieBackdrop", "movieThumbnail", "pasteFeedback"},
     "EvaluationOrder": {"hooks"}, "PackageAssembly": {"package"}, "ProjectArchive": {"archive"},
     "ShaderManifest": {"shaderManifest"}, "WindowPlacement": {"window", "layout"},
     "DesktopDelivery": {"desktop"}, "DesktopCapture": {"desktopCapture"},

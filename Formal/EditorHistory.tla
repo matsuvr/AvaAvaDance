@@ -4,7 +4,9 @@ CONSTANT HistoryDepth
 VARIABLES scene, undo, redo, saved
 vars == <<scene, undo, redo, saved>>
 Frames == 0..2
-Empty == [split |-> FALSE, muted |-> FALSE, base |-> {0}, guards |-> {}, materials |-> {}, keys |-> <<{}, {}>>]
+Outside == 3
+Empty == [split |-> FALSE, muted |-> FALSE, base |-> {0}, guards |-> {}, materials |-> {},
+          keys |-> <<{}, {}>>, placement |-> <<Outside, 0, 1, 2>>]
 Source(s, clip) == IF clip = 0 \/ s.split THEN clip ELSE 1
 Visible(s, clip) == s.keys[Source(s, clip)]
 Played(s, clip) == IF s.muted THEN {} ELSE Visible(s, clip)
@@ -32,7 +34,7 @@ Fork == /\ ~scene.split
 RemoveLastPlacement == /\ ~scene.muted /\ scene.keys[1] # {}
                        /\ Commit([scene EXCEPT !.muted = TRUE])
 PasteColumn(at) ==
-    LET local == at - 1
+    LET local == scene.placement[at + 1]
     IN /\ ~scene.muted /\ local \in Frames
        /\ Commit([scene EXCEPT !.base = @ \cup {at}, !.guards = @ \ {at}, !.keys[1] = @ \cup {local}])
 Undo == /\ undo # <<>> /\ scene' = Top(undo).before
@@ -41,17 +43,21 @@ Redo == /\ redo # <<>> /\ scene' = Top(redo).after
         /\ undo' = Append(undo, Top(redo)) /\ redo' = Pop(redo)
 Ripple(at, duration) ==
     LET moved(keys) == {IF f >= at THEN f + duration ELSE f : f \in keys}
-        all == scene.base \cup scene.keys[1] \cup scene.keys[2]
+        local == scene.placement[at + 1]
+        hold == [i \in 1..duration |-> local]
+        placement == SubSeq(scene.placement, 1, at) \o hold \o SubSeq(scene.placement, at + 1, Len(scene.placement))
         left == IF at > 0 /\ at - 1 \notin scene.base THEN {at - 1} ELSE {}
         right == IF at \notin scene.base /\ at + duration \in Frames THEN {at + duration} ELSE {}
-    IN /\ at + duration - 1 \in Frames /\ moved(all) \subseteq Frames
+    IN /\ at + duration - 1 \in Frames /\ moved(scene.base) \subseteq Frames
        /\ Commit([scene EXCEPT !.base = moved(scene.base) \cup {0, at} \cup left \cup right,
                   !.guards = moved(scene.guards) \cup left \cup right,
                   !.materials = moved(scene.materials) \cup {at},
-                  !.keys = [i \in 1..2 |-> moved(scene.keys[i])]])
+                  !.placement = placement])
 ReplaceDocument == /\ scene' = Empty /\ undo' = <<>> /\ redo' = <<>>
-Archive(s) == [base |-> s.base, guards |-> s.guards \cap s.base, materials |-> s.materials, layers |-> s.keys, split |-> s.split, muted |-> s.muted]
-Restore(p) == [base |-> p.base, guards |-> p.guards \cap p.base, materials |-> p.materials, keys |-> p.layers, split |-> p.split, muted |-> p.muted]
+Archive(s) == [base |-> s.base, guards |-> s.guards \cap s.base, materials |-> s.materials,
+               layers |-> s.keys, split |-> s.split, muted |-> s.muted, placement |-> s.placement]
+Restore(p) == [base |-> p.base, guards |-> p.guards \cap p.base, materials |-> p.materials,
+               keys |-> p.layers, split |-> p.split, muted |-> p.muted, placement |-> p.placement]
 Save == /\ saved = <<>>
         /\ saved' = [file |-> Archive(scene), expected |-> scene, edited |-> FALSE]
         /\ UNCHANGED <<scene, undo, redo>>
@@ -81,7 +87,12 @@ ClipIsolation ==
     /\ (RemoveLastPlacement => scene'.keys = scene.keys /\ Played(scene',1) = {} /\ scene'.base = scene.base)
     /\ \A at \in Frames : PasteColumn(at) =>
         /\ scene'.base = scene.base \cup {at}
-        /\ {k + 1 : k \in Played(scene',1)} = {k + 1 : k \in Played(scene,1)} \cup {at}
+        /\ Played(scene',1) = Played(scene,1) \cup {scene.placement[at + 1]}
+    /\ \A at \in Frames, duration \in 1..2 : Ripple(at, duration) =>
+        /\ scene'.keys = scene.keys
+        /\ \A i \in DOMAIN scene.placement :
+            scene'.placement[IF i <= at THEN i ELSE i + duration] = scene.placement[i]
+        /\ \A i \in 1..duration : scene'.placement[at + i] = scene.placement[at + 1]
     /\ \A c \in 1..2, at \in Frames, put \in BOOLEAN :
         Edit({c},at,put) =>
             /\ scene'.base = scene.base

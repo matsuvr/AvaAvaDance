@@ -45,7 +45,8 @@ static class Program
         var original = Frames(v[0]).ToDictionary(f => f, f => f + 1);
         var keys = new Dictionary<int,int>(original);
         var selected = Frames(v[1]).ToArray();
-        int maxFrame = v.Length - 10;
+        int frameCount = (v.Length - 9) / 2;
+        int maxFrame = frameCount - 1;
         KeyRetiming.Plan<int> plan;
         try { plan = KeyRetiming.Scale(keys, selected, v[2], v[3] / 2.0, maxFrame, v[4] == 1); }
         catch (ArgumentOutOfRangeException) when (v[5] == 0)
@@ -67,6 +68,9 @@ static class Program
         for (int f = 0; f <= maxFrame; f++)
         {
             int expected = v[9 + f];
+            int destination = v[9 + frameCount + f];
+            Require(plan.DestinationOf(f) == (destination < 0 ? (int?)null : destination),
+                $"source mapping at frame {f}");
             Require(keys.TryGetValue(f, out int actual) == (expected != 0) &&
                 actual == expected, $"payload at frame {f}");
         }
@@ -96,10 +100,29 @@ static class Program
         Require(PasteFeedback.Message(keys, missing) == expected, "paste destination count, frame ranges and missing rows");
     }
 
+    static void EffectPath(int[] v)
+    {
+        string[] references = { "image.png", @"..\image.png", "../../image.png", "/image.png",
+            @"\\server\share\image.png", "NUL.png", "image.png:stream" };
+        string root = Path.GetFullPath("effects");
+        string folder = Path.Combine(root, "includes");
+        string path;
+        try { path = Ava.Extensions.BoundedFile.ResolveRelative(root, folder, references[v[0]]); }
+        catch (InvalidDataException) when (v[1] == 0) { return; }
+        Require(v[1] == 1 && path == Path.Combine(v[0] == 0 ? folder : root, "image.png"),
+            "effect image reference");
+    }
+
     static void Replay(string kind, int[] v)
     {
         switch (kind)
         {
+            case "effectPath": EffectPath(v); break;
+            case "promptUsage":
+                var usage = new MotionSuggestionPromptUsage(v[0] == 1, v[1], v[2], v[3]);
+                Require(usage.WithinInputLimit == (v[4] == 1) && usage.Fits == (v[5] == 1),
+                    "motion suggestion prompt limits");
+                break;
             case "desktop":
                 var delivery = new DesktopDelivery();
                 for (int i = 0; i < v[2]; i++) delivery.Resize();
@@ -166,6 +189,10 @@ static class Program
             case "package": Require(PackageProbe.Check(v), "published package assets"); break;
             case "archive": FileFormatProbe.Archive(v); break;
             case "shaderManifest": FileFormatProbe.Manifest(v); break;
+            case "videoFrame":
+                Require(BackdropPlacement.VideoFrame(v[0] / 60.0, v[1], (ulong)v[2]) == v[3],
+                    "background video frame");
+                break;
             case "audio":
                 Require(AudioPlacement.SampleAtFrame(v[0], v[1], v[2]) == v[4], "audio sample");
                 Require(Math.Abs(AudioPlacement.ExportSampleOrigin(v[0], v[1], v[3], v[2]) - v[5] / 48000.0)
@@ -198,8 +225,6 @@ static class Program
 
     static void Main(string[] args)
     {
-        FileFormatProbe.EmbeddedMotion();
-        FileFormatProbe.SavedPrefab();
         var counts = new SortedDictionary<string,int>();
         foreach (string line in File.ReadLines(args.Single()))
         {
@@ -213,6 +238,8 @@ static class Program
             }
             catch (Exception ex) { throw new InvalidOperationException("TLC observation " + line, ex); }
         }
+        if (counts.ContainsKey("archive")) FileFormatProbe.EmbeddedMotion();
+        if (counts.ContainsKey("package")) FileFormatProbe.SavedPrefab();
         Console.WriteLine($"C# replay passed {counts.Values.Sum()} observations ({string.Join(", ", counts.Select(k => $"{k.Key}={k.Value}"))})");
     }
 }

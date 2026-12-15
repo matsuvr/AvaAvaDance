@@ -1,67 +1,34 @@
 -------------------------- MODULE WindowsInstaller --------------------------
-EXTENDS Naturals
-CONSTANTS Absent, Prior, New, Foreign
-VARIABLES operation, original, userFiles, busy, phase, active, registered,
-          staged, retired, retiredUserFiles
-vars == <<operation, original, userFiles, busy, phase, active, registered,
-          staged, retired, retiredUserFiles>>
+VARIABLES signingRequested, original, phase, candidate, output
+vars == <<signingRequested, original, phase, candidate, output>>
 
-Init == /\ operation \in {"install", "uninstall"}
-        /\ original \in {Absent, Prior, Foreign}
-        /\ userFiles \in BOOLEAN
-        /\ busy \in BOOLEAN
-        /\ active = original
-        /\ registered = (original = Prior)
+Init == /\ signingRequested \in BOOLEAN
+        /\ original \in {"absent", "prior"}
         /\ phase = "start"
-        /\ staged = Absent
-        /\ retired = Absent
-        /\ retiredUserFiles = FALSE
+        /\ candidate = "absent"
+        /\ output = original
 
-Reject == /\ phase = "start"
-          /\ busy \/ original = Foreign \/ (operation = "uninstall" /\ original = Absent)
-          /\ phase' = "failed"
-          /\ UNCHANGED <<active, registered, staged, retired, retiredUserFiles>>
+Pack == /\ phase = "start"
+        /\ candidate' \in {"absent", "unsigned"}
+        /\ phase' = IF candidate' = "unsigned" THEN "packed" ELSE "failed"
+        /\ UNCHANGED output
 
-Prepare == /\ phase = "start" /\ operation = "install" /\ ~busy /\ original # Foreign
-           /\ staged' \in {Absent, New}
-           /\ phase' = IF staged' = New THEN "ready" ELSE "failed"
-           /\ UNCHANGED <<active, registered, retired, retiredUserFiles>>
+Sign == /\ phase = "packed" /\ signingRequested
+        /\ candidate' \in {"absent", "signed"}
+        /\ phase' = IF candidate' = "signed" THEN "signed" ELSE "failed"
+        /\ UNCHANGED output
 
-Retire == /\ (phase = "ready" /\ active = Prior)
-              \/ (phase = "start" /\ operation = "uninstall" /\ ~busy /\ active = Prior)
-          /\ phase' \in {"failed", "retired"}
-          /\ staged' = IF phase' = "failed" THEN Absent ELSE staged
-          /\ active' = IF phase' = "retired" THEN Absent ELSE active
-          /\ retired' = IF phase' = "retired" THEN active ELSE Absent
-          /\ retiredUserFiles' = (phase' = "retired" /\ userFiles)
-          /\ UNCHANGED registered
+Publish == /\ (~signingRequested /\ phase = "packed") \/ phase = "signed"
+           /\ phase' \in {"published", "failed"}
+           /\ output' = IF phase' = "published" THEN candidate ELSE output
+           /\ candidate' = "absent"
 
-PublishFiles == /\ operation = "install" /\ phase \in {"ready", "retired"} /\ active = Absent
-                /\ phase' = "publishing" /\ active' = staged /\ staged' = Absent
-                /\ UNCHANGED <<registered, retired, retiredUserFiles>>
+Next == /\ UNCHANGED <<signingRequested, original>>
+        /\ (Pack \/ Sign \/ Publish \/ (phase \in {"published", "failed"} /\ UNCHANGED vars))
 
-Rollback == /\ phase \in {"publishing", "retired"} \/ (phase = "ready" /\ active = Absent)
-            /\ phase' = "failed" /\ active' = retired /\ retired' = Absent
-            /\ retiredUserFiles' = FALSE /\ staged' = Absent
-            /\ UNCHANGED registered
-
-Commit == /\ (phase = "publishing" /\ operation = "install")
-             \/ (phase = "retired" /\ operation = "uninstall")
-          /\ phase' = "committed" /\ registered' = (operation = "install")
-          /\ UNCHANGED <<active, staged, retired, retiredUserFiles>>
-
-CleanUp == /\ phase = "committed" /\ phase' = "done"
-           /\ retired' \in (IF retiredUserFiles THEN {retired} ELSE {Absent, retired})
-           /\ UNCHANGED <<active, staged, registered, retiredUserFiles>>
-
-Next == /\ UNCHANGED <<operation, original, userFiles, busy>>
-        /\ (Reject \/ Prepare \/ Retire \/ PublishFiles \/ Rollback \/ Commit \/ CleanUp
-            \/ (phase \in {"done", "failed"} /\ UNCHANGED vars))
 Spec == Init /\ [][Next]_vars
 
-FailedLeavesOriginal == phase = "failed" => active = original /\ registered = (original = Prior)
-RegistrationMatchesActive == phase \in {"done", "failed", "committed"} => registered = (active \in {Prior, New})
-CommitPublishesCompletePayload == phase \in {"done", "committed"} => active = (IF operation = "install" THEN New ELSE Absent)
-UnownedFilesKept == (original = Prior /\ userFiles) => (active = Prior \/ (retired # Absent /\ retiredUserFiles))
-NoMutationWhileBusy == busy => active = original /\ staged = Absent /\ retired = Absent
+OriginalUntilPublished == phase # "published" => output = original
+PublishedPackageReady == phase = "published" => output = (IF signingRequested THEN "signed" ELSE "unsigned")
+NoStagedPackageAfterExit == phase \in {"published", "failed"} => candidate = "absent"
 =============================================================================

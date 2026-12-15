@@ -1,15 +1,15 @@
 ------------------------------ MODULE Backdrop -------------------------------
-EXTENDS Naturals
-VARIABLES phase, current, previous, future, candidate, saved, requested, decoded, published, draft
-vars == <<phase, current, previous, future, candidate, saved, requested, decoded, published, draft>>
+EXTENDS Integers
+VARIABLES phase, current, previous, future, candidate, saved, requested, decoded, texture, published, draft
+vars == <<phase, current, previous, future, candidate, saved, requested, decoded, texture, published, draft>>
 Sources == {"none", "A", "B"}
 States == Sources \cup {"empty"}
 Document == <<current, previous, future, saved>>
 Preparing == phase \in {"load", "undo", "redo", "reopen"}
-Output == <<requested, decoded, published>>
+Output == <<requested, decoded, texture, published>>
 Init == /\ phase = "idle" /\ current = "none" /\ previous = "empty" /\ future = "empty"
         /\ candidate = "empty" /\ saved = "none" /\ draft = FALSE
-        /\ requested = 0 /\ decoded = 0 /\ published = 0
+        /\ requested = -1 /\ decoded = -1 /\ texture = FALSE /\ published = <<>>
 Begin == /\ phase = "idle"
          /\ \/ /\ phase' = "load" /\ candidate' \in {"A", "B"}
             \/ /\ phase' = "undo" /\ previous # "empty" /\ candidate' = previous
@@ -19,7 +19,9 @@ Begin == /\ phase = "idle"
 Commit == /\ Preparing /\ current' = candidate /\ candidate' = "empty" /\ phase' = "idle"
           /\ previous' = IF phase \in {"load", "redo"} THEN current ELSE "empty"
           /\ future' = IF phase = "undo" THEN current ELSE "empty"
-          /\ decoded' = 0 /\ UNCHANGED <<requested, published, saved, draft>>
+          /\ requested' = IF candidate = "none" THEN -1 ELSE 0
+          /\ decoded' = requested' /\ texture' = (candidate # "none")
+          /\ UNCHANGED <<published, saved, draft>>
 Reject == /\ Preparing /\ phase' = "idle" /\ candidate' = "empty"
           /\ UNCHANGED <<Document, Output, draft>>
 Save == /\ phase = "idle" /\ saved' = current
@@ -27,11 +29,13 @@ Save == /\ phase = "idle" /\ saved' = current
 Edit == /\ phase = "idle" /\ draft' = ~draft
         /\ UNCHANGED <<phase, Document, candidate, Output>>
 Seek == /\ phase = "idle" /\ current # "none" /\ requested' \in 0..2 /\ phase' = "waiting"
-        /\ UNCHANGED <<Document, candidate, decoded, published, draft>>
-Ready == /\ phase = "waiting" /\ decoded' \in 0..2
+        /\ decoded' = IF requested' = requested THEN decoded ELSE -1
+        /\ texture' = (requested' = requested /\ texture)
+        /\ UNCHANGED <<Document, candidate, published, draft>>
+Ready == /\ phase = "waiting" /\ decoded' \in 0..2 /\ texture' \in BOOLEAN
          /\ UNCHANGED <<phase, Document, candidate, requested, published, draft>>
-Publish == /\ phase = "waiting" /\ requested = decoded /\ published' = decoded /\ phase' = "idle"
-           /\ UNCHANGED <<Document, candidate, requested, decoded, draft>>
+Publish == /\ phase = "waiting" /\ requested = decoded /\ texture /\ published' = <<current, decoded>> /\ phase' = "idle"
+           /\ UNCHANGED <<Document, candidate, requested, decoded, texture, draft>>
 Timeout == /\ phase = "waiting" /\ phase' = "idle" /\ UNCHANGED <<Document, candidate, Output, draft>>
 Close == /\ phase = "idle" /\ current # "none" /\ phase' = "draining"
          /\ UNCHANGED <<Document, candidate, Output, draft>>
@@ -40,7 +44,7 @@ ReleaseVideo ==
           /\ decoded' \in {decoded, requested}
        \/ /\ phase = "stopping" /\ phase' = "destroying" /\ current' = "none" /\ decoded' = decoded
        \/ /\ phase = "destroying" /\ phase' = "closed" /\ current' = current /\ decoded' = decoded
-    /\ UNCHANGED <<previous, future, saved, candidate, requested, published, draft>>
+    /\ UNCHANGED <<previous, future, saved, candidate, requested, texture, published, draft>>
 Next == Begin \/ Commit \/ Reject \/ Save \/ Edit \/ Seek \/ Ready \/ Publish \/ Timeout \/
         Close \/ ReleaseVideo \/ (phase = "closed" /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars /\ WF_vars(ReleaseVideo)
@@ -53,6 +57,7 @@ Atomic == [][(Reject => UNCHANGED Document) /\ (Commit => current' = candidate) 
              (Commit /\ phase = "redo" => current' = future /\ previous' = current) /\
              (Save => saved' = current)]_vars
 ConsistentOutput == [][(phase = "waiting" => UNCHANGED <<draft, Document>>) /\
-                       (published' # published => requested = decoded /\ published' = requested) /\
-                       (Timeout => UNCHANGED published)]_vars
+                       (published' # published => phase = "waiting" /\ texture /\ requested = decoded /\
+                                                  published' = <<current, requested>>) /\
+                       (phase' = "waiting" /\ requested' # requested => decoded' = -1)]_vars
 =============================================================================

@@ -19,6 +19,8 @@ Work ==
 WorkspaceNext == Work \/ Capture \/ Deliver
 WorkspaceSpec == WorkspaceInit /\ [][WorkspaceNext]_allVars
 IdleSnapshot == pending /\ CanApply => captured = scene
-ProtectedWork == [][(Deliver /\ phase # "idle" => UNCHANGED vars)]_allVars
-OldDocumentRejected == [][(Deliver /\ ~sameDocument => UNCHANGED vars)]_allVars
+Delivery == [][(pending /\ ~pending') =>
+    IF phase # "idle" \/ ~sameDocument \/ 1 \in staleTracks
+    THEN UNCHANGED vars
+    ELSE scene' = 1 - captured /\ UNCHANGED <<project, movie, savedScene, view>>]_allVars
 =========================================================================

@@ -66,5 +66,6 @@ Published == phase = "committed" =>
     /\ scene = (CASE job = "open" -> before.project [] job = "bake" -> 1-before.scene [] OTHER -> before.scene)
 ReleasesWorkspace == (phase # "idle") ~> (phase = "idle")
 SavedBaseline == /\ (phase = "committed" /\ job \in {"save","open"} => scene = savedScene)
-                 /\ (phase \in {"working","prepared","aborted"} => savedScene = before.saved)
+                 /\ (phase # "idle" /\ ~(phase = "committed" /\ job \in {"save","open"}) =>
+                        savedScene = before.saved)
 =========================================================================
