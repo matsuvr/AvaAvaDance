@@ -9,7 +9,7 @@ Capture == /\ phase = "idle" /\ ~pending /\ pending' = TRUE /\ captured' = scene
 CanApply == phase = "idle" /\ ValidBatch(sameDocument, staleTracks, {1}, FALSE)
 Deliver == /\ pending /\ pending' = FALSE /\ UNCHANGED <<captured, sameDocument, staleTracks>>
            /\ scene' = IF CanApply THEN 1 - scene ELSE scene
-           /\ UNCHANGED <<job, phase, project, movie, view, before, staged, canceled, conflict, savedScene, bone>>
+           /\ UNCHANGED <<job, phase, project, movie, view, before, staged, canceled, conflict, savedScene, bone, fileBone>>
 Work ==
     /\ Next
     /\ sameDocument' = IF pending /\ Prepare /\ job = "open" THEN FALSE ELSE sameDocument
@@ -22,5 +22,5 @@ IdleSnapshot == pending /\ CanApply => captured = scene
 Delivery == [][(pending /\ ~pending') =>
     IF phase # "idle" \/ ~sameDocument \/ 1 \in staleTracks
     THEN UNCHANGED vars
-    ELSE scene' = 1 - captured /\ UNCHANGED <<project, movie, savedScene, view>>]_allVars
+    ELSE scene' = 1 - captured /\ UNCHANGED <<project, movie, savedScene, view, bone, fileBone>>]_allVars
 =========================================================================

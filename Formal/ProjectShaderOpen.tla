@@ -22,7 +22,7 @@ Attach(i) == /\ phase = "actors" /\ i \notin DOMAIN materials /\ i \in registry 
              /\ phase' = IF DOMAIN materials' = Slots THEN "bind" ELSE phase
              /\ UNCHANGED <<registry,path,Inputs,attached>>
 Bind == /\ phase = "bind" /\ source \in DOMAIN materials /\ attached' = materials[source]
-        /\ phase' = "finalize" /\ UNCHANGED <<materials,registry,path,Inputs,attached>>
+        /\ phase' = "finalize" /\ UNCHANGED <<materials,registry,path,Inputs>>
 Commit == /\ phase = "finalize" /\ phase' = "opened" /\ path' = "new"
           /\ UNCHANGED <<materials,registry,Inputs,attached>>
 Reject == /\ phase = "read" /\ (~archives \/ ~ValidOwners \/ approved # Slots) /\ phase' = "failed"
@@ -43,4 +43,12 @@ FailedOpen == phase = "failed" => attached = 0 /\ registry = Prior /\ materials 
 Opened == phase = "opened" => archives /\ ValidOwners /\ attached = source /\ source \in Slots /\ badPack = 0 /\ badActor = 0 /\ path = "new"
                               /\ registry = Slots /\ materials = NewBindings
 OnlyApproved == (registry \cap Slots) \subseteq approved
+CanOpen == archives /\ ValidOwners /\ approved = Slots /\ badPack = 0 /\ badActor = 0 /\ source \in Slots
+OpenAvailable == CanOpen =>
+    CASE phase = "read" -> ENABLED (Next /\ phase' = "packs")
+      [] phase = "packs" -> ENABLED (Next /\ registry' # registry)
+      [] phase = "actors" -> ENABLED (Next /\ DOMAIN materials' \ DOMAIN materials # {})
+      [] phase = "bind" -> ENABLED (Next /\ phase' = "finalize")
+      [] phase = "finalize" -> ENABLED (Next /\ phase' = "opened")
+      [] OTHER -> TRUE
 =========================================================================

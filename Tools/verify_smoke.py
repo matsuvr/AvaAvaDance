@@ -54,18 +54,19 @@ CASES = {
 
 
 def run(command, log, *, cwd=ROOT, timeout=240, env=None):
-    print(subprocess.list2cmdline([str(part) for part in command]), file=log, flush=True)
-    with subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT) as process:
+    if log is not None:
+        print(subprocess.list2cmdline([str(part) for part in command]), file=log, flush=True)
+    with subprocess.Popen(command, cwd=cwd, env=env, stdout=log or subprocess.PIPE, stderr=subprocess.STDOUT) as process:
         try:
-            code = process.wait(timeout)
+            output, _ = process.communicate(timeout=timeout)
         except (subprocess.TimeoutExpired, KeyboardInterrupt):
             if os.name == "nt" and process.poll() is None:
                 subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], stdout=log, stderr=log)
             if process.poll() is None:
                 process.kill()
             raise
-        if code:
-            raise subprocess.CalledProcessError(code, command)
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command, output=output)
 
 
 def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
@@ -202,15 +203,6 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
             env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8"), timeout=1200)
         return
     elif case.fixture == "shader":
-        if shader_cases is None:
-            import verify_formal as formal
-            formal.check_jar()
-            for suffix in [".tla", ".cfg"]:
-                shutil.copyfile(formal.SUITE / ("ShaderRestore" + suffix), fixture / ("ShaderRestore" + suffix))
-            (fixture / "tmp").mkdir()
-            shader_cases = fixture / "shader-restore.jsonl"
-            with shader_cases.open("w", encoding="utf-8") as rows:
-                formal.model_check(fixture / "ShaderRestore.cfg", fixture, rows, verbose=log is sys.stdout)
         flags += [shader_cases, "-avaSmokePackage", TESTS / "grab-material.unitypackage",
                   "-avaExpectedShader", "AvaAvaDance/GrabFixture", "-avaLateShaderPack", "-avaShaderPack",
                   TESTS / "GrabFixture.avadshader"]

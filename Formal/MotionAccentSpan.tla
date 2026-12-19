@@ -19,7 +19,8 @@ Grow == \E f \in (Frames \ barriers) \ span :
 Write == \E f \in (Interior \cap span) \ changed :
            /\ changed' = changed \cup {f}
            /\ UNCHANGED <<barriers, marker, span>>
-Spec == Init /\ [][Grow \/ Write]_vars
+Done == changed = (Interior \cap span) /\ ~ENABLED Grow
+Spec == Init /\ [][Grow \/ Write \/ (Done /\ UNCHANGED vars)]_vars
 
 NoCrossing == \A source, destination \in span :
                 \A f \in Frames : source <= f /\ f <= destination => f \notin barriers

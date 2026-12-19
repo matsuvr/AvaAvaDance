@@ -360,10 +360,21 @@ namespace AvaAvaDance
                 try
                 {
                     string path = Path.Combine(directory, "scaled.avaproject");
+                    ChangeMode(true);
+                    string boneId = actor.bones[1].Track.Id;
+                    SelectTrack(actor.bones[1].Track);
                     SaveProject(path); OpenProject(path);
+                    if (actor.selectedBone?.Track.Id != boneId || selectedTrack?.Id != boneId)
+                        throw new InvalidOperationException("Reopening lost the selected bone");
                     if (Mathf.Abs(actor.placementScale - 1.5f) > .001f ||
                         Mathf.Abs(actor.placementRoot.localScale.x - 1.5f) > .001f)
                         throw new InvalidOperationException("Model scale save and reopen");
+                    SelectTrack(null);
+                    SaveProject(path);
+                    SelectTrack(actor.bones[0].Track);
+                    OpenProject(path);
+                    if (selectedTrack != null || actor.selectedBone != null || selectedRows.Count != 0)
+                        throw new InvalidOperationException("Reopening selected a track after the selection was cleared");
                 }
                 catch (Exception ex) { error = "FAIL workspace editing round trip: " + ex; }
                 complete(error ?? "PASS workspace editing (Outliner, channels, Auto Key, Dope Sheet, viewport, scale round trip)");

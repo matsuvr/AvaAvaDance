@@ -22,7 +22,7 @@ python Tools/verify_local.py --build file-io
 | --- | --- |
 | `fast` | Pythonでプロジェクトの構成を調べ、.NET 8で本体のC#をコンパイルして実行する。キーの衝突、Undo・Redo、再生端、音声配置、ポーズファイル、材質、作品内の素材参照、体格が異なるモデルへのモーション変換を調べる。 |
 | `wpf` | Windowsの.NET 10でWPF部品を実行する。入力をまとめる前後の順序、短い受信バッファでの再試行、画素変換、レイアウト、描画結果を調べる。 |
-| `formal` | TLCで操作順を探索し、対象となる計算は観測値を本体のC#と照合する。各モデルの対象、有限範囲、失敗時の調べ方は[形式検証ガイド](formal-verification.md)にある。 |
+| `formal` | [形式検証](formal-verification.md)を他の検査とまとめて実行する。単独の `verify_formal.py` と同じ差分検査なので、どちらか一方を使う。 |
 | `player` | Unity Playerで実ファイル、モデル、物理、履歴、出力を検査する。`player-motion-properties` では、生成したキーと姿勢で補間、編集、保存と再読込、骨階層を調べる。`movie` は保存後に別プロセスで作品を開いて再出力し、60フレームの画素とデコードした音声を比較する。 |
 | `desktop` | WPFを通常起動する。`desktop-workflow` は実際のフレーム入力欄とUnityの再生位置を照合し、モデル読込、キー編集、Undo・Redo、保存、終了、別プロセスでの復元、MP4のデコードまで通す。モデル読込や保存先の指定には同梱の操作APIを使う。`desktop-batch` は同じexeを `-batchmode` で起動し、Unityへ入る経路を検査する。`desktop-rtl` は右から左に書く言語の入力を調べる。 |
 | `desktop-ime` | WPFを通常起動し、WindowsのIMEへスキャンコードで入力する。アウトライナー検索と独立した歌詞編集窓で、未確定入力、確定、フォーカス、候補の位置、ショートカットの誤動作を調べる。 |
@@ -78,7 +78,7 @@ python Tools/verify_local.py desktop-workflow desktop-host --desktop 'C:\検査�
 | メモリ、応答性 | 再読込のメモリは `repeated-open`、起動時間は `startup` で変更前後を同じ条件で測る。 |
 | 起動、DLL、インストーラー | WPF の通常起動は `desktop-host`、バッチ起動は `desktop-batch`。配布候補はインストール後に受入手順を実行する。 |
 
-共有状態、処理順、永続化、非同期処理を変える場合は、対応する形式モデルを `python Tools/verify_formal.py --models モデル名` で検査する。Unity オブジェクトの寿命、実ファイルの入出力、機能間の連携は、変更を含む Windows ビルドで該当する経路を確認する。全モデルは `python Tools/verify_formal.py`、全グループは `python Tools/verify_local.py --build all` で実行できる。`all` には形式検証も含まれる。
+共有状態、処理順、永続化、非同期処理を変えたら `python Tools/verify_formal.py` で差分を検査する。実ファイルの入出力も変えた場合は `python Tools/verify_local.py --build formal file-io` にまとめると、シェーダー復元の入力も一度だけ生成する。配布前に全モデルを検査するには `python Tools/verify_formal.py --all` を使う。全グループを実行する `python Tools/verify_local.py --build all` には全モデルも含まれる。
 
 ## モーションのプロパティベーステスト
 
@@ -142,6 +142,6 @@ python Tools/verify_local.py ime-ja ime-zh-hans
 
 ## 結果の確認と再実行
 
-通常の検査が通れば、検査名と所要時間を1行で表示する。失敗時はエラーと関連ログの末尾を表示する。ログの抜粋は検査1件につき合計3,000文字まで。詳細や Windows ビルドの SHA-256 が必要な場合は `--verbose` を付ける。性能検査の計測値は常に表示する。検査中に使う素材やログは一時領域に置き、終了時に削除する。
+通常の検査が通れば検査名と合否を1行で表示する。失敗時はエラーと関連出力の末尾を表示する。原因が不明な場合だけ該当する検査に `--verbose` を付ける。結果はチャットだけに返す。コマンド出力はメモリ内で扱い、Unity の入出力などディスクが必須のものは Git から除外した `LocalVerification/` 配下の一時領域に置き、終了時に削除する。
 
 失敗した検査は名前で再実行できる。例えば `python Tools/verify_local.py movie` は、素材と動画を一時領域に作り直す。独立した検査は一つが失敗しても続行し、失敗があれば全体の終了コードは非ゼロになる。公開判断を伝えるときは、自動検査の合否、操作した人、配布物の版、表示倍率・GPU、目視結果、未確認項目をチャットに書く。

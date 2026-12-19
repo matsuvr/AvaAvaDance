@@ -223,10 +223,10 @@ static class Program
         }
     }
 
-    static void Main(string[] args)
+    static void Main()
     {
         var counts = new SortedDictionary<string,int>();
-        foreach (string line in File.ReadLines(args.Single()))
+        while (Console.ReadLine() is string line)
         {
             try
             {

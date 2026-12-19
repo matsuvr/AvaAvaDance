@@ -748,7 +748,8 @@ namespace AvaAvaDance
             peaks=amplitudes;waveform.MarkDirtyRepaint();
             movie=p.output;RestoreTransportSettings(p.start,p.end,p.repeat);gridToggle.value=p.grid;
             ChangeMode(p.modelMode);
-            SelectTrack(MotionRows.Find(t => t.Id == p.selected.active) ?? MotionRows.FirstOrDefault());
+            SelectTrack(string.IsNullOrEmpty(p.selected.active) ? null :
+                MotionRows.Find(t => t.Id == p.selected.active) ?? MotionRows.FirstOrDefault());
             BindLinks(p.constraints);ResetHistory();InvalidateDynamics();SetFrame(p.frame);
             RestoreMotion(p.sceneDraft,false,true);
             RestoreFinishDrafts(p.finishDrafts);
@@ -763,17 +764,23 @@ namespace AvaAvaDance
 
         void RestoreSessionSelection(Project p)
         {
-            if(!string.IsNullOrEmpty(p.selected.active))
+            var tracks = VisibleTracks.ToDictionary(t => t.Id);
+            if (!string.IsNullOrEmpty(p.selected.active) && tracks.TryGetValue(p.selected.active, out var active))
+                SelectTrack(active);
+            if (!modelMode) actor.selectedBone = actor.bones.Find(b => b.Track.Id == p.selected.bone);
+            boneSelection.Clear();
+            foreach (var id in p.selected.bones)
             {
-                var tracks=VisibleTracks.ToDictionary(t=>t.Id);
-                if(tracks.TryGetValue(p.selected.active,out var active))SelectTrack(active);
-                if (!modelMode) actor.selectedBone = actor.bones.Find(b => b.Track.Id == p.selected.bone);
-                boneSelection.Clear();
-                foreach(var id in p.selected.bones){var b=actor.bones.Find(j=>j.Track.Id==id);if(b!=null && !boneSelection.Contains(b))boneSelection.Add(b);}
-                selectedRows.Clear();foreach(var id in p.selected.rows)if(tracks.TryGetValue(id,out var row))selectedRows.Add(row);
-                rangeSelected=p.selected.range;
-                foreach(var key in p.selected.keys)if(key?.track!=null && tracks.TryGetValue(key.track,out var track) && track.EditKey(key.frame)!=null)selectedKeys.Add((track,key.frame));
+                var bone = actor.bones.Find(b => b.Track.Id == id);
+                if (bone != null && !boneSelection.Contains(bone)) boneSelection.Add(bone);
             }
+            selectedRows.Clear();
+            foreach (var id in p.selected.rows)
+                if (tracks.TryGetValue(id, out var row)) selectedRows.Add(row);
+            rangeSelected = p.selected.range;
+            foreach (var key in p.selected.keys)
+                if (key?.track != null && tracks.TryGetValue(key.track, out var track) && track.EditKey(key.frame) != null)
+                    selectedKeys.Add((track, key.frame));
             RefreshKeyButtons(); RefreshTimelineLabels(); RedrawOverlay();
         }
     }

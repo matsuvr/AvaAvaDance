@@ -32,4 +32,7 @@ Spec == Init /\ [][Next]_vars
 Delivery == /\ (pending = <<>>) = (raw = <<>>)
             /\ (retained # 0 => pending # <<>> /\ Head(pending)[2] = retained)
             /\ IF raw = <<>> THEN TRUE ELSE Head(pending) = raw[RunEnd(raw)]
+ReadAvailable == pending # <<>> =>
+    /\ ENABLED (ShortRead /\ retained' = Head(pending)[2] /\ UNCHANGED <<pending, raw>>)
+    /\ ENABLED (Poll /\ pending' = Tail(pending))
 =========================================================================

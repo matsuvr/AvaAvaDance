@@ -40,5 +40,10 @@ Spec == Init /\ [][Next]_vars
 NoStaleWrite == outcome = "applied" => ~invalid /\ ~malformed
 WholeBatch == IF outcome = "applied" THEN written = targets /\ written # {} ELSE written = {}
 Eligible == ~invalid /\ ~malformed /\ (IF pending = "mcp" THEN busy = "idle" ELSE active)
-EligibleDelivered == [][(Dispatch /\ Eligible => outcome' = "applied")]_vars
+DispatchAvailable == (ENABLED Dispatch) <=>
+    (pending = "mcp" \/ (pending = "plugin" /\ busy # "bake"))
+EligibleDelivered == [][(pending # "none" /\ pending' = "none" =>
+    /\ (pending = "plugin" => busy # "bake")
+    /\ outcome' = (IF Eligible THEN "applied" ELSE "rejected")
+    /\ written' = (IF Eligible THEN targets ELSE {}))]_vars
 =========================================================================

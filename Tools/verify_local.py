@@ -7,9 +7,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import time
 
+import verify_formal
 from verify_smoke import CASES, ROOT, TESTS, integration, run
 from build_windows_installer import MOTION_SUGGESTION_DLLS, MOTION_SUGGESTION_LICENSES, MOTION_SUGGESTION_MODELS
 
@@ -36,7 +36,7 @@ GROUPS = {
 }
 EXPECTED = {
     "static": "Project metadata, runtime/editor boundary and WPF workspace contracts",
-    "models": "All TLC invariants and C# replay of model observations",
+    "models": "Changed TLC models and C# replay",
     "motion-properties": "FsCheck: project resource associations and retargeted rig dimensions",
     "player-motion-properties": "FsCheck in Unity: interpolation, history, shifted paste, files and rig hierarchy",
     "wpf-rendering": "WPF input coalescing and FIFO reads, native layout, paths and converted pixels",
@@ -80,10 +80,23 @@ def build_identity(exe):
     return {"path": str(exe), "sha256": digests}
 
 
-def run_suite(names, directory, player, desktop, shader_cases=None, build=False, build_dotnet=None,
+def run_suite(names, directory, player, desktop, formal_models=None, build=False, build_dotnet=None,
               ime_hid_driver=None, property_settings=None, verbose=False):
     if sys.flags.optimize or os.environ.get("PYTHONOPTIMIZE"):
         raise ValueError("Run without Python -O or PYTHONOPTIMIZE so test assertions execute")
+    failed = []
+    shader_cases = directory / "shader-restore.jsonl" if "file-io" in names else None
+    if formal_models is not None or shader_cases is not None:
+        try:
+            verify_formal.verify(formal_models or set(), verbose, shader_cases)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            if shader_cases is not None:
+                names = [name for name in names if name != "file-io"]
+                print("BLOCKED file-io (formal)", flush=True)
+            if not names:
+                raise
+            failed.append("formal")
+            print(f"FAILED formal ({error})", file=sys.stderr, flush=True)
     if build:
         player = directory / "build-windows/Engine/AvaAvaDance.exe"
         desktop = directory / "build-windows/Desktop/AvaAvaDance.exe"
@@ -96,9 +109,8 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
             if any(name in members for name in names):
                 print(f"{group}: {json.dumps(build_identity(exe), ensure_ascii=False)}", flush=True)
 
-    failed = []
     for name in names:
-        if "build-windows" in failed and not any(name in GROUPS[group] for group in ("fast", "formal", "wpf")):
+        if "build-windows" in failed and not any(name in GROUPS[group] for group in ("fast", "wpf")):
             print(f"BLOCKED {name} (build-windows)", flush=True)
             continue
         out = directory / name
@@ -108,7 +120,7 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
         if live_output:
             expected = BUILD_EXPECTATION if name == "build-windows" else EXPECTED[name]
             print(f"RUN {name}: {expected}", flush=True)
-        log = sys.stdout if live_output else (out / "command.log").open("w", encoding="utf-8")
+        log = sys.stdout if live_output else None
         try:
             if name == "build-windows":
                 env = dict(os.environ, AVA_WINDOWS_ENGINE_DIR=str(player.parent),
@@ -148,12 +160,6 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
                      "--artifacts-path", artifacts, "-p:RestoreConfigFile=" + str(TESTS / "FormalHarness/NuGet.Config"),
                      "--nologo", "-v:q"], log)
                 run(["dotnet", artifacts / "bin" / project / "release" / (project + ".dll")], log)
-            elif name == "models":
-                env = dict(os.environ, TMPDIR=str(out), TEMP=str(out), TMP=str(out))
-                command = [sys.executable, ROOT / "Tools/verify_formal.py"]
-                if verbose:
-                    command.append("--verbose")
-                run(command, log, env=env, timeout=1800)
             elif name == "motion-suggestion-model":
                 app = desktop.parent
                 for folder, files in (("runtimes/win-x64/native", MOTION_SUGGESTION_DLLS + ("LICENSE-llama.cpp", "LICENSE-LLVM-OpenMP")),
@@ -175,9 +181,12 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             failed.append(name)
             print(f"FAILED {name} ({time.monotonic() - started:.2f}s): {error}", file=sys.stderr, flush=True)
-            sources = ("command.log", "result.txt", "player.log", "editor.log", "Cold/player.log")
+            sources = ("result.txt", "player.log", "editor.log", "Cold/player.log")
             logs = [out / name for name in sources if (out / name).is_file()]
-            excerpt_length = 3000 if verbose else 3000 // max(1, len(logs))
+            output = getattr(error, "output", None)
+            excerpt_length = 3000 if verbose else 3000 // max(1, len(logs) + bool(output))
+            if output:
+                print(output.decode("utf-8", errors="replace")[-excerpt_length:], file=sys.stderr)
             for path in logs:
                 try:
                     with path.open("rb") as lines:
@@ -191,9 +200,6 @@ def run_suite(names, directory, player, desktop, shader_cases=None, build=False,
                     print(diagnostic_error, file=sys.stderr, flush=True)
         else:
             print(f"PASSED {name} ({time.monotonic() - started:.2f}s)", flush=True)
-        finally:
-            if not live_output:
-                log.close()
     if failed:
         raise ValueError("Failed checks: " + ", ".join(failed))
 
@@ -248,8 +254,13 @@ def main():
     }.items() if value is not None}
     player = args.player or ROOT / "Builds/WindowsEngine/AvaAvaDance.exe"
     desktop = args.desktop or ROOT / "Builds/Windows/AvaAvaDance.exe"
-    with tempfile.TemporaryDirectory(prefix="ava-verify-") as directory:
-        run_suite(list(dict.fromkeys(names)), Path(directory).resolve(), player.resolve(), desktop.resolve(), build=args.build,
+    names = list(dict.fromkeys(names))
+    models = None
+    if "models" in names:
+        names.remove("models")
+        models = verify_formal.select_models("all" in args.checks)
+    with verify_formal.workspace() as directory:
+        run_suite(names, Path(directory).resolve(), player.resolve(), desktop.resolve(), formal_models=models, build=args.build,
                   build_dotnet=args.build_dotnet and args.build_dotnet.resolve(),
                   ime_hid_driver=args.ime_hid_driver and args.ime_hid_driver.resolve(), property_settings=property_settings,
                   verbose=args.verbose)

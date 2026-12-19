@@ -1,14 +1,16 @@
 --------------------------- MODULE ProjectJobs ---------------------------
 EXTENDS Naturals
-VARIABLES job, phase, scene, project, movie, view, before, staged, canceled, conflict, savedScene, bone
-vars == <<job, phase, scene, project, movie, view, before, staged, canceled, conflict, savedScene, bone>>
+VARIABLES job, phase, scene, project, movie, view, before, staged, canceled, conflict, savedScene, bone, fileBone
+vars == <<job, phase, scene, project, movie, view, before, staged, canceled, conflict, savedScene, bone, fileBone>>
 Jobs == {"save","open","movie","bake","preview"}
 Values == {0,1}
 Empty == 2
 Files == Values \cup {Empty}
-Snapshot == [scene |-> scene, project |-> project, movie |-> movie, view |-> view, saved |-> savedScene, bone |-> bone]
+Selections == {"none", "default", "selected"}
+Snapshot == [scene |-> scene, project |-> project, movie |-> movie, view |-> view, saved |-> savedScene,
+             bone |-> bone, fileBone |-> fileBone]
 Init == /\ scene \in Values /\ view \in Values /\ project \in Files /\ movie \in Files
-        /\ bone \in {"none", "default", "selected"}
+        /\ bone \in Selections /\ fileBone \in (IF project = Empty THEN {"none"} ELSE Selections)
         /\ savedScene \in Values /\ job = "none" /\ phase = "idle" /\ before = Snapshot
         /\ staged = Empty /\ canceled = FALSE /\ conflict = FALSE
 Begin(j) == /\ phase = "idle" /\ (j = "open" => project # Empty)
@@ -43,11 +45,13 @@ Edit == /\ phase = "idle" /\ scene' = 1 - scene
         /\ UNCHANGED <<job, phase, project, movie, view, before, staged, canceled, conflict>>
 Advance == /\ (Prepare \/ Commit \/ Abort \/ Release)
            /\ savedScene' = IF phase' = "committed" /\ job \in {"save","open"} THEN staged ELSE savedScene
+           /\ fileBone' = IF phase' = "committed" /\ job = "save" THEN bone ELSE fileBone
            /\ bone' = CASE job = "open" /\ phase' = "prepared" -> "default"
+                         [] job = "open" /\ phase' = "committed" -> fileBone
                          [] phase' = "aborted" -> before.bone
                          [] OTHER -> bone
 Next == Advance \/ (/\ ((\E j \in Jobs : Begin(j)) \/ Edit \/ Interrupt \/ InvalidateBake)
-                    /\ UNCHANGED <<savedScene, bone>>)
+                    /\ UNCHANGED <<savedScene, bone, fileBone>>)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Advance)
 TypeOK == /\ scene \in Values /\ view \in Values /\ project \in Files /\ movie \in Files
           /\ (phase = "idle" <=> job = "none")
@@ -57,6 +61,11 @@ NoEarlyPublication == phase \in {"working","prepared","aborted"} =>
 RolledBack == phase = "aborted" =>
               scene = (IF conflict THEN 1 - before.scene ELSE before.scene) /\ bone = before.bone
 CleanExit == phase \in {"aborted","committed"} => view = before.view /\ staged = Empty
+Selection == phase # "idle" =>
+    /\ fileBone = (IF job = "save" /\ phase = "committed" THEN before.bone ELSE before.fileBone)
+    /\ bone = (CASE job = "open" /\ phase = "prepared" -> "default"
+                 [] job = "open" /\ phase = "committed" -> before.fileBone
+                 [] OTHER -> before.bone)
 PreviewIsReadOnly == job = "preview" => scene = before.scene /\ savedScene = before.saved
                                         /\ project = before.project /\ movie = before.movie
 Published == phase = "committed" =>
