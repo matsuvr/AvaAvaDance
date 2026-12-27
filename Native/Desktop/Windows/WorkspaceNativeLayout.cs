@@ -145,14 +145,10 @@ internal sealed partial class WorkspaceView
         Panel panel = owner?.ChildPanel ?? (Panel)stage;
         if (owner?.Element is Button button && !ReferenceEquals(button.Content, panel))
             button.Content = panel;
-        if (VisualTreeHelper.GetParent(item.Layout) != panel)
+        var previousParent = VisualTreeHelper.GetParent(item.Layout);
+        if (previousParent != panel || index >= panel.Children.Count || !ReferenceEquals(panel.Children[index], item.Layout))
         {
-            if (VisualTreeHelper.GetParent(item.Layout) is Panel old) old.Children.Remove(item.Layout);
-            panel.Children.Insert(Math.Min(index, panel.Children.Count), item.Layout);
-        }
-        else if (panel.Children.IndexOf(item.Layout) != index)
-        {
-            panel.Children.Remove(item.Layout);
+            if (previousParent is Panel old) old.Children.Remove(item.Layout);
             panel.Children.Insert(Math.Min(index, panel.Children.Count), item.Layout);
         }
         if (parent == 0) SizeRoot(item.Layout);

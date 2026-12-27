@@ -180,10 +180,13 @@ internal sealed partial class WorkspaceView
                 if (semantic) UpdateNativeItem(item, row);
                 item.Previous = raw;
             }
-            foreach (int id in items.Keys.Where(id => !visible.Contains(id)).ToArray())
+            if (items.Count != visible.Count)
             {
-                Remove(items[id]);
-                items.Remove(id);
+                foreach (int id in items.Keys.Where(id => !visible.Contains(id)).ToArray())
+                {
+                    Remove(items[id]);
+                    items.Remove(id);
+                }
             }
             ApplyContext(snapshot);
             ApplyCommandMenu(snapshot, languageChanged);

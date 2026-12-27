@@ -200,18 +200,19 @@ internal static class Program
     {
         var stage = Canvas();
         var view = new WorkspaceView(stage, new EngineBridge());
-        void ApplyLayout(string direction)
+        void ApplyLayout(string direction, bool reverse = false, bool hideButton = false)
         {
             object Node(int id, int parent, string kind, string type, string name, string[] classes, object style) =>
                 new { id, parent, kind, type, name, classes, style, text = name, wheel = kind == "viewport" };
+            var nodes = new List<object> {
+                Node(1,0,"panel","VisualElement","root",["root"],new Dictionary<string,string> { ["flex-direction"] = direction }),
+                Node(3,1,"viewport","VisualElement","view",[],new Dictionary<string,string> { ["flex-grow"]="1", ["flex-basis"]="0" })
+            };
+            if (!hideButton)
+                nodes.Insert(reverse ? 2 : 1, Node(2,1,"button","Button","shader-add",["missing-shaders"],new { width = "70px", height = "24px" }));
             using var snapshot = JsonDocument.Parse(JsonSerializer.Serialize(new
             {
-                document = 1, layout = 1,
-                nodes = new[] {
-                    Node(1,0,"panel","VisualElement","root",["root"],new Dictionary<string,string> { ["flex-direction"] = direction }),
-                    Node(2,1,"button","Button","shader-add",["missing-shaders"],new { width = "70px", height = "24px" }),
-                    Node(3,1,"viewport","VisualElement","view",[],new Dictionary<string,string> { ["flex-grow"]="1", ["flex-basis"]="0" })
-                }
+                document = 1, layout = 1, nodes
             }));
             view.Apply(snapshot.RootElement);
             Render(stage);
@@ -237,6 +238,12 @@ internal static class Program
         ApplyLayout("column");
         Check(ReferenceEquals(viewBox,children.Children[1]) && viewBox.ActualWidth == 256 &&
             viewBox.TranslatePoint(new Point(),stage).Y >= 24, "Reflow should preserve controls and update their measured position");
+        ApplyLayout("column", reverse: true);
+        Check(ReferenceEquals(viewBox, children.Children[0]) && ReferenceEquals(buttonBox, children.Children[1]),
+            "Reordering siblings must preserve both controls");
+        ApplyLayout("column", hideButton: true);
+        Check(children.Children.Count == 1 && ReferenceEquals(viewBox, children.Children[0]),
+            "Removing a sibling must leave the remaining control in place");
     }
 
     private static void CheckAccessibility()

@@ -75,7 +75,8 @@ namespace AvaAvaDance
             if (origin < 0 || origin > maxFrame)
                 throw new ArgumentOutOfRangeException(nameof(origin), "基準フレームが範囲外です。");
 
-            var frames = selected.Distinct().OrderBy(f => f).ToArray();
+            var frames = selected.Distinct().ToArray();
+            Array.Sort(frames);
             var originals = new T[frames.Length];
             for (int i = 0; i < frames.Length; i++)
                 if (frames[i] < 0 || frames[i] > maxFrame || !readKey(frames[i], out originals[i]))
@@ -84,32 +85,22 @@ namespace AvaAvaDance
             if (factor == 1 || frames.Length == 0)
                 return new Plan<T>(Array.Empty<Change<T>>(), frames, frames, 0, origin, factor, preserveFrameZero);
 
-            var destinations = new List<int>(frames.Length);
-            var values = new List<T>(frames.Length);
+            var destinations = new int[frames.Length];
             for (int i = 0; i < frames.Length; i++)
             {
-                int at = frames[i];
-                double destination = Map(at, origin, factor, preserveFrameZero);
+                double destination = Map(frames[i], origin, factor, preserveFrameZero);
                 if (double.IsNaN(destination) || double.IsInfinity(destination) || destination < 0 || destination > maxFrame)
                     throw new ArgumentOutOfRangeException(nameof(factor), "伸縮後のキーが0～" + maxFrame + "フレームを超えます。");
-
-                int target = (int)destination;
-                if (destinations.Count > 0 && destinations[destinations.Count - 1] == target)
-                    values[values.Count - 1] = originals[i];
-                else
-                {
-                    destinations.Add(target);
-                    values.Add(originals[i]);
-                }
+                destinations[i] = (int)destination;
             }
 
             var changes = new List<Change<T>>();
             var comparer = EqualityComparer<T>.Default;
-            int source = 0, dest = 0, overwritten = 0;
-            while (source < frames.Length || dest < destinations.Count)
+            int source = 0, dest = 0, uniqueCount = 0, overwritten = 0;
+            while (source < frames.Length || dest < destinations.Length)
             {
                 int at = source == frames.Length ? destinations[dest] :
-                    dest == destinations.Count ? frames[source] : Math.Min(frames[source], destinations[dest]);
+                    dest == destinations.Length ? frames[source] : Math.Min(frames[source], destinations[dest]);
                 T oldValue;
                 bool before;
                 if (source < frames.Length && frames[source] == at)
@@ -122,13 +113,20 @@ namespace AvaAvaDance
                     before = readKey(at, out oldValue);
                     if (before) overwritten++;
                 }
-                bool after = dest < destinations.Count && destinations[dest] == at;
-                T newValue = after ? values[dest++] : default;
+                bool after = dest < destinations.Length && destinations[dest] == at;
+                T newValue = default;
+                if (after)
+                {
+                    while (dest + 1 < destinations.Length && destinations[dest + 1] == at) dest++;
+                    newValue = originals[dest++];
+                    destinations[uniqueCount++] = at;
+                }
                 if (before != after || before && !comparer.Equals(oldValue, newValue))
                     changes.Add(new Change<T>(at, before, oldValue, after, newValue));
             }
 
-            return new Plan<T>(changes.ToArray(), destinations.ToArray(), frames, overwritten, origin, factor, preserveFrameZero);
+            Array.Resize(ref destinations, uniqueCount);
+            return new Plan<T>(changes.ToArray(), destinations, frames, overwritten, origin, factor, preserveFrameZero);
         }
     }
 }
