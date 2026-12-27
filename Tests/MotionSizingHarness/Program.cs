@@ -17,6 +17,7 @@ static class Program
         var cases = new (string name, Action run)[] {
             ("native identity, edit rest and source immutability", Identity),
             ("movement in metres and full Unicode joint identity", MetresAndIdentity),
+            ("independent keys and curves across frames", IndependentKeys),
             ("saved motion keys independent of the live timeline", FileInput),
             ("different actor proportions and rotated/scaled parent", Retarget),
             ("FK foot contact without enabling IK", Feet),
@@ -227,6 +228,28 @@ static class Program
         RotationNear(At(tracks[4], result, 10).Rotation, tracks[4].Values[1].Rotation, "first duplicate-named joint was remapped");
         RotationNear(At(tracks[5], result, 10).Rotation, tracks[5].Values[1].Rotation, "second duplicate-named joint was remapped");
         Check(result.Edits.All(e => e.Track == tracks[1].Id), "movement sizing changed a non-movement track");
+    }
+
+    static void IndependentKeys()
+    {
+        var rig = Rig();
+        var tracks = Tracks("source", rig);
+        var key = Bone(Vector3.UnitX);
+        key.Curves = new[] { new BezierCurve { Custom = true, First = new Vector2(.2f, .3f) } };
+        key.DisabledIK = new[] { "left" };
+        tracks[1] = Track("source", 1, rig, new[] { 0, 10 }, key, key);
+        var options = Plain();
+        options.MovementScale = 2;
+        var result = Calculate(Snapshot(tracks), rig, rig, options);
+        var first = result.Edits.Single(e => e.Track == tracks[1].Id && e.Frame == 0).Value;
+        var last = result.Edits.Single(e => e.Track == tracks[1].Id && e.Frame == 10).Value;
+        first.Position = Vector3.Zero;
+        first.Curves[0] = default;
+        first.DisabledIK[0] = "right";
+        Near(key.Position, Vector3.UnitX, "editing a result changed the source key");
+        Near(last.Position, 2 * Vector3.UnitX, "editing a result changed another frame");
+        Check(key.Curves[0].Custom && last.Curves[0].Custom, "curve arrays were shared");
+        Check(key.DisabledIK[0] == "left" && last.DisabledIK[0] == "left", "IK arrays were shared");
     }
 
     static void FileInput()

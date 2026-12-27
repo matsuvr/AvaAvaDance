@@ -31,13 +31,14 @@ namespace Ava.MotionSizing
         sealed class Output
         {
             internal readonly Timeline Timeline;
-            internal readonly SortedDictionary<int,KeyValue> Values=new SortedDictionary<int,KeyValue>();
-            internal bool Bake,Changed,Step;
+            internal readonly Dictionary<int, KeyValue> Values = new Dictionary<int, KeyValue>();
+            internal bool Bake, Step;
             internal Output(Timeline timeline){Timeline=timeline;}
-            internal void Add(int frame,KeyValue value,bool bake=false)
+            internal void Add(int frame, KeyValue value, bool bake = false, KeyValue original = null)
             {
-                Bake|=bake;
-                if(!EqualValue(Timeline.Sample(frame),value)){Values[frame]=Copy(value);Changed=true;}
+                Bake |= bake;
+                if (!EqualValue(original ?? Timeline.Sample(frame), value))
+                    Values[frame] = value;
             }
         }
         static bool Movement(string role,string name)
@@ -99,15 +100,23 @@ namespace Ava.MotionSizing
                 if (dest >= 0 && b.Tracks[dest] != null) mapping.TryAdd(dest, i);
             }
             if(mapping.Count==0)throw new ArgumentException("対応する編集可能ボーンがありません。");
-            var ordered=mapping.OrderBy(pair=>Depth(b,pair.Key)).ToArray();
-            var mixedMovement=new HashSet<int>();
+            var ordered = mapping.OrderBy(pair => Depth(b, pair.Key)).Select(pair =>
+            {
+                int src = pair.Value;
+                var joint = a.Joints[src];
+                bool movement = joint.parent < 0 || Movement(joint.role ?? a.Tracks[src].Track.Role, joint.name);
+                return (dst: pair.Key, src, movement);
+            }).ToArray();
+            var mixedMovement = new bool[b.Tracks.Length];
             bool Mixed(Func<Vector3,Vector3> transform){
                 var x=transform(Vector3.UnitX);var y=transform(Vector3.UnitY);var z=transform(Vector3.UnitZ);
                 return Math.Abs(x.Y)+Math.Abs(x.Z)+Math.Abs(y.X)+Math.Abs(y.Z)+Math.Abs(z.X)+Math.Abs(z.Y)>1e-6f;
             }
-            if(same && options.MovementScale!=1)foreach(var pair in ordered){
-                int src=pair.Value;if(!Movement(a.Joints[src].role??a.Tracks[src].Track.Role,a.Joints[src].name) && a.Joints[src].parent>=0)continue;
-                if(Mixed(v=>LocalDelta(b,pair.Key,WorldDelta(a,src,v)*new Vector3(options.MovementScale,1,options.MovementScale))))mixedMovement.Add(pair.Key);
+            if (same && options.MovementScale != 1)
+            {
+                var scale = new Vector3(options.MovementScale, 1, options.MovementScale);
+                foreach (var (dst, src, movement) in ordered)
+                    if (movement) mixedMovement[dst] = Mixed(v => LocalDelta(b, dst, WorldDelta(a, src, v) * scale));
             }
             var output=new Dictionary<Timeline,Output>();
             Output For(Timeline t){if(!output.TryGetValue(t,out var result))output.Add(t,result=new Output(t));return result;}
@@ -122,11 +131,19 @@ namespace Ava.MotionSizing
             var fileSwitch = same && fileTracks != null ? sourceTracks.FirstOrDefault(t=>t.Track.Channel==TrackChannel.ModelSwitch) : null;
             var targetSwitch = targetTracks.FirstOrDefault(t=>t.Track.Channel==TrackChannel.ModelSwitch);
             var obstacles=options.AvoidBody?BodyShapes(b):Array.Empty<BodyShape>();
+            var cameras = options.Camera
+                ? timelines.Where(t => t.Track.Channel == TrackChannel.Camera).ToArray()
+                : Array.Empty<Timeline>();
+            var before = new Pose(a);
+            var after = new Pose(b);
+            var targetKeys = new KeyValue[b.Tracks.Length];
             int limitedFeet=0;
             for(int f=first;f<=last;f++)
             {
                 stop.ThrowIfCancellationRequested();
-                var before=new Pose(a,f);var after=new Pose(b,f);
+                before.Sample(f);
+                after.Sample(f);
+                Array.Copy(after.Values, targetKeys, targetKeys.Length);
                 if(fileSwitch!=null && targetSwitch!=null)For(targetSwitch).Add(f,fileSwitch.Sample(f),true);
                 foreach(var pair in a.Controls)if(b.Controls.TryGetValue(pair.Key,out var destination)){
                     var value=Copy(before.Controls[pair.Key]);
@@ -142,19 +159,24 @@ namespace Ava.MotionSizing
                     }
                     after.Controls[pair.Key]=value;For(destination).Add(f,value,!same || mixed);
                 }
-                foreach(var pair in ordered){
-                    int dst=pair.Key,src=pair.Value;var key=Copy(before.Values[src]);
-                    bool movement=a.Joints[src].parent<0 || Movement(a.Joints[src].role??a.Tracks[src].Track.Role,a.Joints[src].name);
-                    if(!same || movement && options.MovementScale!=1){
-                        var delta=WorldDelta(a,src,key.Position);
-                        delta=Vector3.Transform(delta,facing);
-                        if(movement)delta*=new Vector3(ratio*options.MovementScale,ratio,ratio*options.MovementScale);
-                        key.Position=LocalDelta(b,dst,delta);
+                foreach (var (dst, src, movement) in ordered)
+                {
+                    var key = Copy(before.Values[src]);
+                    if (!same || movement && options.MovementScale != 1)
+                    {
+                        var delta = WorldDelta(a, src, key.Position);
+                        delta = Vector3.Transform(delta, facing);
+                        if (movement) delta *= new Vector3(ratio * options.MovementScale, ratio, ratio * options.MovementScale);
+                        key.Position = LocalDelta(b, dst, delta);
                     }
-                    after.Values[dst]=key;after.Invalidate();
-                    if(!same){var desired=facing*before.World(src).q*Quaternion.Inverse(a.Calibration(src))*Quaternion.Inverse(facing)*b.Calibration(dst);after.SetWorldRotation(dst,desired);}
+                    after.Values[dst] = key;
+                    if (!same)
+                    {
+                        var desired = facing * before.World(src).q * Quaternion.Inverse(a.Calibration(src)) * Quaternion.Inverse(facing) * b.Calibration(dst);
+                        after.SetWorldRotation(dst, desired);
+                    }
                 }
-                var transformed=after.Values.Select(Copy).ToArray();
+                after.BeginCorrections();
                 foreach(var foot in feet){
                     var sourceFoot=before.World(foot.af);var targetFoot=after.World(foot.bf);
                     int sourceHips=a.Find("hips"),targetHips=b.Find("hips");
@@ -179,33 +201,49 @@ namespace Ava.MotionSizing
                 if(options.AlignHands || options.AlignFingers)AlignNativeHands(before,after,options,facing);
                 if(options.AvoidBody)AvoidNativeBody(after,obstacles,options.ContactDistance);
                 if(options.Twist)DistributeNativeTwist(after);
-                for(int i=0;i<b.Tracks.Length;i++)if(b.Tracks[i]!=null){
-                    bool corrected=!EqualValue(transformed[i],after.Values[i]);
-                    if(mapping.ContainsKey(i) || corrected)For(b.Tracks[i]).Add(f,after.Values[i],!same || corrected || mixedMovement.Contains(i));
+                for (int i = 0; i < b.Tracks.Length; i++)
+                {
+                    if (b.Tracks[i] == null) continue;
+                    bool corrected = after.Corrected(i);
+                    if (mapping.ContainsKey(i) || corrected)
+                        For(b.Tracks[i]).Add(f, after.Values[i], !same || corrected || mixedMovement[i], targetKeys[i]);
                 }
-                foreach(var morph in morphs){
-                    var value=morph.target.Sample(f);value.Weight=0;
-                    foreach(var term in morph.terms)value.Weight+=term.track.Sample(f).Weight*term.factor;
-                    if(morph.terms.Count==1){var sourceKey=morph.terms[0].track.Sample(f);value.Curves=sourceKey.Curves;}
-                    For(morph.target).Add(f,value,morph.terms.Count!=1 || !same);
+                foreach (var morph in morphs)
+                {
+                    var value = morph.target.Sample(f);
+                    value.Weight = 0;
+                    foreach (var term in morph.terms)
+                    {
+                        var sourceKey = term.track.Sample(f);
+                        value.Weight += sourceKey.Weight * term.factor;
+                        if (morph.terms.Count == 1) value.Curves = sourceKey.Curves;
+                    }
+                    For(morph.target).Add(f, value, morph.terms.Count != 1 || !same);
                 }
-                if(options.Camera)foreach(var camera in timelines.Where(t=>t.Track.Channel==TrackChannel.Camera)){
-                    var value=camera.Sample(f);if(!value.Disabled){SizeNativeCamera(before,after,value,request.SourceToScene,request.TargetToScene);For(camera).Add(f,value,true);}
+                foreach (var camera in cameras)
+                {
+                    var value = camera.Sample(f);
+                    if (value.Disabled) continue;
+                    SizeNativeCamera(before, after, value, request.SourceToScene, request.TargetToScene);
+                    For(camera).Add(f, value, true);
                 }
-                if(f==int.MaxValue)break;
             }
             if(!same)DisableTargetLegIk(targetTracks,b,mapping,first,last,For);
             var edits=new Dictionary<(string owner,string track,int frame),KeyEdit>();
             void Add(Timeline t,int f,KeyValue value){
                 if(t.Inactive(f))return;
-                edits[(t.Track.Owner,t.Track.Id,f)]=new KeyEdit{Owner=t.Track.Owner,Track=t.Track.Id,Revision=t.Track.Revision,Frame=f,Value=Copy(value),Curves=CurveAction.Replace};
+                edits[(t.Track.Owner, t.Track.Id, f)] = new KeyEdit {
+                    Owner = t.Track.Owner, Track = t.Track.Id, Revision = t.Track.Revision,
+                    Frame = f, Value = value, Curves = CurveAction.Replace
+                };
             }
-            foreach(var item in output.Values.Where(o=>o.Changed)){
+            foreach(var item in output.Values.Where(o=>o.Values.Count != 0)){
                 stop.ThrowIfCancellationRequested();var timeline=item.Timeline;
                 bool bake=!item.Step && (fileTracks != null || item.Bake || !timeline.Has(first) || !timeline.Has(last));
                 IEnumerable<int> frames=bake?Enumerable.Range(first,last-first+1):timeline.Frames.Where(f=>f>=first && f<=last).Append(first).Append(last).Distinct().OrderBy(f=>f);
                 foreach(int f in frames){
-                    var key=item.Values.TryGetValue(f,out var value)?Copy(value):timeline.Sample(f);if(bake)Linear(key);
+                    var key = item.Values.TryGetValue(f, out var value) ? value : timeline.Sample(f);
+                    if (bake) Linear(key);
                     Add(timeline,f,key);
                 }
                 if(first>0){int boundary=first-1;while(boundary>0 && timeline.Inactive(boundary))boundary--;timeline.SplitAt(boundary,out var guard,out _,out _);Add(timeline,boundary,guard);}

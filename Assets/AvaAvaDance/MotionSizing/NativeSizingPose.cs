@@ -21,12 +21,12 @@ namespace Ava.MotionSizing
             if(dot<-.999999f){var axis=Vector3.Cross(from,Math.Abs(from.Y)<.9f?Vector3.UnitY:Vector3.UnitX);return Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis),(float)Math.PI);}
             return Unit(new Quaternion(Vector3.Cross(from,to),1+dot));
         }
-        static KeyValue Copy(KeyValue k)=>new KeyValue{
+        static KeyValue Copy(KeyValue k, bool includeCurves = true) => new KeyValue {
             Channel=k.Channel,Position=k.Position,Euler=k.Euler,Direction=k.Direction,Rotation=k.Rotation,Color=k.Color,
             Weight=k.Weight,Distance=k.Distance,ViewAngle=k.ViewAngle,Scale=k.Scale,Opacity=k.Opacity,Acceleration=k.Acceleration,Noise=k.Noise,Range=k.Range,
             ShadowMode=k.ShadowMode,PhysicsOff=k.PhysicsOff,Perspective=k.Perspective,Disabled=k.Disabled,Hidden=k.Hidden,Noisy=k.Noisy,
             ParentBone=k.ParentBone,ParentActor=k.ParentActor,ParentBoneId=k.ParentBoneId,DisabledIK=k.DisabledIK?.ToArray(),
-            Curves=k.Curves?.ToArray()};
+            Curves = includeCurves ? k.Curves?.ToArray() : null };
         static KeyValue Rest()=>new KeyValue{Channel=TrackChannel.Bone};
         static void Linear(KeyValue k){k.Curves=null;}
         static float Cubic(float a,float b,float t){float s=1-t;return 3*s*s*t*a+3*s*t*t*b+t*t*t;}
@@ -108,27 +108,33 @@ namespace Ava.MotionSizing
             internal bool Inactive(int frame)=>inactive.Contains(frame);
             internal KeyValue Sample(float frame)
             {
-                if(Frames.Length==0)return Copy(Track.Channel==TrackChannel.Camera?new KeyValue{Channel=TrackChannel.Camera,Disabled=true}:Track.Current??new KeyValue{Channel=Track.Channel});
+                if (Frames.Length == 0)
+                {
+                    if (Track.Channel == TrackChannel.Camera)
+                        return new KeyValue { Channel = TrackChannel.Camera, Disabled = true };
+                    return Track.Current == null ? new KeyValue { Channel = Track.Channel } : Copy(Track.Current);
+                }
                 int low=0,high=Frames.Length;
                 while(low<high){int mid=(low+high)/2;if(Frames[mid]<frame)low=mid+1;else high=mid;}
                 if(low==0)return Copy(values[0]);
                 if(low==Frames.Length)return Copy(values[values.Length-1]);
                 if(Frames[low]==frame)return Copy(values[low]);
                 var a=values[low-1];var b=values[low];float t=(frame-Frames[low-1])/(Frames[low]-Frames[low-1]);
-                var k=Copy(a);
+                var k = Copy(a, includeCurves: false);
                 if(k.Channel==TrackChannel.Bone || k.Channel==TrackChannel.Camera){
                     var d=b.Position-a.Position;k.Position=a.Position+d*new Vector3(Ease(b,0,t),Ease(b,1,t),Ease(b,2,t));
                     if(k.Channel==TrackChannel.Bone)k.Rotation=Unit(Quaternion.Slerp(Unit(a.Rotation),Unit(b.Rotation),Ease(b,3,t)));
                     else {k.Euler=Vector3.Lerp(a.Euler,b.Euler,Ease(b,3,t));k.Distance=a.Distance+(b.Distance-a.Distance)*Ease(b,4,t);k.ViewAngle=a.ViewAngle+(b.ViewAngle-a.ViewAngle)*Ease(b,5,t);}
                 }else if(k.Channel==TrackChannel.Morph)k.Weight=a.Weight+(b.Weight-a.Weight)*Ease(b,0,t);
-                Linear(k);return k;
+                return k;
             }
             internal void SplitAt(int frame,out KeyValue at,out int following,out KeyValue after)
             {
                 at=Sample(frame);following=-1;after=null;
                 int index=Array.BinarySearch(Frames,frame);if(index>=0)return;
                 index=~index;if(index==0 || index==Frames.Length)return;
-                following=Frames[index];after=Copy(values[index]);
+                following = Frames[index];
+                after = Copy(values[index], includeCurves: false);
                 var curves=values[index].Curves;if(curves==null)return;
                 float x=(frame-Frames[index-1])/(float)(Frames[index]-Frames[index-1]);
                 at.Curves=new BezierCurve[curves.Length];after.Curves=new BezierCurve[curves.Length];
@@ -213,20 +219,51 @@ namespace Ava.MotionSizing
         }
         sealed class Pose
         {
+            static readonly string[] HipControls = { "center", "groove" };
             internal readonly Rig Rig;
             internal readonly KeyValue[] Values;
             internal readonly Dictionary<string,KeyValue> Controls=new Dictionary<string,KeyValue>(StringComparer.OrdinalIgnoreCase);
             readonly (Vector3 p,Quaternion q)[] world;
             readonly bool[] ready,visiting;
             readonly int rootIndex;
-            internal Pose(Rig rig,int frame)
+            KeyValue[] beforeCorrections;
+
+            internal Pose(Rig rig)
             {
-                Rig=rig;Values=rig.Tracks.Select(t=>t?.Sample(frame)??Rest()).ToArray();
-                rootIndex=Array.FindIndex(rig.Joints,j=>j.parent<0);
-                foreach(var c in rig.Controls)Controls.Add(c.Key,c.Value.Sample(frame));
-                world=new (Vector3,Quaternion)[Values.Length];ready=new bool[Values.Length];visiting=new bool[Values.Length];
+                Rig = rig;
+                rootIndex = Array.FindIndex(rig.Joints, j => j.parent < 0);
+                Values = new KeyValue[rig.Tracks.Length];
+                world = new (Vector3, Quaternion)[Values.Length];
+                ready = new bool[Values.Length];
+                visiting = new bool[Values.Length];
             }
-            internal void Invalidate()=>Array.Clear(ready,0,ready.Length);
+
+            internal void Sample(int frame)
+            {
+                for (int i = 0; i < Values.Length; i++)
+                    Values[i] = Rig.Tracks[i]?.Sample(frame) ?? Rest();
+                foreach (var control in Rig.Controls)
+                    Controls[control.Key] = control.Value.Sample(frame);
+                Invalidate();
+            }
+
+            internal void BeginCorrections()
+            {
+                beforeCorrections ??= new KeyValue[Values.Length];
+                Array.Copy(Values, beforeCorrections, Values.Length);
+            }
+
+            internal bool Corrected(int joint) => !EqualValue(beforeCorrections[joint], Values[joint]);
+
+            internal void SetLocalRotation(int joint, Quaternion rotation)
+            {
+                if (beforeCorrections != null && ReferenceEquals(Values[joint], beforeCorrections[joint]))
+                    Values[joint] = Copy(Values[joint]);
+                Values[joint].Rotation = rotation;
+                Invalidate();
+            }
+
+            void Invalidate() => Array.Clear(ready, 0, ready.Length);
             Quaternion RootBasis(){var q=Basis(Rig.Joints[rootIndex]);return Controls.TryGetValue("root",out var root)?Unit(q*root.Rotation):q;}
             internal (Vector3 p,Quaternion q) World(int i)
             {
@@ -242,7 +279,12 @@ namespace Ava.MotionSizing
                     q=Unit(w.q*inv*Basis(j)*k.Rotation);}
                 if(Role(j.role)=="hips"){
                     Vector3 move=Vector3.Zero;Quaternion turn=Quaternion.Identity;
-                    foreach(string control in new[]{"center","groove"})if(Controls.TryGetValue(control,out var value)){move+=Vector3.Transform(value.Position,turn);turn=Unit(turn*value.Rotation);}
+                    foreach (string control in HipControls)
+                    {
+                        if (!Controls.TryGetValue(control, out var value)) continue;
+                        move += Vector3.Transform(value.Position, turn);
+                        turn = Unit(turn * value.Rotation);
+                    }
                     var basis=RootBasis();p+=Vector3.Transform(move*Scale(Rig.Joints[rootIndex]),basis);q=Unit(basis*turn*Quaternion.Inverse(basis)*q);
                 }
                 visiting[i]=false;ready[i]=true;return world[i]=(p,q);
@@ -251,12 +293,21 @@ namespace Ava.MotionSizing
             {
                 var j=Rig.Joints[i];
                 if(Role(j.role)=="hips"){
-                    Quaternion turn=Quaternion.Identity;foreach(string c in new[]{"center","groove"})if(Controls.TryGetValue(c,out var value))turn=Unit(turn*value.Rotation);
+                    Quaternion turn = Quaternion.Identity;
+                    foreach (string control in HipControls)
+                        if (Controls.TryGetValue(control, out var value)) turn = Unit(turn * value.Rotation);
                     var basis=RootBasis();q=Quaternion.Inverse(Unit(basis*turn*Quaternion.Inverse(basis)))*q;
                 }
-                if(j.parent<0){if(Controls.TryGetValue("root",out var root))q=Quaternion.Inverse(Unit(Basis(j)*root.Rotation*Quaternion.Inverse(Basis(j))))*q;Values[i].Rotation=Unit(Quaternion.Inverse(Basis(j))*q);}
-                else Values[i].Rotation=Unit(Quaternion.Inverse(Basis(j))*Basis(Rig.Joints[j.parent])*Quaternion.Inverse(World(j.parent).q)*q);
-                Invalidate();
+                if (j.parent < 0)
+                {
+                    if (Controls.TryGetValue("root", out var root))
+                        q = Quaternion.Inverse(Unit(Basis(j) * root.Rotation * Quaternion.Inverse(Basis(j)))) * q;
+                    SetLocalRotation(i, Unit(Quaternion.Inverse(Basis(j)) * q));
+                }
+                else
+                {
+                    SetLocalRotation(i, Unit(Quaternion.Inverse(Basis(j)) * Basis(Rig.Joints[j.parent]) * Quaternion.Inverse(World(j.parent).q) * q));
+                }
             }
             internal bool Solve(int upper,int lower,int tip,Vector3 goal)
             {

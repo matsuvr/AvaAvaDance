@@ -144,25 +144,41 @@ namespace Ava.MotionSizing
                 if(!Arm(pose,side,out int arm,out int elbow,out int hand))continue;
                 int roll=pose.Rig.Find(side+"ArmTwist"),wrist=pose.Rig.Find(side+"WristTwist");
                 if(roll>=0 && pose.Rig.Tracks[roll]!=null && pose.Rig.Descendant(roll,arm) && pose.Rig.Descendant(elbow,roll)){
-                    var a=Copy(pose.Values[arm]);var r=Copy(pose.Values[roll]);var e=pose.World(elbow);var h=pose.World(hand);
-                    var rest=Basis(pose.Rig.Joints[arm]);var delta=Unit(rest*a.Rotation*Quaternion.Inverse(rest));
+                    var armRotation = pose.Values[arm].Rotation;
+                    var rollRotation = pose.Values[roll].Rotation;
+                    var e = pose.World(elbow);
+                    var h = pose.World(hand);
+                    var rest = Basis(pose.Rig.Joints[arm]);
+                    var delta = Unit(rest * armRotation * Quaternion.Inverse(rest));
                     var axis=Point(pose.Rig.Joints[elbow])-Point(pose.Rig.Joints[arm]);var twist=Axial(delta,axis);
                     if(!SameRotation(twist,Quaternion.Identity)){
-                        pose.Values[arm].Rotation=Unit(Quaternion.Inverse(rest)*delta*Quaternion.Inverse(twist)*rest);pose.Invalidate();
+                        pose.SetLocalRotation(arm, Unit(Quaternion.Inverse(rest) * delta * Quaternion.Inverse(twist) * rest));
                         var correction=e.q*Quaternion.Inverse(pose.World(elbow).q);pose.SetWorldRotation(roll,correction*pose.World(roll).q);
-                        if(Vector3.DistanceSquared(pose.World(elbow).p,e.p)>1e-9f || Vector3.DistanceSquared(pose.World(hand).p,h.p)>1e-9f){pose.Values[arm]=a;pose.Values[roll]=r;pose.Invalidate();}
+                        if (Vector3.DistanceSquared(pose.World(elbow).p, e.p) > 1e-9f ||
+                            Vector3.DistanceSquared(pose.World(hand).p, h.p) > 1e-9f)
+                        {
+                            pose.SetLocalRotation(arm, armRotation);
+                            pose.SetLocalRotation(roll, rollRotation);
+                        }
                     }
                 }
                 if(wrist>=0 && pose.Rig.Tracks[wrist]!=null && pose.Rig.Descendant(wrist,elbow) && pose.Rig.Descendant(hand,wrist)){
-                    var w=Copy(pose.Values[wrist]);var h=Copy(pose.Values[hand]);var desired=pose.World(hand);
-                    var rest=Basis(pose.Rig.Joints[hand]);var delta=Unit(rest*h.Rotation*Quaternion.Inverse(rest));
+                    var wristRotation = pose.Values[wrist].Rotation;
+                    var handRotation = pose.Values[hand].Rotation;
+                    var desired = pose.World(hand);
+                    var rest = Basis(pose.Rig.Joints[hand]);
+                    var delta = Unit(rest * handRotation * Quaternion.Inverse(rest));
                     var axis=Point(pose.Rig.Joints[hand])-Point(pose.Rig.Joints[elbow]);var twist=Axial(delta,axis);
                     if(SameRotation(twist,Quaternion.Identity) || axis.LengthSquared()<1e-12f)continue;
                     float amount=2*(float)Math.Atan2(Vector3.Dot(new Vector3(twist.X,twist.Y,twist.Z),Vector3.Normalize(axis)),twist.W);
                     var live=desired.p-pose.World(elbow).p;if(live.LengthSquared()<1e-12f)continue;
                     pose.SetWorldRotation(wrist,Quaternion.CreateFromAxisAngle(Vector3.Normalize(live),amount)*pose.World(wrist).q);
                     pose.SetWorldRotation(hand,desired.q);
-                    if(Vector3.DistanceSquared(pose.World(hand).p,desired.p)>1e-9f){pose.Values[wrist]=w;pose.Values[hand]=h;pose.Invalidate();}
+                    if (Vector3.DistanceSquared(pose.World(hand).p, desired.p) > 1e-9f)
+                    {
+                        pose.SetLocalRotation(wrist, wristRotation);
+                        pose.SetLocalRotation(hand, handRotation);
+                    }
                 }
             }
         }

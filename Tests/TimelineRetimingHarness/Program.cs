@@ -74,6 +74,7 @@ static class Program
             var plan = KeyRetiming.Scale(keys, keys.Keys.Reverse(), 0, .5, 600000, true);
             var after = RoundTrip(keys, plan);
             Check(after.Count == 61 && after.Keys.Max() == 60 && plan.MergedCount == 60, "dense motion compresses");
+            Check(plan.Destinations.SequenceEqual(Enumerable.Range(0, 61)), "merged destinations remain sorted and unique");
             for (int at = 0; at <= 60; at++) Check(ReferenceEquals(after[at], keys[at * 2]), "later original frame wins " + at);
             Check(plan.OverwrittenCount == 0, "moving selection is not counted as external overwrite");
         });
