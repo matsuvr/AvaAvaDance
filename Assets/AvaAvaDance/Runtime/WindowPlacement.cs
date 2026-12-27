@@ -7,12 +7,12 @@ namespace AvaAvaDance
         internal const int CompactWorkspaceWidth = 760;
 
         internal static (int preset, int viewport, int dock) WorkspaceDefaults(int preset, int viewport, int dock) =>
-            (Math.Max(0, Math.Min(2, preset)), Math.Max(33, Math.Min(73, viewport)), Math.Max(220, Math.Min(380, dock)));
+            (Math.Max(0, Math.Min(3, preset)), Math.Max(33, Math.Min(73, viewport)), Math.Max(220, Math.Min(380, dock)));
 
         internal static bool StackWorkspace(int preset, float logicalWidth) =>
             preset == 2 || logicalWidth < CompactWorkspaceWidth;
 
-        internal static int ViewportShare(int preset, int viewport) => preset == 1 ? Math.Max(67, viewport) : viewport;
+        internal static int ViewportShare(int preset, int viewport) => preset is 1 or 3 ? Math.Max(67, viewport) : viewport;
 
         internal static (int position, int size) Fit(int available, int offset, int size, int oldDpi, int newDpi, bool center)
         {

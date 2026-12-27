@@ -74,7 +74,7 @@ namespace AvaAvaDance
                 if(!wave){Tool("登録",app.RegisterSelection);Tool("元に戻す",()=>app.ApplyHistory(false));Tool("やり直し",()=>app.ApplyHistory(true));}
             }
             void Seek(float x,bool shift){
-                int at=Mathf.Clamp(First+Mathf.FloorToInt(x/Spacing),0,MaxFrame);
+                int at=app.SnapWaveAt(x, First, Spacing, 0);
                 if(shift)app.SeekWithDraft(at);else app.SetFrame(at);
             }
             internal void FrameRange(int first, int last, int top, float spacing)
@@ -98,8 +98,35 @@ namespace AvaAvaDance
                 if(wave){
                     Board.Clear();
                     var ruler=Box(Board,"audio-ruler","ruler");ruler.pickingMode=PickingMode.Ignore;
-                    for(int c=0;c<columns;c++)if((First+c)%5==0){
-                        var label=new Label((First+c).ToString()){pickingMode=PickingMode.Ignore};label.style.left=c*Spacing;ruler.Add(label);
+                    var grid = app.CurrentBeatGrid;
+                    if (grid.IsActive)
+                    {
+                        var markers = grid.VisibleMarkers(First, Math.Min(MaxFrame, First + columns - 1), TimelineFps);
+                        double pixelsPerBeat = grid.FramesPerBeat(TimelineFps) * Spacing;
+                        double pixelsPerBar = pixelsPerBeat * BeatGrid.BeatsPerBar;
+                        bool showEveryBeat = pixelsPerBeat >= 34.0;
+                        int barStep = 1;
+                        while (!showEveryBeat && pixelsPerBar * barStep < 34.0) barStep *= 2;
+                        foreach (var marker in markers)
+                        {
+                            if (!marker.IsBeat) continue;
+                            if (!showEveryBeat)
+                            {
+                                if (!marker.IsBar) continue;
+                                int barOrdinal = marker.Bar > 0 ? marker.Bar - 1 : marker.Bar;
+                                if (((barOrdinal % barStep) + barStep) % barStep != 0) continue;
+                            }
+                            string caption = showEveryBeat ? $"{marker.Bar}.{marker.Beat}" : $"{marker.Bar}.1";
+                            var label = new Label(caption) { pickingMode = PickingMode.Ignore, authoredText = true };
+                            label.style.left = (marker.Frame - First) * Spacing;
+                            ruler.Add(label);
+                        }
+                    }
+                    else
+                    {
+                        for(int c=0;c<columns;c++)if((First+c)%5==0){
+                            var label=new Label((First+c).ToString()){pickingMode=PickingMode.Ignore};label.style.left=c*Spacing;ruler.Add(label);
+                        }
                     }
                     Board.MarkDirtyRepaint();
                 }else app.LayoutTimeLabels(Board,Top,rows);

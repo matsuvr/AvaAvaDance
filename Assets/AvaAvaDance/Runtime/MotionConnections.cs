@@ -115,9 +115,11 @@ namespace AvaAvaDance
                     () => ShowInbetween(gap.first, gap.last), CanInbetween() && gap.last - gap.first >= 4);
                 ctx.Item(AnimationLabel("モーション提案で間を埋める…", "Fill gap with suggested motion…"),
                     () => ShowMotionSuggestion(gap.first, gap.last), CanSuggestMotion());
+                ctx.Item(AnimationLabel("歩行モーションで間を埋める…", "Fill gap with walk motion…"),
+                    () => ShowWalkGenerator(gap.first, gap.last, true), CanGenerateWalk());
             }
             ctx.Group(AnimationLabel("モーション素材", "Motion materials"), () => {
-                foreach (var id in new[] { Command.InsertMotionMaterial, Command.MotionSuggestion, Command.VideoPose, Command.VmcCapture,
+                foreach (var id in new[] { Command.InsertMotionMaterial, Command.MotionSuggestion, Command.GenerateWalk, Command.VideoPose, Command.VmcCapture,
                     Command.MotionSizing, Command.AutoFootIK, Command.ConnectCurve, Command.Inbetween })
                 {
                     var command = MmdMenu.Bar[4].Children.First(c => c.Id == id);

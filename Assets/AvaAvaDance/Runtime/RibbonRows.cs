@@ -33,6 +33,7 @@ namespace AvaAvaDance
         {
             animatedRowsOnly = !animatedRowsOnly;
             firstRow = 0;
+            easyAnimatedRowsButton?.EnableInClassList("active-tool", animatedRowsOnly);
             RefreshFilteredRows();
             floatingTime?.ScrollTo(floatingTime.First, 0);
         }
@@ -145,6 +146,7 @@ namespace AvaAvaDance
             if (!showComposition) return;
             foreach (var group in compositionTracks.GroupBy(t => IsFinishTimelineTrack(t) ? "撮影の仕上げ" : "リリック"))
             {
+                if (EasyWorkspace && !group.Any(t => t.LastFrame > 0)) continue;
                 bool open = WorkspacePreferences.GetInt(RibbonGroupPreference(group.Key)) == 1;
                 ribbonRows.Add(new RibbonRow { group = group.Key, label = (open ? "− " : "+ ") + group.Key, members = group.ToArray() });
                 if (open) foreach (var track in group) Track(track);

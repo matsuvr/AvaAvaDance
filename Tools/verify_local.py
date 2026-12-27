@@ -17,7 +17,7 @@ HARNESSES = {
     "retiming": "TimelineRetiming", "playback": "Playback", "media-placement": "MediaPlacement",
     "physics-range": "PhysicsBake", "motion-sizing": "MotionSizing", "pose": "Pose",
     "packages": "Reader", "materials": "Material", "song-lip": "SongLip", "vsqx": "Vsqx",
-    "product-build": "ProductBuild",
+    "product-build": "ProductBuild", "gait": "Gait",
 }
 PROPERTY_CHECKS = {"motion-properties", "player-motion-properties"}
 GROUPS = {
@@ -27,7 +27,7 @@ GROUPS = {
     "player": ["unhosted", *(name for name, case in CASES.items() if case.route == "player"),
                "player-motion-properties"],
     "desktop": [*(name for name, case in CASES.items() if case.route in ("batch", "desktop")),
-                "desktop-workflow", "desktop-mcp", "motion-mcp", "motion-mcp-python", "vmc-capture", "foot-ik", "motion-cleanup", "desktop-host", "desktop-placement", "desktop-rtl",
+                "desktop-workflow", "desktop-mcp", "motion-mcp", "motion-mcp-python", "vmc-capture", "foot-ik", "motion-cleanup", "walk-generator", "desktop-host", "desktop-placement", "desktop-rtl",
                 "desktop-motion-suggestion", "model-import", "motion-materials", "lyric-video", "lyric-placement"],
     "desktop-ime": ["ime-ja", "ime-zh-hans", "ime-zh-hant", "ime-ko"],
     "performance": ["startup", "repeated-open"],
@@ -45,6 +45,7 @@ EXPECTED = {
     "vmc-capture": "Loopback and LAN OSC recording, insertion on a VRM, key history and saved project playback",
     "foot-ik": "World-space foot contacts, swing, range boundaries, undo and reload on edited and captured motion",
     "motion-cleanup": "Denoising, arm, leg and torso accents, foot pivots and support transfers, preview, undo and cold reopen",
+    "walk-generator": "Procedural gait generation for a selected avatar and range, preview, forward/in-place modes, undo/redo and reload",
     "motion-suggestion-model": "Packaged model files, bit-identical Japanese condition, unconditional zeros and 100 Kimodo steps",
     "desktop-motion-suggestion": "Japanese prompt, live preview, regeneration, base key insertion, undo/redo and project reopen",
     "model-import": "Filter UnityPackage FBX choices, validate Humanoid avatars and reopen self-contained glTF models",

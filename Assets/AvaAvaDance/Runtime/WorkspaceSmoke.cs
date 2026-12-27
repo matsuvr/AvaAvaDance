@@ -74,6 +74,58 @@ namespace AvaAvaDance
             smokeWorkspaceSize = new Vector2(1440, 960);
             try
             {
+                var priorPreset = workspacePreset;
+                var menuBar = MenuRoot.Q("menu");
+                bool easyAtStart = EasyWorkspace && MenuRoot.Q("workspace").ClassListContains("easy-workspace") &&
+                    workspaceChoice.parent == menuBar && menuBar[menuBar.childCount - 1] == workspaceChoice &&
+                    !outlinerOpen && inspectorCollapsed && showHandles && viewportOnboarding.ClassListContains("hidden");
+                if (!easyAtStart)
+                {
+                    complete("FAIL Easy workspace startup defaults: preset=" + workspacePreset +
+                        ", outliner=" + outlinerOpen + ", collapsed=" + inspectorCollapsed + ", handles=" + showHandles);
+                    yield break;
+                }
+                {
+                    var probeBone = actor.bones[0].Track;
+                    int priorFrame = frame;
+                    var priorPose = probeBone.Current;
+                    SelectTrack(probeBone);
+                    SetFrame(12);
+                    var changed = probeBone.Current;
+                    changed.Position.y += .15f;
+                    probeBone.Preview(changed);
+                    SyncControls();
+                    if (!transportRegisterButton.ClassListContains("pending-key") || !easyPoseHud.ClassListContains("pending-key"))
+                    {
+                        complete("FAIL Easy mode draft key highlight");
+                        yield break;
+                    }
+                    RegisterSelection();
+                    if (transportRegisterButton.ClassListContains("pending-key") || probeBone.KeyAt(12) == null)
+                    {
+                        complete("FAIL Easy mode key registration cleared highlight");
+                        yield break;
+                    }
+                    TogglePlayback();
+                    bool playedFromStart = playing && frame == 0 && playEnd >= 12;
+                    StopPlayback();
+                    ApplyHistory(false);
+                    probeBone.Restore(priorPose);
+                    SetFrame(priorFrame);
+                    SyncControls();
+                    if (!playedFromStart)
+                    {
+                        complete("FAIL Easy mode end-of-motion playback restarts from frame 0");
+                        yield break;
+                    }
+                }
+                ChooseWorkspace(WorkspacePreset.Animation);
+                if (EasyWorkspace || MenuRoot.Q("workspace").ClassListContains("easy-workspace") || inspectorCollapsed)
+                {
+                    complete("FAIL switching from Easy to Animation workspace");
+                    yield break;
+                }
+                ChooseWorkspace(priorPreset);
                 outlinerOpen = true; ApplyWorkspaceSizing();
                 yield return WaitForWpfLayout(() => MenuRoot.Q<Toggle>("auto-key").worldBound.width >= 14
                     && playheadRuler.worldBound.width > 12);
@@ -652,7 +704,7 @@ namespace AvaAvaDance
                 string motion=JsonUtility.ToJson(CaptureProject(true));
                 if(!Capture(false,"menu-camera").SequenceEqual(Capture(true,"ribbon-camera")))throw new Exception("Camera pixels changed on workspace switch");
                 if(motion!=JsonUtility.ToJson(CaptureProject(true)))throw new Exception("Pose or material state changed on workspace switch");
-                if(workspaceChoice.choices.Count != 3)throw new Exception("Workspace presets");
+                if(workspaceChoice.choices.Count != 4)throw new Exception("Workspace presets");
                 var plugins=combinedMenus.Single(e=>e.Japanese=="プラグイン(&E)");
                 var effects=plugins.Children.Single(e=>e.Japanese=="AvaAvaEffect");
                 var effectCommands=extensions.Single(e=>e.manifest.id=="ava.mme").items.Select(item=>extensionCommands[item.id]);

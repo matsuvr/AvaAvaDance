@@ -107,6 +107,8 @@ namespace AvaAvaDance
                 () => Select(() => ShowInbetween(gap.first, gap.last)));
             Action(body, AnimationLabel("モーション提案で間を埋める", "Fill gap with suggested motion"), CanSuggestMotion(),
                 () => Select(() => ShowMotionSuggestion(gap.first, gap.last)));
+            Action(body, AnimationLabel("歩行モーションで間を埋める", "Fill gap with walk motion"), CanGenerateWalk(),
+                () => Select(() => ShowWalkGenerator(gap.first, gap.last, true)));
             Action(body, AnimationLabel("閉じる", "Close"), true, CloseDialog);
         }
     }

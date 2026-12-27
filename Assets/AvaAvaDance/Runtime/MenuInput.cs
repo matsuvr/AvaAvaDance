@@ -54,6 +54,8 @@ namespace AvaAvaDance
                 case Command.LipSync: return Hint("口の表情が必要です。", "Requires mouth expressions.");
                 case Command.ToonTexture: return Hint("メッシュを持つモデルを選択してください。", "Select a model with a mesh.");
                 case Command.ShowImage: return Hint("背景画像を読み込んでください。", "Load a background image.");
+                case Command.GenerateWalk:
+                    return Hint("脚ボーンを持つ Humanoid モデルを選択してください。", "Select a Humanoid model with leg bones.");
                 case Command.ShowVideo: return Hint("背景動画を読み込んでください。", "Load a background video.");
                 default: return null;
             }
@@ -154,13 +156,14 @@ namespace AvaAvaDance
         {
             CloseMenu();FocusHeading(null);bar.Clear();menuButtons.Clear();
             ComposeExtensionMenus();
-            if (viewportNote != null) viewportNote.text = ViewportImportHint();
+            SyncViewportOnboarding();
             foreach (var group in combinedMenus)
             {
                 var button=Action(bar,group.Label(englishMenus),true,()=>OpenGroup(group));menuButtons.Add(group.Id,button);
                 UpdateMenuHeading(group);
                 button.RegisterCallback<BlurEvent>(_=>{if(focusedHeading==group)FocusHeading(null);});
             }
+            AttachWorkspaceChoice(bar);
         }
 
         void ToggleMenuBar()

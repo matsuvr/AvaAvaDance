@@ -46,9 +46,15 @@ namespace AvaAvaDance
 
         void BuildFrameBookmark(WorkspaceNode bar)
         {
-            Action(bar,"現在位置を記憶",true,()=>bookmark.value=frame).tooltip="現在フレームを右の移動先欄にコピーします。";
-            bookmark=new IntegerField {tooltip="移動先フレーム",isDelayed=true}; bar.Add(bookmark);
-            Action(bar,"移動",true,()=>SetFrame(bookmark.value)).tooltip="移動先欄のフレームを表示します。";
+            var remember = Action(bar, "現在位置を記憶", true, () => bookmark.value = frame);
+            remember.tooltip = "現在フレームを右の移動先欄にコピーします。";
+            remember.AddToClassList("advanced-tool");
+            bookmark = new IntegerField { tooltip = "移動先フレーム", isDelayed = true };
+            bookmark.AddToClassList("advanced-tool");
+            bar.Add(bookmark);
+            var jump = Action(bar, "移動", true, () => SetFrame(bookmark.value));
+            jump.tooltip = "移動先欄のフレームを表示します。";
+            jump.AddToClassList("advanced-tool");
         }
 
         void BuildSceneControls(WorkspaceNode bottom)

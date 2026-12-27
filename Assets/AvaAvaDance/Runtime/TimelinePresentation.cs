@@ -101,6 +101,7 @@ namespace AvaAvaDance
                 result["playRange"] = new JArray(range.First, range.Last);
             if (timeDrag == TimeDrag.Select && dragWindow == window)
                 result["selection"] = new JArray(timeOrigin.x, timeOrigin.y, timePoint.x, timePoint.y);
+            AppendBeatGrid(result, first, end, spacing, true);
             return result;
         }
     }

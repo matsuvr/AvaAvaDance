@@ -78,7 +78,7 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
         run([sys.executable, TESTS / "check_motion_suggestion.py", exe, out], log,
             env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP", PYTHONIOENCODING="utf-8"), timeout=420)
         return
-    if name in {"vmc-capture", "foot-ik", "motion-cleanup", "model-import"}:
+    if name in {"vmc-capture", "foot-ik", "motion-cleanup", "model-import", "walk-generator"}:
         script = "check_" + name.replace("-", "_") + ".py"
         run([sys.executable, TESTS / script, exe, out], log,
             env=dict(os.environ, AVA_UI_LANGUAGE="ja_JP"))

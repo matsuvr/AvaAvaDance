@@ -431,6 +431,30 @@ internal static class Program
         Check(Pixel(shaded,85,27,43,46,51) && !Pixel(shaded,95,27,43,46,51) &&
             !Pixel(shaded,125,27,43,46,51) && Pixel(shaded,135,27,43,46,51),
             "The range must shade both endpoints and stop at the next frame");
+
+        var beatSheet = Draw(new {
+            kind = "sheet", first = 10, frame = 14, columns = 10, rows = 2, availableRows = 2,
+            nameWidth = 50, spacing = 20, rowHeight = 20, frameLimit = 600000, move = 0,
+            bookmarks = Array.Empty<int>(),
+            beats = new[] { 10, 2, 12, 1, 13, 0 },
+            beatTicks = new[] { new object[] { 10, "1.1" }, new object[] { 12, "1.2" } },
+            tracks = new object[] { new { active = false, keys = Array.Empty<int>() } }
+        });
+        int beatOffset = (25 * 256 + 100) * 4;
+        Check(Pixel(beatSheet, 60, 25, 103, 183, 214) &&
+            beatSheet[beatOffset] > 51 && beatSheet[beatOffset] > beatSheet[beatOffset + 2],
+            "BPM mode must draw bar and beat lines at their frames");
+        var beatLabel = Labels(stage).Single(label =>
+            AutomationProperties.GetAutomationId(label) == "timeline-tick-10");
+        Check(beatLabel.Text == "1.1", "BPM mode must replace frame numbers with bar.beat tick labels");
+        Draw(new {
+            kind = "sheet", first = 10, frame = 14, columns = 10, rows = 2, availableRows = 2,
+            nameWidth = 50, spacing = 20, rowHeight = 20, frameLimit = 600000, move = 0,
+            bookmarks = Array.Empty<int>(), tracks = new object[] { new { active = false, keys = Array.Empty<int>() } }
+        });
+        var frameLabel = Labels(stage).Single(label =>
+            AutomationProperties.GetAutomationId(label) == "timeline-tick-10");
+        Check(frameLabel.Text == "10", "Switching back to frame mode must restore numeric frame tick labels");
     }
 
     private static void CheckNativePlots()
@@ -451,6 +475,12 @@ internal static class Program
         int head = (53 * 256 + 140) * 4;
         Check(compact[head + 2] == 238 && compact[head + 1] == 100 && compact[head] == 107,
             "The compact waveform and the dope sheet must place frame 14 at the same pixel");
+        int withoutBeats = Painted(new { type = "wave", header = 0, spacing = 20, gutter = 50,
+            start = 0, step = 1, first = 10, peaks = Array.Empty<double>(), playhead = -5 });
+        int withBeats = Painted(new { type = "wave", header = 0, spacing = 20, gutter = 50,
+            start = 0, step = 1, first = 10, peaks = Array.Empty<double>(), playhead = -5,
+            beats = new[] { 10, 2, 12, 1 } });
+        Check(withBeats > withoutBeats, "Waveform plot must draw beat grid lines when provided");
         Check(Painted(new { type = "curves", segments = new[] { new double[] { 8, 8, 230, 220, .2, .9, .8, .1 } } }) > 500,
             "Native curve draws its handles and interpolation");
         Check(Painted(new { type = "curves", segments = Array.Empty<double[]>() }) == 0, "Native curve clears after selection loss");

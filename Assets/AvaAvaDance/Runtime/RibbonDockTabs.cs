@@ -23,26 +23,33 @@ namespace AvaAvaDance
             waveSourceChoice.RegisterValueChangedCallback(_ => {
                 int index = waveSourceChoice.index - (soundtrack?.clip != null ? 1 : 0);
                 selectedWaveId = index >= 0 && index < mixTracks.Count ? mixTracks[index].clip.id : null;
-                waveform.MarkDirtyRepaint();
+                RefreshBeatGrid();
             });
             Action(audioSettings, "WAV読込", true, () => Execute(Command.LoadWave));
             Action(audioSettings, "開始フレーム", true, () => Execute(Command.AudioPlacement));
+            Action(audioSettings, "BPM推測", true, () => Execute(Command.EstimateBpm));
+            Action(audioSettings, "BPM設定", true, () => Execute(Command.BeatSettings));
             Action(audioSettings, "スクラブ", true, () => Execute(Command.ScrubWave));
             Action(audioSettings, "ミュート", true, () => Execute(Command.MuteWave));
             Action(audioSettings, "独立ウィンドウ", true, () => ToggleTimeWindow(true));
             timeTab = Action(header, "Dope Sheet", true, () => SetKeyframeTab(0)); timeTab.name = "keyframe-tab-dope";
             graphTab = Action(header, "Interpolation Curves", true, () => SetKeyframeTab(1)); graphTab.name = "keyframe-tab-graph";
+            graphTab.AddToClassList("advanced-tool");
             valuesTab = Action(header, "Value Graph", true, () => SetKeyframeTab(3)); valuesTab.name = "keyframe-tab-values";
+            valuesTab.AddToClassList("advanced-tool");
             BuildValueGraph(graphPane);
             waveTab = Action(header, "Audio", true, () => SetKeyframeTab(2)); waveTab.name = "keyframe-tab-audio";
-            Action(header, "Palette", true, () => SelectInspector(InspectorTab.Curve));
-            Action(header, "Tools", true, () => editorTools.ToggleInClassList("hidden"));
+            waveTab.AddToClassList("advanced-tool");
+            Action(header, "Palette", true, () => SelectInspector(InspectorTab.Curve)).AddToClassList("advanced-tool");
+            Action(header, "Tools", true, () => editorTools.ToggleInClassList("hidden")).AddToClassList("advanced-tool");
             showInlineCurve = WorkspacePreferences.GetInt("Ribbon.InlineCurve") != 0;
             curveTab = Action(header, "Curve", true, () => {
                 showRibbonCurve = !showRibbonCurve;
                 WorkspacePreferences.SetInt("Workspace.InlineCurve", showRibbonCurve ? 1 : 0);
                 PresentTimelineTab(ribbonProfile);
             });
+            curveTab.AddToClassList("advanced-tool");
+            BuildBeatControls(header);
         }
 
         void SetKeyframeTab(int index)

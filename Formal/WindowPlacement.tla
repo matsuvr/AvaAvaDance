@@ -48,15 +48,15 @@ FullscreenSafe == /\ (phase \in {"entering","fullscreen","restoring","restoreFai
                   /\ (phase = "windowed" => shown = candidate /\ protected = "unlocked")
 Replay == IF phase = "opening" /\ previous = "missing" /\ candidate = "normal" THEN PrintT(sample) ELSE TRUE
 WorkspaceSample(preset, viewport, dock, width) ==
-    LET p == Max(0, Min(2, preset))
+    LET p == Max(0, Min(3, preset))
         v == Max(33, Min(73, viewport))
         d == Max(220, Min(380, dock))
         stacked == p = 2 \/ width < 760
     IN <<"layout", preset, viewport, dock, width, p, v, d,
-        IF stacked THEN 1 ELSE 0, IF p = 1 THEN Max(67, v) ELSE v>>
+        IF stacked THEN 1 ELSE 0, IF p \in {1, 3} THEN Max(67, v) ELSE v>>
 WorkspaceReplay ==
     IF phase = "opening" /\ previous = "missing" /\ candidate = "normal" /\ sample = Axis(5,0,1,2,2,TRUE)
-    THEN \A preset \in {-1,0,1,2,3}, viewport \in {32,33,58,67,73,74},
+    THEN \A preset \in {-1,0,1,2,3,4}, viewport \in {32,33,58,67,73,74},
             dock \in {219,220,270,380,381}, width \in {359,759,760,1280} :
         PrintT(WorkspaceSample(preset, viewport, dock, width))
     ELSE TRUE

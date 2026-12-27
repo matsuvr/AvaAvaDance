@@ -58,9 +58,11 @@ namespace AvaAvaDance
             vrmNodeConstraintsToggle = AddToggle(Command.VrmConstraints, "model-vrm-node-constraints", SceneLabel(
                 "すべてのフレームで、このモデルのボーンコンストレイントを適用します。",
                 "Apply this model’s bone constraints across all frames."), SetIgnoreVrmNodeConstraints);
+            vrmNodeConstraintsToggle.AddToClassList("advanced-tool");
             springBoneLimitsToggle = AddToggle(Command.SpringBoneLimits, "model-spring-bone-limits", SceneLabel(
                 "すべてのフレームで、このモデルのスプリングボーンの角度リミットを適用します。",
                 "Apply this model’s spring bone angle limits across all frames."), SetIgnoreSpringBoneLimits);
+            springBoneLimitsToggle.AddToClassList("advanced-tool");
         }
 
         void SyncVrmConstraintToggles()

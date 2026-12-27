@@ -128,11 +128,18 @@ namespace AvaAvaDance
             if (WaveMix().clip is MixClip mix)
             {
                 ctx.Guard(() => WaveMix().clip == mix);
+                AddContextCommand(ctx, Command.EstimateBpm);
+                AddContextCommand(ctx, Command.BeatSettings);
+                AddContextCommand(ctx, Command.ToggleBeatSnap);
+                ctx.Separator();
                 AddContextCommand(ctx, Command.AudioMixer);
                 return;
             }
             ctx.Item(Label("ここを音声の開始位置にする", "Start audio here"), () => SetAudioStartFrame(at), clip != null && at != start);
             AddContextCommand(ctx, Command.AudioPlacement);
+            AddContextCommand(ctx, Command.EstimateBpm);
+            AddContextCommand(ctx, Command.BeatSettings);
+            AddContextCommand(ctx, Command.ToggleBeatSnap);
             ctx.Separator();
             AddContextCommand(ctx, Command.ScrubWave);
             AddContextCommand(ctx, Command.MuteWave);

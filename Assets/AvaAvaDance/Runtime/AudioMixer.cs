@@ -123,6 +123,7 @@ namespace AvaAvaDance
             void Present(bool present) {
                 StopPlayback();
                 if (present) InsertMixClip(data.Copy(), index); else RemoveMixClip(data.id);
+                SyncBeatControls();
                 SyncRibbonSeek();
             }
             Present(add); PushOperation(cameraTrack, (_, forward) => Present(forward == add));
@@ -147,7 +148,7 @@ namespace AvaAvaDance
                     void Present(int f, float g) {
                         var t = mixTracks.Find(t => t.clip.id == id);
                         if (t.source == null) return;
-                        StopPlayback(); t.clip.start = f; t.clip.gain = g; t.source.volume = g; SyncRibbonSeek();
+                        StopPlayback(); t.clip.start = f; t.clip.gain = g; t.source.volume = g; timelineRevision++; SyncRibbonSeek();
                     }
                     Present(after,newGain); PushOperation(cameraTrack, (_, forward) => Present(forward ? after : before, forward ? newGain : oldGain));
                     CloseDialog();

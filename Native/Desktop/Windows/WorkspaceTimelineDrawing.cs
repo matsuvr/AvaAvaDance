@@ -35,24 +35,38 @@ internal sealed partial class WorkspaceView
                 double spacing = state.GetProperty("spacing").GetDouble();
                 double names = state.GetProperty("nameWidth").GetDouble();
                 double height = state.GetProperty("rowHeight").GetDouble();
-                int step = TimelineDrawing.TickStep(spacing, frameLimit);
-                for (int frame = first + (step - first % step) % step; frame <= last; frame += step)
+                void PlaceTick(int frame, string caption)
                 {
                     visible.Add(frame);
                     if (!tickLabels.TryGetValue(frame, out var label))
                     {
-                        string caption = frame.ToString(CultureInfo.InvariantCulture);
                         label = new TextBlock { Text = caption, FontFamily = new FontFamily("Segoe UI"),
                             FontSize = 10, IsHitTestVisible = false };
                         AutomationProperties.SetName(label, caption);
-                        AutomationProperties.SetAutomationId(label, "timeline-tick-" + caption);
+                        AutomationProperties.SetAutomationId(label, "timeline-tick-" + frame.ToString(CultureInfo.InvariantCulture));
                         tickLabels.Add(frame, label);
                         Children.Add(label);
+                    }
+                    else if (label.Text != caption)
+                    {
+                        label.Text = caption;
+                        AutomationProperties.SetName(label, caption);
                     }
                     label.Foreground = TimelineDrawing.Current.text;
                     label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                     SetLeft(label, names + (frame - first) * spacing);
                     SetTop(label, Math.Max(0, (height - label.DesiredSize.Height) / 2));
+                }
+                if (state.TryGetProperty("beatTicks", out var beatTicks))
+                {
+                    foreach (var entry in beatTicks.EnumerateArray())
+                        PlaceTick(entry[0].GetInt32(), entry[1].GetString()!);
+                }
+                else
+                {
+                    int step = TimelineDrawing.TickStep(spacing, frameLimit);
+                    for (int frame = first + (step - first % step) % step; frame <= last; frame += step)
+                        PlaceTick(frame, frame.ToString(CultureInfo.InvariantCulture));
                 }
             }
             foreach (int frame in tickLabels.Keys.Where(frame => !visible.Contains(frame)).ToArray())
@@ -99,7 +113,7 @@ internal sealed partial class WorkspaceView
         }
         internal readonly Brush text;
         private readonly Brush header, even, odd, active, span, key, selected, disabled, rangeFill, shotA, shotB, shotC;
-        private readonly Pen grid, major, bookmark, playhead, marquee, tick, keyTick, frameTick, cutBorder, liveCut,
+        private readonly Pen grid, major, beatBar, beatLine, beatSub, bookmark, playhead, marquee, tick, keyTick, frameTick, cutBorder, liveCut,
             physics, pickedPhysics, valuePen;
 
         private TimelineDrawing()
@@ -121,6 +135,9 @@ internal sealed partial class WorkspaceView
             shotC = Fill("#466959");
             grid = Stroke(ink == null ? Color("#383C41") : SystemColors.GrayTextBrush, ink == null ? 1 : .5);
             major = Stroke(Mark("#4F545C"));
+            beatBar = Stroke(Mark("#67B7D6"), 2);
+            beatLine = Stroke(ink == null ? Color("#4B667A") : SystemColors.GrayTextBrush, 1);
+            beatSub = Stroke(ink == null ? Color("#3C4652") : SystemColors.GrayTextBrush, .75);
             bookmark = Stroke(Mark("#E7A65B"));
             playhead = Stroke(Mark("#EE646B"), 2);
             marquee = Stroke(Mark("#3F5AA9"));
@@ -310,13 +327,32 @@ internal sealed partial class WorkspaceView
             }
 
             int frameLimit=s.GetProperty("frameLimit").GetInt32();
-            int step = TickStep(spacing,frameLimit);
-            int minor=spacing>=4 ? 1 : step;
-            for (int i=(minor-first%minor)%minor; i<columns; i+=minor)
+            if (s.TryGetProperty("beats", out var beats))
             {
-                int at=first+i;
-                bool numbered=at%step==0;
-                Vertical(d,numbered?major:grid,X(at),rowHeight,height);
+                if (spacing >= 4)
+                    for (int i = 0; i < columns; i++)
+                        Vertical(d, grid, X(first + i), rowHeight, height);
+                for (int i = 0; i + 1 < beats.GetArrayLength(); i += 2)
+                {
+                    int at = beats[i].GetInt32();
+                    int level = beats[i + 1].GetInt32();
+                    double x = X(at);
+                    if (x < names || x >= width) continue;
+                    var pen = level >= 2 ? beatBar : level == 1 ? beatLine : beatSub;
+                    Vertical(d, pen, x, rowHeight, height);
+                    if (level >= 1) Vertical(d, pen, x, level >= 2 ? rowHeight - 5 : rowHeight - 3, rowHeight);
+                }
+            }
+            else
+            {
+                int step = TickStep(spacing,frameLimit);
+                int minor=spacing>=4 ? 1 : step;
+                for (int i=(minor-first%minor)%minor; i<columns; i+=minor)
+                {
+                    int at=first+i;
+                    bool numbered=at%step==0;
+                    Vertical(d,numbered?major:grid,X(at),rowHeight,height);
+                }
             }
             for (double y=rowHeight;y<height;y+=rowHeight) d.DrawLine(grid,new Point(0,y),new Point(width,y));
             foreach (var at in s.GetProperty("bookmarks").EnumerateArray()) Vertical(d,bookmark,X(at.GetInt32()),0,rowHeight);

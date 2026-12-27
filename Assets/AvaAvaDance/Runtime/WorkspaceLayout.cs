@@ -8,23 +8,27 @@ namespace AvaAvaDance
 {
     public sealed partial class DanceApp
     {
-        enum WorkspacePreset { Animation, Rigging, Compact }
+        enum WorkspacePreset { Animation, Rigging, Compact, Easy }
+        static readonly WorkspacePreset[] WorkspacePresetOrder = { WorkspacePreset.Easy, WorkspacePreset.Animation, WorkspacePreset.Rigging, WorkspacePreset.Compact };
+        static readonly string[] WorkspacePresetLabels = { "Easy", "Animation", "Pose / IK", "Compact" };
         enum InspectorTab { Channels, Expressions, Scene, Curve, Materials, Post }
         const float CompactWorkspaceWidth = WindowPlacement.CompactWorkspaceWidth;
         const int DefaultInspectorWidth = 270;
         const int DefaultViewportPercent = 58;
         WorkspaceNode workspaceBody, workspaceStage, viewportPane, keyframeEditor, inspectorSplitter;
         WorkspaceNode rightDock, dockContent, inlineCurvePane, graphPane, layerEditor, layerList;
-        WorkspaceNode channelDetails, sceneAttributes, sceneKeyActions;
+        WorkspaceNode channelDetails, sceneAttributes, sceneKeyActions, viewportOnboarding, easyPoseHud;
         WorkspaceNode[] inspectorPages;
         Button[] inspectorTabs;
+        Button easyAnimatedRowsButton;
         DropdownField workspaceChoice;
-        Label channelTarget;
+        Label channelTarget, viewportOnboardingTitle, viewportSteps, easyPoseTarget, easyPoseHint;
         Label keyDestination, keyState, keyMode;
         WorkspaceNode orientationAxes;
         WorkspacePreset workspacePreset;
         InspectorTab inspectorTab;
         bool inspectorCollapsed;
+        bool EasyWorkspace => workspacePreset == WorkspacePreset.Easy;
         float workspaceWidth = 1280;
         int inspectorWidth, viewportPercent;
 
@@ -46,8 +50,20 @@ namespace AvaAvaDance
             viewport = Box(viewportPane, "viewport", "viewport");
             BuildCameraGuides();
             viewportTitle = new Label(); viewportTitle.AddToClassList("viewport-title"); viewport.Add(viewportTitle);
+            viewportOnboarding = Box(viewport, "viewport-onboarding", "viewport-onboarding");
+            viewportOnboardingTitle = new Label(ViewportOnboardingHeading()) { name = "viewport-onboarding-title" };
+            viewportOnboarding.Add(viewportOnboardingTitle);
+            Action(viewportOnboarding, "モデルを読み込む", true, PickPackage).name = "viewport-import-model";
             viewportNote = new Label(ViewportImportHint());
-            viewportNote.AddToClassList("viewport-note"); viewport.Add(viewportNote);
+            viewportNote.AddToClassList("viewport-note"); viewportOnboarding.Add(viewportNote);
+            viewportSteps = new Label(ViewportOnboardingSteps()) { name = "viewport-steps" };
+            viewportOnboarding.Add(viewportSteps);
+            easyPoseHud = Box(viewport, "easy-pose-hud", "row", "easy-pose-hud", "hidden");
+            easyPoseHud.pickingMode = PickingMode.Ignore;
+            easyPoseTarget = new Label { name = "easy-pose-target", authoredText = true, pickingMode = PickingMode.Ignore };
+            easyPoseHint = new Label { name = "easy-pose-hint", pickingMode = PickingMode.Ignore };
+            easyPoseHud.Add(easyPoseTarget);
+            easyPoseHud.Add(easyPoseHint);
             orientationAxes = Box(viewport, "orientation", "orientation");
             orientationAxes.pickingMode = PickingMode.Ignore;
             plotData.Add(orientationAxes, ViewOrientation);
@@ -67,6 +83,9 @@ namespace AvaAvaDance
             BuildInterpolation(inlineCurvePane, graphPane);
             BuildRibbonTimelineTabs(editorHeader, dopeSheet, editorTools);
             timelineFilter = AddPoseFilter(editorHeader, "timeline-pose-filter");
+            easyAnimatedRowsButton = Action(editorHeader, "キーありのみ", true, ToggleAnimatedRows);
+            easyAnimatedRowsButton.name = "animated-rows-toggle";
+            easyAnimatedRowsButton.tooltip = "キーが登録された行だけ表示します。";
             var range = Box(keyframeEditor, "range-slider-bar", "row", "range-slider-bar");
             BuildPlayback(range);
             BuildWaveControls(range);
@@ -91,16 +110,22 @@ namespace AvaAvaDance
             modeField.name = "active-model";
             modeField.RegisterValueChangedCallback(e => ChooseMode(e.newValue));
 
-            var settings = WindowPlacement.WorkspaceDefaults(WorkspacePreferences.GetInt("Workspace.Preset"),
+            var settings = WindowPlacement.WorkspaceDefaults(
+                WorkspacePreferences.GetInt("Workspace.Preset", (int)WorkspacePreset.Easy),
                 WorkspacePreferences.GetInt("Workspace.ViewportPercent", DefaultViewportPercent),
                 WorkspacePreferences.GetInt("Workspace.InspectorWidth", DefaultInspectorWidth));
             workspacePreset = (WorkspacePreset)settings.preset;
             viewportPercent = settings.viewport;
             inspectorWidth = settings.dock;
-            workspaceChoice = Choice(statusLine.tools, new[] { "Animation", "Pose / IK", "Compact" }, "Workspace");
-            workspaceChoice.name = "workspace-preset";
-            workspaceChoice.index = (int)workspacePreset;
-            workspaceChoice.RegisterValueChangedCallback(_ => ChooseWorkspace((WorkspacePreset)workspaceChoice.index));
+            showHandles = WorkspacePreferences.GetInt("Ribbon.Handles", EasyWorkspace ? 1 : 0) != 0;
+            SyncRigToggles();
+            workspaceChoice = new DropdownField(WorkspacePresetLabels.ToList(), Array.IndexOf(WorkspacePresetOrder, workspacePreset))
+            {
+                name = "workspace-preset",
+                tooltip = "Workspace"
+            };
+            workspaceChoice.RegisterValueChangedCallback(_ => ChooseWorkspace(WorkspacePresetOrder[workspaceChoice.index]));
+            AttachWorkspaceChoice(menu);
             Action(statusLine.tools, "Dock", true, () => SelectInspector(inspectorTab, true));
             outlinerButton = Action(statusLine.tools, "Outliner", true, ShowOutliner);
 
@@ -113,7 +138,9 @@ namespace AvaAvaDance
                 ApplyWorkspaceSizing();
             }, () => WorkspacePreferences.SetInt("Workspace.InspectorWidth", inspectorWidth));
             SelectInspector(InspectorTab.Channels);
+            if (EasyWorkspace) SelectInspector(InspectorTab.Channels, true);
             ApplyWorkspaceSizing();
+            SyncViewportOnboarding();
         }
 
         void BuildInspector(WorkspaceNode parent)
@@ -155,7 +182,8 @@ namespace AvaAvaDance
             ProfileAction(sceneKeyActions, "登録", RegisterSelection, () => selectedTrack != null);
             ProfileAction(sceneKeyActions, "回転をリセット", () => Execute(Command.ZeroAngles));
             channelDetails = Box(sharedBottom, "channel-details");
-            Action(sceneKeyActions, "シーン属性", true, () => SelectInspector(InspectorTab.Scene));
+            var sceneAttrButton = Action(sceneKeyActions, "シーン属性", true, () => SelectInspector(InspectorTab.Scene));
+            sceneAttrButton.AddToClassList("advanced-tool");
             layerEditor = Box(sharedBottom, "layer-editor", "layer-editor");
             layerEditor.Add(new Label("Layer Editor") { name = "layer-editor-title" });
             var layerTabs = Box(layerEditor, "layer-tabs", "row");
@@ -329,21 +357,43 @@ namespace AvaAvaDance
             var row = MenuRoot.Q("interpolation");
             var parent = !inspectorCollapsed && inspectorTab == InspectorTab.Curve ? inspectorPages[3] : inlineCurvePane;
             if (row.parent != parent) { row.RemoveFromHierarchy(); parent.Add(row); }
-            inlineCurvePane.EnableInClassList("hidden", !showRibbonCurve || audioDockTab || graphDockTab || parent != inlineCurvePane);
+            inlineCurvePane.EnableInClassList("hidden", EasyWorkspace || !showRibbonCurve || audioDockTab || graphDockTab || parent != inlineCurvePane);
+        }
+
+        void AttachWorkspaceChoice(WorkspaceNode bar)
+        {
+            if (bar == null || workspaceChoice == null) return;
+            bar.Q("menu-space")?.RemoveFromHierarchy();
+            var space = Box(bar, "menu-space", "menu-space");
+            space.pickingMode = PickingMode.Ignore;
+            workspaceChoice.RemoveFromHierarchy();
+            bar.Add(workspaceChoice);
         }
 
         void ChooseWorkspace(WorkspacePreset preset)
         {
             if (KeysCaptured())
             {
-                workspaceChoice.SetValueWithoutNotify(workspaceChoice.choices[(int)workspacePreset]);
+                workspaceChoice.SetValueWithoutNotify(WorkspacePresetLabels[Array.IndexOf(WorkspacePresetOrder, workspacePreset)]);
                 return;
             }
             workspacePreset = preset;
-            workspaceChoice.SetValueWithoutNotify(workspaceChoice.choices[(int)preset]);
+            workspaceChoice.SetValueWithoutNotify(WorkspacePresetLabels[Array.IndexOf(WorkspacePresetOrder, preset)]);
             WorkspacePreferences.SetInt("Workspace.Preset", (int)preset);
+            if (outlinerPreference < 0) outlinerOpen = !EasyWorkspace && workspaceWidth >= 1200;
+            if (EasyWorkspace && WorkspacePreferences.GetInt("Ribbon.Handles", -1) < 0)
+            {
+                showHandles = true;
+                SyncRigToggles();
+            }
             SelectInspector(InspectorTab.Channels);
+            if (EasyWorkspace) SelectInspector(InspectorTab.Channels, true);
+            SyncLayerSelector();
+            RefreshTimeLanes();
+            RefreshTimelineLabels();
+            SyncRegistrationSummary();
             ApplyWorkspaceSizing();
+            RedrawOverlay();
         }
 
         bool KeysCaptured() => movingCut >= 0 || transformKey != KeyCode.None || dragging || draggedTrack != null || draftSlider != null;
@@ -353,17 +403,16 @@ namespace AvaAvaDance
             foreach (var key in new[] { "Workspace.Preset", "Workspace.ViewportPercent", "Workspace.InspectorWidth", "Workspace.InlineCurve", "Workspace.Outliner" })
                 WorkspacePreferences.DeleteKey(key);
             outlinerPreference = -1;
-            outlinerOpen = workspaceWidth >= 1200;
             viewportPercent = DefaultViewportPercent;
             inspectorWidth = DefaultInspectorWidth;
-            ChooseWorkspace(WorkspacePreset.Animation);
+            ChooseWorkspace(WorkspacePreset.Easy);
         }
 
         void ResizeAnimationWorkspace(WorkspaceNode workspace, float width, float height)
         {
             if (workspaceStage == null || !float.IsFinite(width) || !float.IsFinite(height)) return;
             workspaceWidth = width;
-            if (outlinerPreference < 0) outlinerOpen = width >= 1200;
+            if (outlinerPreference < 0) outlinerOpen = !EasyWorkspace && width >= 1200;
             statusControls.style.minWidth = Mathf.Max(0, width - 2);
             workspace.EnableInClassList("compact-workspace", width < CompactWorkspaceWidth);
             workspace.style.minHeight = Mathf.Max(0, height);
@@ -373,11 +422,13 @@ namespace AvaAvaDance
         void ApplyWorkspaceSizing()
         {
             if (rightDock == null) return;
+            MenuRoot?.Q("workspace")?.EnableInClassList("easy-workspace", EasyWorkspace);
             bool stacked = WindowPlacement.StackWorkspace((int)workspacePreset, workspaceWidth);
             workspaceBody.EnableInClassList("stacked-workspace", stacked);
             outliner.EnableInClassList("hidden", !outlinerOpen);
             outliner.style.width = stacked ? Mathf.Clamp(workspaceWidth * .26f, 100, 180) : 216;
             outlinerButton?.EnableInClassList("active-tool", outlinerOpen);
+            easyAnimatedRowsButton?.EnableInClassList("active-tool", animatedRowsOnly);
             RefreshOutliner();
             rightDock.style.width = stacked ? new StyleLength(StyleKeyword.Auto) : new StyleLength(inspectorCollapsed ? 48 : inspectorWidth);
             inspectorSplitter.EnableInClassList("hidden", stacked || inspectorCollapsed);
@@ -424,7 +475,7 @@ namespace AvaAvaDance
             string[] labels = { "Q", "W", "E", "R" };
             for (int i = 0; i < toolButtons.Length; i++)
             {
-                toolButtons[i].tooltip = toolButtons[i].text;
+                toolButtons[i].tooltip = $"{toolButtons[i].text} ({labels[i]})";
                 toolButtons[i].text = labels[i];
             }
             Action(parent, "L/G", true, ToggleCoordinateSpace).tooltip = "ローカル / ワールド";
@@ -432,11 +483,17 @@ namespace AvaAvaDance
             Action(parent, "Rest", true, () => { if (ModelBones()) PreviewBone(BonePose.Rest); }).tooltip = "姿勢を初期化";
             var views = Action(parent, "View", true);
             views.clicked += () => ShowViewportMenu(views, ViewChoices());
-            Action(parent, "Grid", true, () => Execute(Command.Grid)).tooltip = "座標軸 / 床グリッド";
-            Action(parent, "Pop", true, () => Execute(Command.SeparateWindow)).tooltip = "別窓プレビュー";
-            Action(parent, "Keys", true, () => ToggleTimeWindow(false)).tooltip = "独立タイムライン";
-            Action(parent, "WAV", true, () => ToggleTimeWindow(true)).tooltip = "独立オーディオ";
-            Action(parent, "Ops", true, ToggleDock).tooltip = "独立操作パネル";
+            void AdvancedTool(string label, Action run, string tip)
+            {
+                var button = Action(parent, label, true, run);
+                button.tooltip = tip;
+                button.AddToClassList("advanced-tool");
+            }
+            AdvancedTool("Grid", () => Execute(Command.Grid), "座標軸 / 床グリッド");
+            AdvancedTool("Pop", () => Execute(Command.SeparateWindow), "別窓プレビュー");
+            AdvancedTool("Keys", () => ToggleTimeWindow(false), "独立タイムライン");
+            AdvancedTool("WAV", () => ToggleTimeWindow(true), "独立オーディオ");
+            AdvancedTool("Ops", ToggleDock, "独立操作パネル");
         }
 
         void FocusSelectedTarget() => FrameViewport(true);
@@ -458,6 +515,25 @@ namespace AvaAvaDance
         string ViewportImportHint() => englishMenus
             ? "Open Create → Import model, or drop a model file here."
             : "「作成」メニューからモデルを読み込むか、ファイルをここへドロップしてください。";
+
+        string ViewportOnboardingHeading() => englishMenus
+            ? "Load a model to start animating"
+            : "モデルを読み込んでアニメーションを始めましょう";
+
+        string ViewportOnboardingSteps() => englishMenus
+            ? "1. Pose (W Move / E Rotate / IK)  →  2. Set key (S)  →  3. Move time  →  4. Play (Alt+V)"
+            : "1. ポーズ作成（W 移動 / E 回転 / IK） → 2. キー登録（S） → 3. 時間を進める → 4. 再生（Alt+V）";
+
+        void SyncViewportOnboarding()
+        {
+            bool empty = actor.avatar == null && drawOrder.Count == 0;
+            viewportOnboarding?.EnableInClassList("hidden", !empty);
+            viewportNote?.EnableInClassList("hidden", !empty);
+            if (viewportOnboardingTitle != null) viewportOnboardingTitle.text = ViewportOnboardingHeading();
+            if (viewportNote != null) viewportNote.text = ViewportImportHint();
+            if (viewportSteps != null) viewportSteps.text = ViewportOnboardingSteps();
+            SyncRegistrationSummary();
+        }
 
         void BuildViewportChrome(WorkspaceNode parent)
         {

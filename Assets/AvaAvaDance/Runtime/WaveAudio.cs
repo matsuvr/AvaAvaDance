@@ -38,7 +38,7 @@ namespace AvaAvaDance
             waveform = Box(sidebar, "waveform", "waveform");
             waveform.focusable=true;
             BindWavePlot(waveform, () => firstFrame, () => FrameWidth, false);
-            void ScrubAt(float x)=>SetFrame(Mathf.Clamp(firstFrame+Mathf.FloorToInt((x-MainWaveGutter)/FrameWidth),0,MaxFrame));
+            void ScrubAt(float x)=>SetFrame(SnapWaveAt(x, firstFrame, FrameWidth, MainWaveGutter));
             waveform.RegisterCallback<PointerDownEvent>(e=>{
                 if(e.button!=0 || e.localPosition.x<MainWaveGutter || importing || exporting || KeysCaptured())return;
                 waveform.Focus();waveform.CapturePointer(e.pointerId);ScrubAt(e.localPosition.x);e.StopPropagation();
@@ -103,9 +103,11 @@ namespace AvaAvaDance
                         amplitudes.Add(peak.x); amplitudes.Add(peak.y);
                     }
                 }
-                return new JObject { ["type"] = "wave", ["spacing"] = spacing, ["gutter"] = gutter,
+                var result = new JObject { ["type"] = "wave", ["spacing"] = spacing, ["gutter"] = gutter,
                     ["start"] = start, ["step"] = step, ["peaks"] = amplitudes, ["header"] = floating ? RowHeight : 0,
-                    ["playhead"] = frame - first };
+                    ["first"] = first, ["playhead"] = frame - first };
+                AppendBeatGrid(result, first, Math.Min(MaxFrame, first + Math.Max(0, columns - 1)), spacing, false);
+                return result;
             });
         }
 
@@ -115,6 +117,8 @@ namespace AvaAvaDance
             public string name;
             public Vector2[] amplitudes;
             public float[] pcm;
+            public float estimatedBpm;
+            public double estimatedBeatOffset;
 
             public void Capture(AudioClip clip)
             {
@@ -132,12 +136,19 @@ namespace AvaAvaDance
         }
         readonly System.Runtime.CompilerServices.ConditionalWeakTable<AudioClip,WaveState> waves=new System.Runtime.CompilerServices.ConditionalWeakTable<AudioClip,WaveState>();
         WaveState CurrentWave=>soundtrack.clip==null?null:waves.GetValue(soundtrack.clip,_=>new WaveState{amplitudes=peaks});
-        void ChangeWave(AudioClip incoming,Vector2[] amplitudes)
+        void ChangeWave(AudioClip incoming,Vector2[] amplitudes,BeatEstimate estimate=default)
         {
             var before=CurrentWave;
             int beforeStart=audioStartFrame;
-            var after=incoming==null?null:waves.GetValue(incoming,_=>new WaveState{amplitudes=amplitudes});
-            void Present(WaveState next,int startFrame,AudioClip original=null){
+            float beforeBpm=beatBpm;
+            double beforeOffset=beatOffsetSeconds;
+            bool beforeSnap=beatSnapEnabled;
+            var after=incoming==null?null:waves.GetValue(incoming,_=>new WaveState{
+                amplitudes=amplitudes,estimatedBpm=estimate.Detected?estimate.Bpm:0,estimatedBeatOffset=estimate.Detected?estimate.OffsetSeconds:0});
+            float afterBpm=incoming==null?0:after.estimatedBpm>=BeatGrid.MinBpm?after.estimatedBpm:beforeBpm;
+            double afterOffset=incoming==null?0:after.estimatedBpm>=BeatGrid.MinBpm?after.estimatedBeatOffset:beforeOffset;
+            bool afterSnap=incoming==null?false:beforeSnap;
+            void Present(WaveState next,int startFrame,float bpm,double offset,bool snap,AudioClip original=null){
                 var current=CurrentWave;
                 current?.Capture(soundtrack.clip);
                 var clip=original;
@@ -146,9 +157,13 @@ namespace AvaAvaDance
                 if(old!=null)Destroy(old);
                 peaks=next?.amplitudes??Array.Empty<Vector2>();
                 audioStartFrame=startFrame;
-                timelineRevision++;waveform.MarkDirtyRepaint();SyncRibbonSeek();
+                RestoreBeatSettings(snap,bpm,offset,beatSubdivision);
+                timelineRevision++;waveform.MarkDirtyRepaint();timeline?.MarkDirtyRepaint();SyncRibbonSeek();
             }
-            Present(after,0,incoming);PushOperation(cameraTrack,(_,forward)=>Present(forward?after:before,forward?0:beforeStart));
+            Present(after,0,afterBpm,afterOffset,afterSnap,incoming);
+            PushOperation(cameraTrack,(_,forward)=>Present(
+                forward?after:before,forward?0:beforeStart,forward?afterBpm:beforeBpm,
+                forward?afterOffset:beforeOffset,forward?afterSnap:beforeSnap));
         }
         void DeleteAudio()
         {
@@ -173,8 +188,10 @@ namespace AvaAvaDance
                     if (clip == null || clip.samples < 1 || clip.frequency < 1 || clip.channels < 1 || clip.channels > 8)
                         throw new InvalidDataException("WAVの音声データを読み取れません。");
                     var amplitudes = ReadWaveform(clip);
-                    ChangeWave(clip,amplitudes);clip=null;
-                    status.text = Path.GetFileName(path) + "　" + soundtrack.clip.length.ToString("0.00") + " 秒";
+                    var estimate = EstimateClipTempo(clip);
+                    ChangeWave(clip,amplitudes,estimate);clip=null;
+                    string tempoText = estimate.Detected ? "　BPM " + estimate.Bpm.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) : "";
+                    status.text = Path.GetFileName(path) + "　" + soundtrack.clip.length.ToString("0.00") + " 秒" + tempoText;
                 }
                 catch (Exception ex) { status.text = "WAV読込中止　" + ex.Message; }
                 finally { if (clip != null) Destroy(clip); }
@@ -227,7 +244,7 @@ namespace AvaAvaDance
             if (before == next) return;
             void Present(int value) {
                 StopPlayback(); soundtrack.Stop(); audioStartFrame = value;
-                timelineRevision++; waveform?.MarkDirtyRepaint(); SyncRibbonSeek();
+                timelineRevision++; waveform?.MarkDirtyRepaint(); timeline?.MarkDirtyRepaint(); SyncRibbonSeek();
             }
             Present(next);
             PushOperation(cameraTrack, (_, forward) => Present(forward ? next : before));

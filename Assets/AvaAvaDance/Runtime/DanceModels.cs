@@ -109,7 +109,7 @@ namespace AvaAvaDance
             }
             RefreshRigLists();
             removeButton.SetEnabled(actor.avatar!=null);
-            viewportNote.EnableInClassList("hidden",actor.avatar!=null);
+            SyncViewportOnboarding();
         }
         void ChooseMode(string label)
         {

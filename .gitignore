@@ -179,6 +179,7 @@
 !/Tests/check_motion_suggestion.py
 !/Tests/check_motion_materials.py
 !/Tests/check_motion_cleanup.py
+!/Tests/check_walk_generator.py
 !/Tests/check_vpm_install.py
 !/Tests/check_poiyomi.py
 !/Tests/check_avatar_shader_parity.py
@@ -204,6 +205,7 @@
 !/ThirdPartyNotices/TinyEXR.NET-LICENSE.txt
 !/ThirdPartyNotices/SharpZipLib-LICENSE.txt
 !/ThirdPartyNotices/Effekseer.txt
+!/ThirdPartyNotices/GaitMotion-MIT.txt
 !/ThirdPartyNotices/LibreSVIP-MIT.txt
 !/ThirdPartyNotices/MPLUS1p-OFL.txt
 !/ThirdPartyNotices/NodoAme-MIT.txt

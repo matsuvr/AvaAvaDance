@@ -57,6 +57,7 @@ namespace AvaAvaDance
             bonePhysicsButton = Action(bone, "物理", false, () => {
                 var p=actor.selectedBone.Track.Current; p.PhysicsOff=!p.PhysicsOff; PreviewBone(p);
             });
+            bonePhysicsButton.AddToClassList("advanced-tool");
         }
 
         void SelectBoneTool(BoneTool tool)

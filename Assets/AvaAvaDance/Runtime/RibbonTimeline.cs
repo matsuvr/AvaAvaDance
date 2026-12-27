@@ -11,7 +11,7 @@ namespace AvaAvaDance
         enum TimeDrag { None, Pan, Seek, Select, Move, Weight, Bookmark }
         TimeDrag timeDrag;
         Vector2 timeOrigin,timePoint;
-        int scrollOrigin,rowOrigin,clickFrame;
+        int scrollOrigin,rowOrigin,clickFrame,dragOriginFrame;
         MotionTrack clickTrack;
         bool extendSelection;
 
@@ -38,19 +38,18 @@ namespace AvaAvaDance
             timeOrigin=timePoint=e.localPosition;scrollOrigin=window?.First??firstFrame;rowOrigin=window?.Top??firstRow;
             int row=RowAt(timePoint.y,window);var line=row>=0 && row<ribbonRows.Count?ribbonRows[row]:null;
             var track=line?.track;
-            var at=TimeAt(timePoint.x,window); bool name=timePoint.x<NameWidth;
+            var at=TimeAt(timePoint.x,window); var snapAt=SnapTimeAt(timePoint.x,window); bool name=timePoint.x<NameWidth;
             if(line?.members!=null && e.button==0){ChooseGroup(line,name,at,name && timePoint.x<17);e.StopPropagation();return;}
             if(e.button==1)return;
-            if (e.button == 0 && e.clickCount == 2 && OpenCompositionKey(track, name ? frame : at))
+            if (e.button == 0 && e.clickCount == 2 && OpenCompositionKey(track, name ? frame : snapAt))
             { e.StopPropagation(); return; }
             if(track!=null && e.button==0 && SetRibbonLayer(track,line.layer,name,at))ChangeLayerContext();
             board.Focus();
             if(e.button==2)timeDrag=TimeDrag.Pan;
             else if(e.button!=0)return;
             else if(timePoint.y<RowHeight){
-                if(bookmarks.Contains(at) && timePoint.y<RowHeight*.5f){if(e.clickCount==2){EditBookmark(at);e.StopPropagation();return;}timeDrag=TimeDrag.Bookmark;clickFrame=at;}
-                else timeDrag=TimeDrag.Seek;
-                if(e.shiftKey)SeekWithDraft(at);else SetFrame(at);
+                if(bookmarks.Contains(at) && timePoint.y<RowHeight*.5f){if(e.clickCount==2){EditBookmark(at);e.StopPropagation();return;}timeDrag=TimeDrag.Bookmark;clickFrame=at;if(e.shiftKey)SeekWithDraft(at);else SetFrame(at);}
+                else {timeDrag=TimeDrag.Seek;if(e.shiftKey)SeekWithDraft(snapAt);else SetFrame(snapAt);}
             }
             else if(track==null)return;
             else if(name)
@@ -79,7 +78,7 @@ namespace AvaAvaDance
                 if(selectedTrack!=track)SelectTrack(track);
                 if(e.clickCount==2)
                 {
-                    if(frame!=at){if(e.shiftKey)SeekWithDraft(at);else SetFrame(at);}
+                    if(frame!=snapAt){if(e.shiftKey)SeekWithDraft(snapAt);else SetFrame(snapAt);}
                     RegisterKey(track);e.StopPropagation();return;
                 }
                 rangeSelected=true;selectedKeys.Clear();
@@ -90,7 +89,7 @@ namespace AvaAvaDance
                     else if(toggle && selectedKeys.Contains((track,local)))selectedKeys.Remove((track,local));
                     else selectedKeys.Add((track,local));
                 }
-                clickTrack=track;clickFrame=local;
+                clickTrack=track;clickFrame=local;dragOriginFrame=at;
                 timeDrag=hasKey && selectedKeys.Contains((track,local)) ? (track is MotionTrack<float> && !e.altKey ? TimeDrag.Weight:TimeDrag.Move) : TimeDrag.Select;
                 RefreshKeyButtons();SyncCurve();board.MarkDirtyRepaint();
             }
@@ -116,7 +115,10 @@ namespace AvaAvaDance
                 int first=scrollOrigin-Mathf.RoundToInt(delta.x/(window?.Spacing??FrameWidth));
                 if(window!=null)window.ScrollTo(first,row);else{firstRow=Mathf.Clamp(row,0,MaxFirstRow());SetFirstFrame(first);}
             }
-            else if(timeDrag==TimeDrag.Seek && frame!=TimeAt(timePoint.x,window)){if(e.shiftKey)SeekWithDraft(TimeAt(timePoint.x,window));else SetFrame(TimeAt(timePoint.x,window));}
+            else if(timeDrag==TimeDrag.Seek){
+                int target=SnapTimeAt(timePoint.x,window);
+                if(frame!=target){if(e.shiftKey)SeekWithDraft(target);else SetFrame(target);}
+            }
             (window?.Board??timeline).MarkDirtyRepaint();e.StopPropagation();
         }
         void RibbonTimelineUp(PointerUpEvent e)=>RibbonTimelineUp(e,null);
@@ -139,8 +141,8 @@ namespace AvaAvaDance
                     var value=Mathf.Clamp01(weight+(timeOrigin.y-timePoint.y)/100);
                     CommitKeys(new[]{new KeyChange{Track=clickTrack,Frame=clickFrame,After=clickTrack.WithCurve(clickFrame,value)}});
                 }
-                else if(timeDrag==TimeDrag.Bookmark)ChangeBookmark(clickFrame,TimeAt(timePoint.x,window),bookmarkMemos.TryGetValue(clickFrame,out var memo)?memo:null);
-                else if(timeDrag==TimeDrag.Move || timeDrag==TimeDrag.Weight)MoveSelectedKeys(TimeAt(timeOrigin.x,window),TimeAt(timePoint.x,window));
+                else if(timeDrag==TimeDrag.Bookmark)ChangeBookmark(clickFrame,SnapTimeAt(timePoint.x,window),bookmarkMemos.TryGetValue(clickFrame,out var memo)?memo:null);
+                else if(timeDrag==TimeDrag.Move || timeDrag==TimeDrag.Weight)MoveSelectedKeys(dragOriginFrame,SnapTimeAt(timePoint.x,window));
             }
             timeDrag=TimeDrag.None;dragWindow=null;board.ReleasePointer(e.pointerId);
             RefreshKeyButtons();board.MarkDirtyRepaint();timeline.MarkDirtyRepaint();e.StopPropagation();
@@ -173,7 +175,7 @@ namespace AvaAvaDance
         int TimeMovePreview(TimeWindow window) =>
             (timeDrag == TimeDrag.Move || timeDrag == TimeDrag.Weight &&
                 Mathf.Abs(timePoint.x - timeOrigin.x) >= Mathf.Abs(timePoint.y - timeOrigin.y)) && window == dragWindow
-                ? TimeAt(timePoint.x, window) - TimeAt(timeOrigin.x, window) : 0;
+                ? SnapTimeAt(timePoint.x, window) - dragOriginFrame : 0;
 
     }
 }

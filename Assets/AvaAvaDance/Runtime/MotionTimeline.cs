@@ -80,15 +80,23 @@ namespace AvaAvaDance
             redoButton = Action(history, "やり直し", false, () => ApplyHistory(true));
             var heading = new Label("フレーム操作"){name="frame-heading"}; heading.AddToClassList("header"); tools.Add(heading);
             var row = Box(transportBar, "frame-row", "row", "frame-nav");
-            Action(row, "|<", true, () => SetFrame(0)).tooltip = "先頭フレーム";
-            Action(row, ".<", true, () => JumpKey(false)).tooltip = "前の登録キー";
-            Action(row, "<", true, () => SetFrame(frame - 1)).tooltip = "前のフレーム";
+            var firstFrameButton = Action(row, "|<", true, () => SetFrame(0));
+            firstFrameButton.tooltip = "先頭フレーム";
+            firstFrameButton.AddToClassList("advanced-tool");
+            var prevKeyButton = Action(row, ".<", true, () => JumpKey(false));
+            prevKeyButton.tooltip = "前の登録キー";
+            prevKeyButton.AddToClassList("advanced-tool");
+            Action(row, "<", true, () => StepTimeline(-1)).tooltip = "前のフレーム";
             frameField = new IntegerField("現在フレーム") { name = "current-frame", isDelayed = true, tooltip = "表示中のフレーム。数値を確定するとその位置に移動します。" };
             row.Add(frameField);
             frameField.RegisterValueChangedCallback(e => SetFrame(e.newValue));
-            Action(row, ">", true, () => SetFrame(frame + 1)).tooltip = "次のフレーム";
-            Action(row, ">.", true, () => JumpKey(true)).tooltip = "次の登録キー";
-            Action(row, ">|", true, () => SetFrame(LastFrame())).tooltip = "最終登録フレーム";
+            Action(row, ">", true, () => StepTimeline(1)).tooltip = "次のフレーム";
+            var nextKeyButton = Action(row, ">.", true, () => JumpKey(true));
+            nextKeyButton.tooltip = "次の登録キー";
+            nextKeyButton.AddToClassList("advanced-tool");
+            var lastFrameButton = Action(row, ">|", true, () => SetFrame(LastFrame()));
+            lastFrameButton.tooltip = "最終登録フレーム";
+            lastFrameButton.AddToClassList("advanced-tool");
 
             BuildShotLane(sidebar);
             BuildWaveform(sidebar);
@@ -113,18 +121,20 @@ namespace AvaAvaDance
                 if (e.localPosition.x >= NameWidth) {
                     timeOrigin=timePoint=e.localPosition;
                     int at=TimeAt(timePoint.x,null);
+                    int snapAt=SnapTimeAt(timePoint.x,null);
                     if(timePoint.y<RowHeight) {
-                        SetFrame(at);
+                        SetFrame(snapAt);
                         timeDrag=TimeDrag.Seek;
                     } else {
                         var track=hit;
-                        if(e.clickCount==2)SetFrame(at);
+                        if(e.clickCount==2)SetFrame(snapAt);
                         bool keyed=HasClassicKey(track,at,out int local);
                         extendSelection=e.shiftKey || e.ctrlKey;
                         if(!extendSelection && !(keyed && selectedKeys.Contains((track,local))))selectedKeys.Clear();
                         rangeSelected=true;
                         if(keyed && e.ctrlKey && selectedKeys.Contains((track,local)))selectedKeys.Remove((track,local));
                         else if(keyed)selectedKeys.Add((track,local));
+                        dragOriginFrame=at;
                         timeDrag=keyed && selectedKeys.Contains((track,local))?TimeDrag.Move:TimeDrag.Select;
                         RefreshKeyButtons();timeline.MarkDirtyRepaint();
                     }
@@ -628,11 +638,12 @@ namespace AvaAvaDance
             range.Add(playbackLimits);
             range.Add(playTo);
             playbackLastLabel = new Label { name = "playback-interval" }; range.Add(playbackLastLabel);
-            Action(parent, "現フレーム", true, () => SetFirstFrame(frame - VisibleColumns / 2));
-            parent.Add(new Label("Edit rate"));
-            parent.Add(new Label($"{TimelineFps} fps"));
-            parent.Add(new Label("Output rate"));
-            outputRate = new Label(); parent.Add(outputRate);
+            var centerFrameButton = Action(parent, "現フレーム", true, () => SetFirstFrame(frame - VisibleColumns / 2));
+            centerFrameButton.AddToClassList("advanced-tool");
+            var editRateCaption = new Label("Edit rate"); editRateCaption.AddToClassList("advanced-tool"); parent.Add(editRateCaption);
+            var editRateValue = new Label($"{TimelineFps} fps"); editRateValue.AddToClassList("advanced-tool"); parent.Add(editRateValue);
+            var outputRateCaption = new Label("Output rate"); outputRateCaption.AddToClassList("advanced-tool"); parent.Add(outputRateCaption);
+            outputRate = new Label(); outputRate.AddToClassList("advanced-tool"); parent.Add(outputRate);
             outputRate.schedule.Execute(() => outputRate.text = movie.fps + " fps").Every(300);
             BindTransport();
         }
@@ -640,7 +651,13 @@ namespace AvaAvaDance
         void TogglePlayback()
         {
             if (playing) { StopPlayback(); return; }
-            if (PlaybackRange.TryTransport(transportStart, transportEnd, frame, PlaybackLastFrame, out var range))
+            int last = PlaybackLastFrame;
+            if (EasyWorkspace && string.IsNullOrWhiteSpace(transportStart) && string.IsNullOrWhiteSpace(transportEnd) && last > 0 && frame >= last)
+            {
+                StartPlayback(PlaybackRange.FromBeginning(last));
+                return;
+            }
+            if (PlaybackRange.TryTransport(transportStart, transportEnd, frame, last, out var range))
                 StartPlayback(range);
             else status.text = "再生範囲には開始 ≦ 終了のフレーム番号を入力してください。";
         }

@@ -13,7 +13,7 @@ namespace AvaAvaDance
         MinMaxSlider playbackLimits;
         Label playbackLastLabel;
         int playbackLimitMaximum = 100;
-        Button transportPlayButton;
+        Button transportPlayButton, transportRegisterButton;
         WorkspaceNode playheadRuler;
         string transportStart="",transportEnd="";
         bool transportRepeat,showRibbonCurve;
@@ -69,15 +69,22 @@ namespace AvaAvaDance
             transport=Box(workspace,"transport","command-bar");
             void Tool(string id,string label,System.Action action,System.Func<bool> enabled=null)=>
                 transportDefaults.Add((id,label,ProfileAction(transport,label,action,enabled)));
-            Tool("model","モデル読込",PickPackage);Tool("register","登録",RegisterSelection,()=>selectedTrack!=null);
+            Tool("model","モデル読込",PickPackage);
+            Tool("register","登録",RegisterSelection,()=>selectedTrack!=null);
+            transportRegisterButton = transportDefaults.Last().button;
+            transportRegisterButton.name = "transport-register";
+            transportRegisterButton.tooltip = "現在のポーズをキー登録 (S)";
             Tool("start","|◀",()=>SetFrame(0));
             transportDefaults.Last().button.tooltip = "先頭フレーム";
             Tool("previous","‹ キー",()=>JumpKey(false));
             transportDefaults.Last().button.tooltip = "前の登録キー";
             Tool("play","▶ 再生",TogglePlayback);
             transportPlayButton = transportDefaults.Last().button;
+            transportPlayButton.name = "transport-play";
+            transportPlayButton.tooltip = "再生 / 停止 (Alt+V)";
             Tool("play-start","先頭から",PlayFromBeginning);
             Tool("play-bookmarks","ブックマーク間",PlayBetweenBookmarks);
+            transportDefaults.Last().button.AddToClassList("advanced-tool");
             Tool("next","キー ›",()=>JumpKey(true));
             transportDefaults.Last().button.tooltip = "次の登録キー";
             var ids=transportDefaults.Select(b=>b.id).ToArray();
@@ -89,7 +96,7 @@ namespace AvaAvaDance
             playheadRuler = Box(seek, "time-ruler-ticks", "time-ruler-ticks");
             playheadRuler.pickingMode = PickingMode.Ignore;
             timelinePlots.Add(playheadRuler, TransportRulerState);
-            ribbonSeek.RegisterValueChangedCallback(e=>SetFrame(e.newValue));
+            ribbonSeek.RegisterValueChangedCallback(e=>SetFrame(CurrentBeatGrid.SnapFrame(e.newValue, MaxFrame, TimelineFps)));
             ribbonRepeat = new Toggle("Loop") { name = "transport-loop" }; transport.Add(ribbonRepeat);
             var autoKeyToggle = new Toggle("Auto Key") { name = "auto-key",
                 tooltip = "編集した値を現在フレームに登録（初期値 OFF）" };

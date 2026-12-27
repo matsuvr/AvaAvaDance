@@ -28,6 +28,7 @@ internal sealed class WorkspacePlot : FrameworkElement
     private static readonly Pen waveAxis = Stroke(69, 78, 86), waveInk = Stroke(119, 180, 215),
         floatingAxis = Stroke(197, 198, 208), floatingInk = Stroke(63, 90, 169),
         floatingHead = Stroke(186, 26, 26, 2), playhead = Stroke(238, 100, 107, 2),
+        beatBar = Stroke(103, 183, 214, 1.25, 190), beatLine = Stroke(75, 102, 122, 1, 150),
         grid = Stroke(62, 68, 76), handles = Stroke(142, 144, 156), curvePen = Stroke(110, 193, 170, 2);
     private static readonly Pen[] axisPens = [Stroke(245,112,110), Stroke(147,222,139), Stroke(119,180,242)];
     private static readonly Pen gateFrame = Stroke(230,235,241,1,205), gateMask = Stroke(12,14,17,1,155);
@@ -173,6 +174,20 @@ internal sealed class WorkspacePlot : FrameworkElement
         double mid = (ActualHeight + header) / 2;
         double scale = floating ? Math.Max(1, (ActualHeight - header) * .46) : ActualHeight * .48;
         double spacing = plot.GetProperty("spacing").GetDouble(), gutter = plot.GetProperty("gutter").GetDouble();
+        if (plot.TryGetProperty("beats", out var beats) && plot.TryGetProperty("first", out var firstProp))
+        {
+            int first = firstProp.GetInt32();
+            var barPen = SystemParameters.HighContrast ? new Pen(SystemColors.WindowTextBrush, 1.25) : beatBar;
+            var linePen = SystemParameters.HighContrast ? new Pen(SystemColors.GrayTextBrush, 1) : beatLine;
+            for (int i = 0; i + 1 < beats.GetArrayLength(); i += 2)
+            {
+                int level = beats[i + 1].GetInt32();
+                if (level < 1) continue;
+                double x = gutter + (beats[i].GetInt32() - first + .5) * spacing;
+                if (x >= gutter && x <= ActualWidth)
+                    drawing.DrawLine(level >= 2 ? barPen : linePen, new Point(x, header), new Point(x, ActualHeight));
+            }
+        }
         drawing.DrawLine(floating ? floatingAxis : waveAxis, new Point(0, mid), new Point(ActualWidth, mid));
         int step = plot.GetProperty("step").GetInt32(), column = plot.GetProperty("start").GetInt32();
         var samples = plot.GetProperty("peaks").EnumerateArray();

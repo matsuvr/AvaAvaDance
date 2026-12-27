@@ -34,6 +34,7 @@ namespace AvaAvaDance
             Bind(Command.VideoPose, ChooseVideoPose, ModelBones);
             Bind(Command.VmcCapture, ShowVmcCapture, () => ModelBones() && actor.humanBones?.Count > 0);
             Bind(Command.MotionSuggestion, ShowMotionSuggestion, CanSuggestMotion);
+            Bind(Command.GenerateWalk, ShowWalkGenerator, CanGenerateWalk);
             Bind(Command.InsertMotionMaterial, OpenMotionMaterial, () => drawOrder.Any(owner => owner.avatar != null));
             Bind(Command.ConnectCurve, () => OpenConnectionCurve(ConnectionRange(frame)), ModelBones);
             Bind(Command.Inbetween, () => OpenConnectionInbetween(frame), CanInbetween);
@@ -42,6 +43,9 @@ namespace AvaAvaDance
             Bind(Command.AudioMixer, ShowAudioMixer, () => !loadingWave);
             Bind(Command.WaveLip, ChooseWaveLip, () => HasMorphs() && !loadingWave);
             Bind(Command.AudioPlacement, ShowAudioPlacement, ()=>soundtrack.clip!=null && !loadingWave);
+            Bind(Command.EstimateBpm, () => EstimateBeatFromAudio(false), () => BeatSourceClip != null && !loadingWave);
+            Bind(Command.BeatSettings, ShowBeatSettings, () => !loadingWave);
+            Bind(Command.ToggleBeatSnap, ToggleBeatSnap, check: () => CurrentBeatGrid.IsActive);
             Bind(Command.LoadWave, () => FileAction("WAVファイル読込", "wav", false, p => StartCoroutine(LoadWave(p))), () => !loadingWave);
             Bind(Command.ScrubWave, () => scrubSound = !scrubSound, check: () => scrubSound);
             Bind(Command.MuteWave, () => {

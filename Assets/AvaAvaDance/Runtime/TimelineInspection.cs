@@ -99,7 +99,11 @@ namespace AvaAvaDance
 
         void UpdateCutDrag(float x)
         {
-            proposedCut = Mathf.Clamp(movingCut + Mathf.RoundToInt((x - cutPointerStart) / FrameWidth), minimumCut, maximumCut);
+            double exact = movingCut + (x - cutPointerStart) / (double)FrameWidth;
+            int target = CurrentBeatGrid.IsActive
+                ? CurrentBeatGrid.SnapPosition(exact, MaxFrame, TimelineFps)
+                : Mathf.RoundToInt((float)exact);
+            proposedCut = Mathf.Clamp(target, minimumCut, maximumCut);
             shotLane.MarkDirtyRepaint();
         }
 
@@ -140,10 +144,12 @@ namespace AvaAvaDance
 
         void RefreshTimeLanes()
         {
-            shotLane?.EnableInClassList("hidden", graphDockTab || audioDockTab);
-            cutTools?.EnableInClassList("hidden", graphDockTab || audioDockTab);
+            bool hideCuts = graphDockTab || audioDockTab || EasyWorkspace && shotTrack == null;
+            shotLane?.EnableInClassList("hidden", hideCuts);
+            cutTools?.EnableInClassList("hidden", hideCuts);
             RefreshWaveSources();
             waveform?.EnableInClassList("hidden", graphDockTab || !audioDockTab && peaks.Length == 0 && mixTracks.Count == 0);
+            soundVolume?.EnableInClassList("hidden", EasyWorkspace && peaks.Length == 0 && mixTracks.Count == 0);
             if (valueGraphTab) RefreshValueGraph();
         }
 
@@ -162,7 +168,7 @@ namespace AvaAvaDance
             timelinePlots.Add(valueCanvas, ValueGraphState);
             valueCanvas.RegisterCallback<PointerDownEvent>(e => {
                 if (e.button != 0 || exporting || importing || KeysCaptured()) return;
-                SetFrame(firstFrame + Mathf.FloorToInt(e.localPosition.x / FrameWidth));
+                SetFrame(SnapWaveAt(e.localPosition.x, firstFrame, FrameWidth, 0));
                 e.StopPropagation();
             });
             valueCanvas.RegisterCallback<WheelEvent>(e => {

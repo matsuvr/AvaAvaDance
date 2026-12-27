@@ -459,7 +459,7 @@ namespace AvaAvaDance
                 ApplyDrawOrder(); BindShadowRenderers(); ApplyModelDisplay();
                 RememberModel(model,assets,prefab);
                 RefreshMissingShaderButton();
-                viewportNote.EnableInClassList("hidden", true);
+                SyncViewportOnboarding();
                 removeButton.SetEnabled(true);
                 if (drawOrder.Count == 1 && cameraTrack.LastFrame == 0 && cameraTrack.Sample(0).Equals(CameraPose.Initial) && shotTrack == null)
                 {
@@ -565,7 +565,7 @@ namespace AvaAvaDance
             if (actor.placementRoot != null) Destroy(actor.placementRoot.gameObject);
             actor.placementRoot = null;
             actor.avatar = null;
-            viewportNote?.EnableInClassList("hidden", false);
+            SyncViewportOnboarding();
             removeButton?.SetEnabled(false);
             foreach (var resource in actor.importedResources) if (resource != null) Destroy(resource);
             actor.importedResources.Clear();

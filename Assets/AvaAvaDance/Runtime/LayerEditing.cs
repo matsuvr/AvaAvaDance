@@ -45,7 +45,7 @@ namespace AvaAvaDance
         {
             if(layerBar==null)return;
             var track=selectedTrack;
-            bool visible=track?.SupportsLayers==true && (ribbonProfile || track.Layers.Count>0);
+            bool visible=track?.SupportsLayers==true && (track.Layers.Count>0 || ribbonProfile && !EasyWorkspace);
             layerBar.EnableInClassList("hidden",!visible);
             RefreshInspector();
             if(!visible)return;

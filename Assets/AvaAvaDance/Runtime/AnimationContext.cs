@@ -344,6 +344,9 @@ namespace AvaAvaDance
             });
             ctx.Item(AnimationLabel("ループ再生", "Loop playback"), () => repeat.value = !repeat.value, true, repeat.value);
             ctx.Separator();
+            AddContextCommand(ctx, Command.ToggleBeatSnap);
+            AddContextCommand(ctx, Command.BeatSettings);
+            ctx.Separator();
             ctx.Item(marked ? AnimationLabel("ブックマークを削除", "Remove bookmark") : AnimationLabel("ブックマークを追加", "Add bookmark"),
                 () => ChangeBookmark(at, marked ? (int?)null : at, null));
             if (marked) ctx.Item(AnimationLabel("ブックマークを編集…", "Edit bookmark…"), () => EditBookmark(at));

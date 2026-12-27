@@ -239,7 +239,12 @@ namespace AvaAvaDance
             var track = selectedTrack;
             keyDestination.EnableInClassList("hidden", track == null);
             keyState.parent.EnableInClassList("hidden", track == null);
-            if (track == null) return;
+            if (track == null)
+            {
+                transportRegisterButton?.EnableInClassList("pending-key", false);
+                SyncEasyPoseHud(null, false, false);
+                return;
+            }
             bool HasKey(MotionTrack t) => t.LocalTime(frame, out int local) && t.EditKey(local) != null &&
                 (t.Target != null || t.EnabledKey(local));
             string destination = KeyDestination(track);
@@ -261,10 +266,34 @@ namespace AvaAvaDance
                     }
                 }
             }
+            bool pending = state == "未登録の変更";
             keyDestination.tooltip = keyDestination.text;
             keyState.text = state;
-            keyState.EnableInClassList("pending-key", state == "未登録の変更");
+            keyState.EnableInClassList("pending-key", pending);
             keyMode.text = autoKey ? "オートキー ON" : "オートキー OFF";
+            transportRegisterButton?.EnableInClassList("pending-key", pending);
+            SyncEasyPoseHud(track, pending, state == "登録済み");
+        }
+
+        void SyncEasyPoseHud(MotionTrack track, bool pending, bool registered)
+        {
+            if (easyPoseHud == null) return;
+            bool show = EasyWorkspace && (actor.avatar != null || drawOrder.Count > 0);
+            easyPoseHud.EnableInClassList("hidden", !show);
+            if (!show) return;
+            easyPoseHud.EnableInClassList("pending-key", pending);
+            if (track == null)
+            {
+                easyPoseTarget.text = "";
+                easyPoseHint.text = "ボーンまたは IK ハンドルを選んでポーズを作成";
+                return;
+            }
+            easyPoseTarget.text = DisplayName(track);
+            easyPoseHint.text = pending
+                ? "未登録の変更あり → S または「登録」でキー登録"
+                : registered
+                    ? "登録済み → 時間を進めて次のポーズへ（再生: Alt+V）"
+                    : "ドラッグまたは W 移動 / E 回転でポーズ作成";
         }
 
         void SyncChannelBox()

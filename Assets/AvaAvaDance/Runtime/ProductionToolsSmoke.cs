@@ -233,6 +233,7 @@ namespace AvaAvaDance
                 Check(finish.frames.SequenceEqual(new[] { 4 }) && finish.values.SequenceEqual(new[] { -2f }) &&
                     read.display.trace.start == -30, "timed exposure and static trace archive round trip");
                 Check(read.sceneMotion.tracks.Any(t=>t.name==ShotTrackName && t.frames.Contains(4)),"cut archive round trip");
+                CheckBeatSnap(directory);
                 Debug.Log("AVA_PRODUCTION_TOOLS PASS cuts, trace timing, WAV mix, mouth keys, rendered exposure and project archive");
             } finally {
                 if (modal!=null) CloseDialog();
@@ -243,6 +244,75 @@ namespace AvaAvaDance
                 undo.Clear(); foreach (var group in history.Reverse()) undo.Push(group);
                 redo.Clear(); foreach (var group in future.Reverse()) redo.Push(group);
                 RefreshKeyButtons(); ApplyView();
+            }
+        }
+
+        void CheckBeatSnap(string directory)
+        {
+            void Check(bool ok, string name) { if (!ok) throw new InvalidOperationException("Beat snap: " + name); }
+            var oldSnap = (beatSnapEnabled, beatBpm, beatOffsetSeconds, beatSubdivision);
+            int sampleRate = 44100;
+            int totalSamples = sampleRate * 8;
+            var pcm = new float[totalSamples];
+            for (double t = 0; t < 8.0; t += 0.5)
+            {
+                int start = (int)Math.Round(t * sampleRate);
+                int len = (int)(sampleRate * 0.06);
+                for (int i = 0; i < len && start + i < totalSamples; i++)
+                {
+                    double local = i / (double)sampleRate;
+                    pcm[start + i] = (float)(Math.Sin(2.0 * Math.PI * 100.0 * local) * Math.Exp(-local * 50.0) * 0.85);
+                }
+            }
+            var beatClip = AudioClip.Create("beat120.wav", totalSamples, 1, sampleRate, false);
+            try
+            {
+                Check(beatClip.SetData(pcm, 0), "populate synthetic beat clip");
+                var estimate = EstimateClipTempo(beatClip);
+                Check(estimate.Detected && Math.Abs(estimate.Bpm - 120f) <= 0.5f, "estimate 120 BPM from AudioClip");
+                ChangeWave(beatClip, ReadWaveform(beatClip), estimate);
+                beatClip = null;
+                Check(Math.Abs(beatBpm - 120f) <= 0.5f && !beatSnapEnabled, "wave load stores estimated BPM in frame mode");
+
+                SetFrame(0);
+                Check(Execute(Command.ToggleBeatSnap) && CurrentBeatGrid.IsActive, "toggle BPM snap on");
+                beatBpm = 120f; beatOffsetSeconds = 0; beatSubdivision = 1; RefreshBeatGrid();
+                StepTimeline(1);
+                Check(frame == 15, "BPM step advances by one beat");
+                StepTimeline(-1);
+                Check(frame == 0, "BPM step rewinds by one beat");
+                var beatSheet = DopeSheetState(0, 0, 60, 1, 10, null);
+                Check(beatSheet["beats"] != null && beatSheet["beatTicks"] != null, "dope sheet emits beat markers in BPM mode");
+
+                Check(Execute(Command.BeatSettings) && modal?.Q<FloatField>("beat-dialog-bpm") != null, "open BPM settings dialog");
+                modal.Q<FloatField>("beat-dialog-bpm").value = 128f;
+                modal.Q<DropdownField>("beat-dialog-subdivision").index = 1;
+                ClickSmokeButton(modal.Query<Button>().ToList().Single(b => b.text == "適用"));
+                Check(Math.Abs(beatBpm - 128f) < 0.01f && beatSubdivision == 2 && beatSnapEnabled, "apply BPM settings dialog");
+
+                string path = Path.Combine(directory, "beat-snap.avaproject");
+                WriteProjectFile(path, CaptureProject());
+                using (var input = File.OpenRead(path))
+                {
+                    var read = ReadArchive(input, new List<byte[]>(), CancellationToken.None);
+                    Check(read.beatSnap && Math.Abs(read.beatBpm - 128f) < 0.01f && read.beatSubdivision == 2, "beat snap archive round trip");
+                }
+
+                Check(Execute(Command.ToggleBeatSnap) && !CurrentBeatGrid.IsActive, "toggle back to frame mode");
+                SetFrame(0);
+                StepTimeline(1);
+                Check(frame == 1, "frame mode steps by one frame");
+                var frameSheet = DopeSheetState(0, 0, 60, 1, 10, null);
+                Check(frameSheet["beats"] == null && frameSheet["beatTicks"] == null, "frame mode omits beat markers");
+
+                ApplyHistory(false);
+            }
+            finally
+            {
+                if (modal != null) CloseDialog();
+                if (beatClip != null) Destroy(beatClip);
+                RestoreBeatSettings(oldSnap.beatSnapEnabled, oldSnap.beatBpm, oldSnap.beatOffsetSeconds, oldSnap.beatSubdivision);
+                RefreshBeatGrid();
             }
         }
     }

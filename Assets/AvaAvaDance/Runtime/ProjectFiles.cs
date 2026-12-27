@@ -52,6 +52,10 @@ namespace AvaAvaDance
             public string start, end, soundName;
             public List<ModelState> others;
             public int audioStartFrame;
+            public bool beatSnap;
+            public float beatBpm;
+            public double beatOffset;
+            public int beatSubdivision;
             public MixClip[] mix;
             public int[] bookmarks;
             public string[] additionalLights;
@@ -140,7 +144,7 @@ namespace AvaAvaDance
                 modelMode=modelMode,editorView=modelView,cameraFront=front,fromCamera=useCameraView,
                 repeat=transportRepeat,start=transportStart,end=transportEnd,grid=gridToggle.value,
                 samples=clip!=null?clip.samples:0,rate=clip!=null?clip.frequency:0,channels=clip!=null?clip.channels:0,soundName=clip!=null?clip.name:null,
-                mix=mixTracks.Select(t => t.clip.Copy()).ToArray(),audioStartFrame=audioStartFrame,volume=soundtrack.volume,mute=muteWave,scrub=scrubSound,groundShadow=groundShadow,
+                mix=mixTracks.Select(t => t.clip.Copy()).ToArray(),audioStartFrame=audioStartFrame,beatSnap=beatSnapEnabled,beatBpm=beatBpm,beatOffset=beatOffsetSeconds,beatSubdivision=beatSubdivision,volume=soundtrack.volume,mute=muteWave,scrub=scrubSound,groundShadow=groundShadow,
                 groundBrightness=groundBrightness,transparentGround=transparentGround,showSelfShadow=showSelfShadow,
                 physics=(int)physicsMode,floor=physicalFloor,forcePhysics=forceOnPlayback,showBodies=showBodies,
                 output=movie, renderOrder=drawOrder.Select(a=>a.id).ToArray(),simulationOrder=calculationOrder.Select(a=>a.id).ToArray()
@@ -340,7 +344,7 @@ namespace AvaAvaDance
             externalParents.Clear(); ClearAllActors(); ChangeMode(false); RestoreAccessories(empty);
             ClearMaterialLooks();
             shaderLibrary.RestoreProjectPacks(Array.Empty<byte[]>());
-            ClearMix(); audioStartFrame=0;
+            ClearMix(); audioStartFrame=0; ResetBeatSettings();
             soundtrack.Stop(); var old=soundtrack.clip; soundtrack.clip=null; if(old!=null)Destroy(old);
             peaks=Array.Empty<Vector2>(); waveform.MarkDirtyRepaint();
             physicsMode=PhysicsMode.OnOff; physicalFloor=groundShadow=actor.modelSelfShadow=true; forceOnPlayback=showBodies=false;
@@ -744,6 +748,7 @@ namespace AvaAvaDance
             groundShadow=p.groundShadow;actor.modelSelfShadow=p.selfShadow;modelView=p.editorView;useCameraView=p.fromCamera;
             ClearMix(); foreach (var clipData in p.mix) InsertMixClip(clipData.Copy(), mixTracks.Count);
             audioStartFrame=Mathf.Clamp(p.audioStartFrame,0,MaxFrame);
+            RestoreBeatSettings(p.beatSnap,p.beatBpm,p.beatOffset,p.beatSubdivision);
             soundtrack.Stop(); soundtrack.clip=clip; soundtrack.volume=p.volume;soundVolume.SetValueWithoutNotify(p.volume);muteWave=p.mute;scrubSound=p.scrub;
             peaks=amplitudes;waveform.MarkDirtyRepaint();
             movie=p.output;RestoreTransportSettings(p.start,p.end,p.repeat);gridToggle.value=p.grid;
