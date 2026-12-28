@@ -13,6 +13,9 @@ Modification notice: ardy-text-v4-Q8_0.gguf is a fine-tuned and Q8_0-quantized
 derivative of google/embeddinggemma-2 adapted for Japanese/multilingual motion
 conditioning.
 
+Conditioning head (condition-head-v4.onnx): Apache License, Version 2.0
+(see LICENSE-Apache-2.0.txt).
+
 ----------------------------------------------------------------------
 2. NVIDIA Kimodo (nvidia/Kimodo-SOMA-RP-ArdyRep-v1.2)
 ----------------------------------------------------------------------
