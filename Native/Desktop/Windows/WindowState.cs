@@ -28,9 +28,9 @@ internal sealed class WindowState(nint hwnd)
     {
         string[] args = Environment.GetCommandLineArgs();
         int index = Array.IndexOf(args, "-avaSmokeOutput");
-        string root = index >= 0 && index + 1 < args.Length ? Path.Combine(args[index + 1], "settings") :
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AvaAvaDance");
-        return Path.Combine(root, "Windows");
+        return index >= 0 && index + 1 < args.Length
+            ? Path.Combine(args[index + 1], "settings", "Windows")
+            : DesktopPaths.WindowDirectory;
     }
 
     private static string SettingsPath() => Path.Combine(DirectoryPath(), "MainWindow.json");
@@ -48,7 +48,7 @@ internal sealed class WindowState(nint hwnd)
     internal bool Restore()
     {
         Saved? saved = null;
-        try { saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(SettingsPath())); }
+        try { saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(DesktopPaths.WindowPathForRead(SettingsPath()))); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         if (saved is { } s && (string.IsNullOrEmpty(s.monitor) || s.width <= 0 || s.height <= 0 || s.dpi <= 0)) saved = null;
         nint initialMonitor = MonitorFromWindow(hwnd, 2);

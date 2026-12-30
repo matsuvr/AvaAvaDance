@@ -49,7 +49,7 @@ namespace AvaAvaDance
             this.dispatch = dispatch;
             this.configureHost = configureHost;
             this.dispatchSlot = dispatchSlot;
-            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AvaAvaDance", "Mcp");
+            string folder = DesktopPaths.McpDirectory;
             Directory.CreateDirectory(folder);
             descriptor = Path.Combine(folder, pid + "-" + Guid.NewGuid().ToString("N") + ".json");
             listener.Start(8);

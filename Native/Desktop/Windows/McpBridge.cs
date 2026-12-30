@@ -20,8 +20,6 @@ internal sealed class McpBridge
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
-    static readonly string EndpointFolder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AvaAvaDance", "Mcp");
 
     internal sealed record Endpoint(int Protocol, int Pid, bool Editor, string AppPath, string Token, int Port, bool Hosted)
     {
@@ -99,12 +97,17 @@ internal sealed class McpBridge
         return Interlocked.CompareExchange(ref selected, live[0], null) ?? live[0];
     }
 
+    static string[] EndpointFiles(string folder, string pattern)
+    {
+        try { return Directory.GetFiles(folder, pattern); }
+        catch (DirectoryNotFoundException) { return []; }
+    }
+
     static async Task<Endpoint[]> DiscoverAsync(int? pid, CancellationToken cancellation)
     {
         string pattern = pid.HasValue ? $"{pid.Value}-*.json" : "*.json";
-        string[] files;
-        try { files = Directory.GetFiles(EndpointFolder, pattern); }
-        catch (DirectoryNotFoundException) { return []; }
+        string[] files = [.. EndpointFiles(DesktopPaths.McpDirectory, pattern),
+                          .. EndpointFiles(DesktopPaths.LegacyMcpDirectory, pattern)];
 
         var endpoints = new Endpoint?[files.Length];
         var options = new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancellation };
@@ -124,7 +127,7 @@ internal sealed class McpBridge
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or
                                                 SocketException or TimeoutException or InvalidOperationException or KeyNotFoundException) { }
         });
-        return endpoints.OfType<Endpoint>().ToArray();
+        return endpoints.OfType<Endpoint>().DistinctBy(endpoint => endpoint.Pid).ToArray();
     }
 
     static async Task ConfirmAsync(Endpoint endpoint, TimeSpan timeout, CancellationToken cancellation)

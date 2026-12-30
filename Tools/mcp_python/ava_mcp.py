@@ -63,7 +63,8 @@ def rpc(instance, tool, args, timeout=55):
 
 def instances(pid=None):
     pattern = f"{pid}-*.json" if pid is not None else "*.json"
-    paths = list((Path(os.environ["LOCALAPPDATA"]) / "AvaAvaDance/Mcp").glob(pattern))
+    paths = list((Path(os.environ["USERPROFILE"]) / ".avaavadance/Mcp").glob(pattern))
+    paths.extend((Path(os.environ["LOCALAPPDATA"]) / "AvaAvaDance/Mcp").glob(pattern))
 
     def identify(path):
         try:
@@ -77,8 +78,12 @@ def instances(pid=None):
 
     if not paths:
         return []
+    live = {}
     with ThreadPoolExecutor(max_workers=min(8, len(paths))) as probes:
-        return [item for item in probes.map(identify, paths) if item is not None]
+        for item in probes.map(identify, paths):
+            if item is not None:
+                live.setdefault(item["pid"], item)
+    return list(live.values())
 
 
 def instance():

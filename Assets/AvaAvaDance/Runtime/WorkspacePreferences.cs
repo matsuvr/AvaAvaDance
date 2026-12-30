@@ -17,8 +17,8 @@ namespace AvaAvaDance
         internal static string VpmDirectory => Path.Combine(checkDirectory ?? Application.persistentDataPath, "VpmPackages");
         internal static string ShaderCacheDirectory => Path.Combine(checkDirectory ?? Path.GetDirectoryName(Application.dataPath), "ShaderCache");
         internal static string MotionBricksDirectory => Path.Combine(checkDirectory ?? Application.persistentDataPath, "MotionBricks");
-        internal static string WindowDirectory=>Path.Combine(checkDirectory??Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AvaAvaDance"),"Windows");
+        internal static string WindowDirectory => checkDirectory == null
+            ? DesktopPaths.WindowDirectory : Path.Combine(checkDirectory, "Windows");
 
         internal static int GetInt(string key,int fallback=0)=>checkDirectory==null?PlayerPrefs.GetInt(key,fallback):
             temporary.TryGetValue(key,out var v) && v is int n?n:fallback;

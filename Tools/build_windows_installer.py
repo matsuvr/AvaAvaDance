@@ -108,12 +108,16 @@ def find_sdk_bin():
     return max(sdk_bins, key=lambda path: tuple(map(int, path.parent.name.split("."))), default=None)
 
 
-def package_mapping(files, work, version, publisher):
+def package_mapping(files, work, version, publisher, store=False):
     manifest = work / MANIFEST.name
     with minidom.parse(str(MANIFEST)) as document:
         identity = document.getElementsByTagName("Identity")[0]
         identity.setAttribute("Version", version)
-        if publisher:
+        if store:
+            identity.setAttribute("Name", "44601F0F.AvaAvaDance")
+            identity.setAttribute("Publisher", "CN=57AB3783-13AE-4025-9030-41DDC87884CE")
+            document.getElementsByTagName("PublisherDisplayName")[0].firstChild.data = "松xR"
+        elif publisher:
             identity.setAttribute("Publisher", publisher)
         manifest.write_bytes(document.toxml(encoding="utf-8"))
     files[Path(manifest.name)] = manifest
@@ -131,12 +135,15 @@ def main():
     parser.add_argument("--output-dir", type=Path, default=ROOT / "Builds/Release")
     parser.add_argument("--sdk-bin", type=Path, help="Windows SDK x64 tools directory")
     parser.add_argument("--version", help="Defaults to Unity's bundleVersion")
+    parser.add_argument("--store", action="store_true", help="Build an unsigned MSIX with the Microsoft Store identity")
     parser.add_argument("--publisher", help="Signing certificate subject (defaults to CN=matsuvr)")
     parser.add_argument("--sign-thumbprint", help="Code-signing certificate thumbprint in CurrentUser\\My")
     parser.add_argument("--timestamp-url", help="RFC 3161 timestamp server for SignTool")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Run this command on Windows.")
+    if args.store and any(value is not None for value in (args.publisher, args.sign_thumbprint, args.timestamp_url)):
+        parser.error("--store cannot be combined with --publisher, --sign-thumbprint or --timestamp-url.")
     settings = (ROOT / "ProjectSettings/ProjectSettings.asset").read_text(encoding="utf-8")
     configured_version = re.search(r"^  bundleVersion: (.+)$", settings, re.MULTILINE)
     version = args.version or (configured_version[1].strip() if configured_version else "")
@@ -156,12 +163,15 @@ def main():
     package_version = ".".join(parts + ["0"] * (4 - len(parts)))
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    suffix = "" if args.sign_thumbprint else "-Unsigned"
+    suffix = "-Store" if args.store else "" if args.sign_thumbprint else "-Unsigned"
     setup = output / f"AvaAvaDance-{'.'.join(parts)}-Windows-x64{suffix}.msix"
-    with tempfile.TemporaryDirectory(prefix="msix-", dir=output) as folder:
+    temp_root = ROOT / "LocalVerification"
+    temp_root.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="msix-", dir=temp_root) as folder:
         work = Path(folder)
         package = work / setup.name
-        mapping = package_mapping(payload_files(args.app_dir.resolve(), work), work, package_version, args.publisher)
+        files = payload_files(args.app_dir.resolve(), work)
+        mapping = package_mapping(files, work, package_version, args.publisher, args.store)
         packed = subprocess.run([sdk_bin / "makeappx.exe", "pack", "/f", mapping, "/p", package],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         if packed.returncode:
@@ -172,7 +182,12 @@ def main():
                 sign.extend(["/tr", args.timestamp_url, "/td", "SHA256"])
             subprocess.run([*sign, package], check=True)
         digest = sha256(package)
-        os.replace(package, setup)
+        if work.stat().st_dev == output.stat().st_dev:
+            os.replace(package, setup)
+        else:
+            with tempfile.TemporaryDirectory(prefix="msix-", dir=output) as stage:
+                staged = shutil.copyfile(package, Path(stage) / setup.name)
+                os.replace(staged, setup)
     print(setup)
     print(f"SHA-256 {digest}", flush=True)
 

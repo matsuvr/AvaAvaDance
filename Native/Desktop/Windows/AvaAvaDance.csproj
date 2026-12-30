@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>0.1.2</Version>
+    <Version>0.1.3</Version>
     <TargetFramework>net11.0-windows</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -23,6 +23,7 @@
     <Resource Include="..\..\..\Icons\AvaAvaDance.ico" Link="AvaAvaDance.ico" />
     <Resource Include="..\..\..\Icons\png\icon-256.png" Link="StartupIcon.png" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/DesktopDelivery.cs" Link="DesktopDelivery.cs" />
+    <Compile Include="../../../Assets/AvaAvaDance/Runtime/DesktopPaths.cs" Link="DesktopPaths.cs" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/WindowPlacement.cs" Link="WindowPlacement.cs" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/WorkspaceLanguages.cs" Link="WorkspaceLanguages.cs" />
     <Compile Include="../../../Assets/AvaAvaDance/Runtime/MotionSuggestionProtocol.cs" Link="MotionSuggestionProtocol.cs" />

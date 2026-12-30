@@ -8,6 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Assets/AvaAvaDance/Runtime/DesktopPaths.cs" Link="DesktopPaths.cs" />
     <Compile Include="../../Native/Desktop/Windows/WorkspacePlot.cs" Link="WorkspacePlot.cs" />
     <Compile Include="../../Native/Desktop/Windows/LyricFonts.cs" Link="LyricFonts.cs" />
     <Compile Include="../../Native/Desktop/Windows/WorkspaceFileDialog.cs" Link="WorkspaceFileDialog.cs" />

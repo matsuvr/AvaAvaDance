@@ -50,7 +50,7 @@ edits = [{Owner: "scene", Track: トラックID, Revision: revision,
 
 `paths` はその操作が開くファイル選択に順番に渡す絶対パスです。未保存の作品を開き直すと、先に保存確認が表示される場合があります。`unusedPaths` はそのステップで使われなかったパスです。確認画面を読んで、続行するボタンの `ava_control` に必要なパスを渡します。読込・動画出力などの非同期処理は呼び出し後も継続するため、完了は状態を再取得して確認します。
 
-クライアントの標準入出力から、同じ Windows ユーザーだけが使える名前付きパイプで、各アプリ内の MCP サーバーに接続します。接続情報は `%LOCALAPPDATA%\AvaAvaDance\Mcp` に置かれます。アプリ内では `127.0.0.1` の認証付き一時ポートを介し、状態変更を Unity のメインスレッドで実行します。起動時に MCP を無効にするには `-avaNoMcp` を指定してください。[MCP の標準入出力仕様](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+クライアントの標準入出力から、同じ Windows ユーザーだけが使える名前付きパイプで、各アプリ内の MCP サーバーに接続します。接続情報は `%USERPROFILE%\.avaavadance\Mcp` に置かれます。ブリッジは旧版の `%LOCALAPPDATA%\AvaAvaDance\Mcp` も検索します。アプリ内では `127.0.0.1` の認証付き一時ポートを介し、状態変更を Unity のメインスレッドで実行します。起動時に MCP を無効にするには `-avaNoMcp` を指定してください。[MCP の標準入出力仕様](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
 ## 実機テスト
 

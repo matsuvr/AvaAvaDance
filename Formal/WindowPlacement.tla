@@ -1,7 +1,8 @@
 ------------------------ MODULE WindowPlacement ------------------------
 EXTENDS Integers, TLC
-VARIABLES sample, phase, disk, previous, candidate, published, ready, shown, protected
-vars == <<sample, phase, disk, previous, candidate, published, ready, shown, protected>>
+VARIABLES sample, phase, disk, legacy, previous, candidate, published, ready, shown, protected
+vars == <<sample, phase, disk, legacy, previous, candidate, published, ready, shown, protected>>
+Restore(current,old) == IF current = "missing" THEN old ELSE current
 Min(a,b) == IF a < b THEN a ELSE b
 Max(a,b) == IF a > b THEN a ELSE b
 Scale(n,old,new) == (2*n*new + old) \div (2*old)
@@ -14,7 +15,8 @@ Init ==
     /\ \E work \in {5,10}, offset \in {-2,0,3,10}, size \in {1,5,12},
           old,new \in {2,3,4}, center \in BOOLEAN : sample = Axis(work,offset,size,old,new,center)
     /\ phase = "opening" /\ disk \in {"missing","invalid","normal","maximized"}
-    /\ previous = disk /\ candidate \in {"normal","maximized"} /\ published = FALSE
+    /\ legacy \in {"missing","normal","maximized"}
+    /\ previous = Restore(disk,legacy) /\ candidate \in {"normal","maximized"} /\ published = FALSE
     /\ ready = FALSE /\ shown = candidate /\ protected = "unlocked"
 Open == /\ phase = "opening" /\ phase' = "windowed" /\ ready' \in BOOLEAN
         /\ UNCHANGED <<disk,published,shown,protected>>
@@ -36,12 +38,13 @@ RestoreWindow == /\ phase = "restoring" /\ phase' \in {"windowed","restoreFailed
                  /\ UNCHANGED <<disk,published,ready>>
 Close == /\ phase \in {"opening","windowed","fullscreen","restoreFailed"} /\ phase' = "done"
          /\ Save /\ UNCHANGED <<ready,shown,protected>>
-Next == /\ UNCHANGED <<sample,previous,candidate>>
+Next == /\ UNCHANGED <<sample,legacy,previous,candidate>>
         /\ (Open \/ BeginFullscreen \/ ApplyFullscreen \/ RequestRestore \/ RestoreWindow \/ Close \/
             (phase = "done" /\ UNCHANGED <<phase,disk,published,ready,shown,protected>>))
 Spec == Init /\ [][Next]_vars
 PlacementSafe == /\ sample[9] >= 1 /\ sample[8] >= 0 /\ sample[8]+sample[9] <= sample[2]
-                 /\ disk = (IF published THEN candidate ELSE previous)
+                 /\ Restore(disk,legacy) = (IF published THEN candidate ELSE previous)
+                 /\ (published => disk = candidate)
                  /\ (published => ready)
 FullscreenSafe == /\ (phase \in {"entering","fullscreen","restoring","restoreFailed"} => protected # "unlocked")
                   /\ (protected # "unlocked" => disk = protected)

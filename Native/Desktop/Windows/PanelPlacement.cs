@@ -20,7 +20,7 @@ internal sealed class PanelPlacement(nint hwnd, string directory, string title)
     {
         try
         {
-            var lines = File.ReadAllLines(path);
+            var lines = File.ReadAllLines(DesktopPaths.WindowPathForRead(path));
             var box = new int[4];
             if (lines.Length == 4 && Enumerable.Range(0, 4).All(i => int.TryParse(lines[i],
                     NumberStyles.Integer, CultureInfo.InvariantCulture, out box[i])))

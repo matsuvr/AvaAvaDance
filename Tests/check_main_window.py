@@ -80,10 +80,17 @@ def main_window(pid):
 def status_bounds(hwnd):
     pid = w.DWORD()
     user.GetWindowThreadProcessId(hwnd, c.byref(pid))
-    directory = Path(os.environ["LOCALAPPDATA"]) / "AvaAvaDance" / "Mcp"
-    descriptor = max(directory.glob(f"{pid.value}-*.json"), key=lambda path: path.stat().st_mtime_ns, default=None)
-    if descriptor is None:
-        raise FileNotFoundError(f"No MCP descriptor for PID {pid.value}.")
+    for directory in (Path(os.environ["USERPROFILE"]) / ".avaavadance/Mcp",
+                      Path(os.environ["LOCALAPPDATA"]) / "AvaAvaDance/Mcp"):
+        for descriptor in sorted(directory.glob(f"{pid.value}-*.json"), key=lambda path: path.stat().st_mtime_ns, reverse=True):
+            try:
+                return read_status_bounds(descriptor)
+            except (OSError, ValueError, KeyError):
+                continue
+    raise FileNotFoundError(f"No live MCP descriptor for PID {pid.value}.")
+
+
+def read_status_bounds(descriptor):
     endpoint = json.loads(descriptor.read_text("utf-8-sig"))
     request = json.dumps({"tool": "ui", "args": {"query": "status"}}).encode()
     with socket.create_connection(("127.0.0.1", endpoint["port"]), timeout=5) as sock:

@@ -17,7 +17,7 @@ SUITE = ROOT / "Formal"
 JAR = ROOT / "Tools/TLA/tla2tools-1.7.4.jar"
 DIGEST = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 MODELS = {"AiInbetween", "AvatarDependencies", "DesktopCapture", "DesktopContextMenu", "DesktopDelivery", "DesktopField", "DesktopPackage", "DesktopStartup", "DesktopWindows", "EditorHistory", "EvaluationOrder", "ExtensionQueue", "ModelImport", "MotionCleanup", "MotionDraft", "MotionSizing", "MotionSuggestion", "MotionTransfer", "PackageAssembly", "Playback", "PostEffectFrames", "ProductionSession", "ProjectArchive", "ShaderCompile", "ShaderManifest", "ShaderRestore",
-          "AccessoryBinding", "Backdrop", "LyricPlacement", "CompositionRetiming", "DesktopInputQueue", "EffectImport", "FootPlant", "McpDispatch", "MotionAccentSpan", "MotionSuggestionInput", "ProjectChooser", "ProjectJobs", "ProjectShaderOpen", "SceneObjectNames", "SceneLook", "ShaderMaterials", "MaterialVariants", "VpmInstall", "TimelineData", "VideoPose", "VmcCapture", "VrmConstraints", "WindowPlacement", "WindowsInstaller", "Workspace", "WorkspaceEditing", "WorkspaceInput", "WorkspaceLanguage", "WorkspacePreferences"}
+          "AccessoryBinding", "Backdrop", "LyricPlacement", "CompositionRetiming", "DesktopInputQueue", "EffectImport", "FootPlant", "McpDiscovery", "McpDispatch", "MotionAccentSpan", "MotionSuggestionInput", "ProjectChooser", "ProjectJobs", "ProjectShaderOpen", "SceneObjectNames", "SceneLook", "ShaderMaterials", "MaterialVariants", "VpmInstall", "TimelineData", "VideoPose", "VmcCapture", "VrmConstraints", "WindowPlacement", "WindowsInstaller", "Workspace", "WorkspaceEditing", "WorkspaceInput", "WorkspaceLanguage", "WorkspacePreferences"}
 HOOK = b'#!/bin/sh\nexec python Tools/verify_formal.py --staged\n'
 REQUIRED_OBSERVATIONS = {
     "Playback": {"play", "transport"},
@@ -53,6 +53,9 @@ MODEL_SOURCES = {
     "FootPlant": {"FootContact"},
     "WorkspaceLanguage": {"WorkspaceLanguages"},
     "DesktopInputQueue": {"EngineBridge"},
+    "McpDiscovery": {"DesktopPaths", "McpBridge", "McpEndpoint", "ava_mcp"},
+    "WindowPlacement": {"DesktopPaths", "WindowState", "PanelPlacement"},
+    "WindowsInstaller": {"AppxManifest", "build_windows_installer"},
     "DesktopCapture": {"DesktopDelivery"},
     "DesktopWindows": {"DesktopDelivery"},
     "DesktopContextMenu": {"DesktopDelivery"},
@@ -89,7 +92,8 @@ def install_hook():
 
 def changed_paths(staged):
     roots = ["Formal", "Tests/FormalHarness", "Tools/TLA", "Tools/verify_formal.py",
-             "Assets/AvaAvaDance", "Native/Desktop/Windows"]
+               "Tools/build_windows_installer.py", "Tools/mcp_python/ava_mcp.py",
+               "Assets/AvaAvaDance", "Native/Desktop/Windows"]
     names = git("-c", "core.safecrlf=false", "diff", "--cached" if staged else "HEAD",
                 "--no-renames", "--name-only", "-z", "--", *roots)
     if not staged:
@@ -109,7 +113,7 @@ def affected_models(paths, tree):
     modules = set()
     unmapped = []
     for path in sorted(paths):
-        if path.parts[0] == "Tools":
+        if path.parts[0] == "Tools" and path.stem not in {"ava_mcp", "build_windows_installer"}:
             models.update(VERIFIER_CHECKS)
         elif Path("Tests/FormalHarness") in path.parents:
             models.update({"EvaluationProbe": {"EvaluationOrder"}, "PackageProbe": {"PackageAssembly"},
@@ -119,11 +123,11 @@ def affected_models(paths, tree):
                 modules.add(path.stem)
             if path.stem in MODELS:
                 models.add(path.stem)
-        elif path.suffix == ".cs":
+        elif path.suffix in {".cs", ".py", ".xml"}:
             matched = {name for name, sources in MODEL_SOURCES.items() if path.stem in sources}
             if path.stem in MODELS:
                 matched.add(path.stem)
-            if not matched:
+            if not matched and path.suffix == ".cs":
                 unmapped.append(path.name)
             models.update(matched)
     if unmapped:

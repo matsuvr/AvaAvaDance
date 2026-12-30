@@ -215,6 +215,9 @@ async def exercise(session, pid, out):
     await control("model-placement-rotation-y", "set", value=73)
     await control("適用", "activate")
     await call("select", owner=owner, track=prior_placement["ik"][0]["switchTrack"])
+    channel_tab = (await call("ui", query="dock-tab-channel"))["items"][0]
+    if "active-tool" not in channel_tab["classes"]:
+        await control("dock-tab-channel", "activate")
     await control("model-scale", "set", value=1.5)
     assert (await context(8, 122))["model"]["scale"] == 1.5
     rejected = await call("motion_apply", draftId=old_draft["draftId"], error="stale_context")

@@ -1,6 +1,6 @@
 # AvaAvaDance プライバシーポリシー / Privacy Policy
 
-更新日 / Last updated 2026-12-28
+更新日 / Last updated 2026-12-30
 
 ## 日本語
 
@@ -15,7 +15,7 @@
 アプリは設定やキャッシュを再利用し、動作の記録をローカルのログに残します。不要なファイルはアプリを終了してから削除できます。
 
 - `%USERPROFILE%\AppData\LocalLow\matsuvr\AvaAvaDance` に、ダウンロードしたモデル、シェーダー、拡張機能の設定、ログを保存します。
-- `%LOCALAPPDATA%\AvaAvaDance` に、ウィンドウの配置と一時的な MCP 接続情報を保存します。
+- `%USERPROFILE%\.avaavadance` に、ウィンドウの配置と一時的な MCP 接続情報を保存します。旧版が保存した `%LOCALAPPDATA%\AvaAvaDance` の情報も読み取ります。
 - 画面設定や前回開いたフォルダーなどは Windows のユーザー別設定に保存します。「プリファレンス」で「前回のフォルダーを記憶する」をオフにできます。
 
 ### 通信と外部連携
@@ -42,7 +42,7 @@ You can review and delete projects and exports where you saved them. Project fil
 The app keeps settings and caches for reuse and writes local diagnostic logs. Close the app before deleting files you no longer need.
 
 - `%USERPROFILE%\AppData\LocalLow\matsuvr\AvaAvaDance` stores downloaded models, shaders, extension settings and logs.
-- `%LOCALAPPDATA%\AvaAvaDance` stores window positions and temporary MCP connection details.
+- `%USERPROFILE%\.avaavadance` stores window positions and temporary MCP connection details. The app also reads these files from `%LOCALAPPDATA%\AvaAvaDance` for compatibility with earlier versions.
 - The app saves display preferences and recently used folders in your Windows user settings. You can turn off folder history in Preferences.
 
 ### Network connections and integrations

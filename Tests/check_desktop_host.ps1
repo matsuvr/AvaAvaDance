@@ -519,10 +519,13 @@ function Read-Unity($tool, $parameters) {
 }
 
 function Get-McpRegistration {
-    $folder = Join-Path $env:LOCALAPPDATA 'AvaAvaDance/Mcp'
-    $file = Get-ChildItem -LiteralPath $folder -Filter "$($process.Id)-*.json" -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($file) { Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json }
+    $folders = (Join-Path $env:USERPROFILE '.avaavadance/Mcp'), (Join-Path $env:LOCALAPPDATA 'AvaAvaDance/Mcp')
+    foreach ($folder in $folders) {
+        $file = Get-ChildItem -LiteralPath $folder -Filter "$($process.Id)-*.json" -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -ge $process.StartTime } |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($file) { return Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json }
+    }
 }
 
 function Read-HostedMcp($registration) {
