@@ -12,7 +12,7 @@ namespace AvaAvaDance
         bool? requestedProfile;
         int ribbonTab, ribbonFrameWidth;
         WorkspaceNode ribbon, ribbonTabs, ribbonTools, quickAccess, statusControls;
-        Button rigAxesButton, rigBonesButton, rigIkButton, rigExtendedButton;
+        Button rigAxesButton, rigBonesButton, rigIkButton, rigExtendedButton, viewportIkButton;
         ScrollView ribbonScroll;
         readonly SortedSet<int> bookmarks = new SortedSet<int>();
         readonly List<(Button button, Func<bool> available)> ribbonActions = new List<(Button, Func<bool>)>();
@@ -43,7 +43,7 @@ namespace AvaAvaDance
             rigBonesButton = ProfileAction(rig, "Bones", ToggleMarkers);
             rigBonesButton.tooltip = "ボーンマーカーを表示";
             rigIkButton = ProfileAction(rig, "IK", ToggleHandles);
-            rigIkButton.tooltip = "IK ポーズハンドルを表示";
+            rigIkButton.tooltip = "FK / IK 編集を切り替え (W で関節をドラッグ)";
             rigExtendedButton = ProfileAction(rig, "Handles", ToggleExtendedHandles);
             rigExtendedButton.AddToClassList("advanced-tool");
             BuildLayerSelector(bar);
@@ -241,7 +241,12 @@ namespace AvaAvaDance
         void SyncRigToggles()
         {
             rigBonesButton?.EnableInClassList("active-tool", showMarkers);
-            rigIkButton?.EnableInClassList("active-tool", showHandles);
+            foreach (var button in new[] { rigIkButton, viewportIkButton })
+                if (button != null)
+                {
+                    button.text = showHandles ? "IK" : "FK";
+                    button.EnableInClassList("active-tool", showHandles);
+                }
             rigExtendedButton?.EnableInClassList("active-tool", extendedHandles);
         }
 
@@ -259,7 +264,11 @@ namespace AvaAvaDance
 
         void ToggleHandles()
         {
-            showHandles = !showHandles; WorkspacePreferences.SetInt("Ribbon.Handles",showHandles ? 1 : 0); SyncRigToggles(); RedrawOverlay();
+            if (dragging) return;
+            showHandles = !showHandles;
+            WorkspacePreferences.SetInt("Ribbon.Handles", showHandles ? 1 : 0);
+            if (showHandles && modelMode) SelectBoneTool(BoneTool.Move);
+            SyncRigToggles(); RedrawOverlay();
         }
 
         void ShiftRibbonColumn(bool insert) => ShiftColumn(false, insert, selectedRows.Count > 0 ? selectedRows : VisibleTracks);

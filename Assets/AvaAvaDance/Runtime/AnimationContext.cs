@@ -305,7 +305,7 @@ namespace AvaAvaDance
             void AtClick(Action action) { if (frame != at) SetFrame(at); action(); }
             AddMotionWorkflowContext(ctx, at);
             ctx.Item(AnimationLabel($"{at} F に移動", $"Go to frame {at}"), () => SetFrame(at));
-            ctx.Item(AnimationLabel($"{at} F にキーを登録", $"Set key at frame {at}"), () => AtClick(() => CommitKeys(rows.SelectMany(RegistrationEdits))), canRegister);
+            ctx.Item(AnimationLabel($"{at} F にキーを登録", $"Set key at frame {at}"), () => AtClick(() => RegisterTracks(rows)), canRegister);
             ctx.Item(AnimationLabel("キーを切り取り", "Cut keys"), CutKeys, canRemove);
             ctx.Item(AnimationLabel("キーをコピー", "Copy keys"), CopyKey, selectedKeys.Count > 0);
             ctx.Item(AnimationLabel("キーを貼り付け", "Paste keys"), () => AtClick(PasteKeys), CanPaste(at));

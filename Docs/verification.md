@@ -69,7 +69,7 @@ python Tools/verify_local.py desktop-workflow desktop-host --desktop 'C:\検査�
 | --- | --- |
 | 文書 | 差分を読み、変更したリンク先やコマンド名を確認する。 |
 | 画面の文言、余白、色 | 対象画面で表示を確認する。幅や配置を変えた場合は狭い画面でも確認する。 |
-| キー編集、再生、Undo | 時間伸縮なら `retiming`、再生範囲の計算なら `playback`。Unity 上の姿勢や履歴まで変わる場合は、対象操作を含む Player 検査を選ぶ。 |
+| キー編集、再生、Undo | 時間伸縮なら `retiming`、再生範囲の計算なら `playback`。Unity 上の姿勢や履歴まで変わる場合は、対象操作を含む Player 検査を選ぶ。手足や肘・膝の IK 編集は WPF 版の `pose-ik`。 |
 | 演出タイムライン | `workspace-editing` でボーンと仕上げの同時編集、`post-effects` で仕上げの評価、`lyric-video` で歌詞の編集・再読込・書き出しを確認する。 |
 | 保存、インポート、物理 | ファイル置換は `file-io`、VRM の制約は `vrm-constraints`。保存失敗を直したときは、失敗後の元ファイルも照合する。 |
 | WPF の入力、ウィンドウ | 入力キューは `wpf-rendering`、配置の復元は `desktop-placement`。IME や右から左に書く言語の入力に影響するときは該当言語を確認する。 |

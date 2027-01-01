@@ -217,7 +217,7 @@ namespace AvaAvaDance
                 dragCamera = false;
                 dragSelectedBone = false;
                 if(ribbonProfile && e.button==1 && e.clickCount==2){FocusViewportPoint(e.localPosition,PickBone(e.localPosition)?.Joint.position);e.StopPropagation();return;}
-                if(e.button==0 && BeginRigHandle(e.localPosition)){
+                if(e.button==0 && BeginRigHandle(e.localPosition, !e.shiftKey && !e.ctrlKey)){
                     dragging=true;dragButton=0;lastPoint=e.position;target.CapturePointer(e.pointerId);e.StopPropagation();return;
                 }
                 if (modelMode && e.button == 0 && (!ribbonProfile || showMarkers))
@@ -434,11 +434,8 @@ namespace AvaAvaDance
             if (actor.avatar == null || !actor.avatar.activeSelf || previewCamera == null) return rig;
             ProjectPhysicsBodies(bodies);
             if (!modelMode || playing) return rig;
-            if (ribbonProfile)
-            {
-                if (boneTool != BoneTool.Select) ProjectRigHandles(rig);
-                if (!showMarkers) return rig;
-            }
+            if (ribbonProfile && boneTool != BoneTool.Select || showHandles && boneTool == BoneTool.Move) ProjectRigHandles(rig);
+            if (ribbonProfile && !showMarkers) return rig;
             HashSet<BoneBinding> dynamicBones=null, ikHandles=null;
             if(showBodies && actor.dynamicLinks.Count>0){
                 dynamicBones=new HashSet<BoneBinding>();

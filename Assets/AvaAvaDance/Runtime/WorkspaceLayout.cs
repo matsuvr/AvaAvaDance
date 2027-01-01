@@ -568,7 +568,10 @@ namespace AvaAvaDance
             Commands("Panels", Command.FollowCamera, Command.SeparateWindow, Command.Topmost);
             void Tool(string label, Command command) => ProfileAction(toolbar, label, () => Execute(command), () => Available(command));
             Tool("Grid", Command.Grid); Tool("Wire", Command.Wireframe); Tool("Alpha", Command.TransparentModel);
-            ProfileAction(toolbar, "Bones", ToggleMarkers); ProfileAction(toolbar, "IK", ToggleHandles);
+            ProfileAction(toolbar, "Bones", ToggleMarkers);
+            viewportIkButton = ProfileAction(toolbar, "IK", ToggleHandles);
+            viewportIkButton.tooltip = "FK / IK 編集を切り替え (W で関節をドラッグ)";
+            SyncRigToggles();
             Tool("Bodies", Command.ShowBodies); Tool("Shadow", Command.SelfShadow);
             Tool("Floor", Command.GroundShadow); Tool("Camera", Command.FollowCamera); Tool("Pop", Command.SeparateWindow);
             cameraViewButton = Action(toolbar, "編集ビュー", true, ShowAnimatedCamera);
