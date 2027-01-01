@@ -57,7 +57,8 @@ namespace AvaAvaDance
             var old = arm.tip.Joint.position;
             float a = Vector3.Distance(arm.upper.Joint.position, arm.lower.Joint.position);
             float b = Vector3.Distance(arm.lower.Joint.position, arm.tip.Joint.position);
-            Check(ProjectJoint(arm.tip.Joint, out var point) && ProjectJoint(arm.upper.Joint, out var root), "Visible arm grip");
+            Check(ProjectJoint(arm.tip.Joint, out var point), "Visible hand grip");
+            Check(ProjectJoint(arm.upper.Joint, out var root), "Visible arm origin");
             autoKey = true;
             int depth = undo.Count;
             Check(BeginRigHandle(point) && handleTip == arm.tip && !handleMiddle, "Hand grip starts a limb gesture");
