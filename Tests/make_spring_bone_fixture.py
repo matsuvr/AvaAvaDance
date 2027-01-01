@@ -144,5 +144,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--unconstrained", action="store_true")
+    parser.add_argument("--motion", action="store_true")
     args = parser.parse_args()
-    make_fixture(args.path, args.unconstrained)
+    make_fixture(args.path, args.unconstrained, motion=args.motion)

@@ -33,6 +33,7 @@ CASES = {
                      ("AVA_FILE_IO PASS", "AVA_SHADER_RESTORE PASS", "AVA_SHADER_VALIDATED AvaAvaDance/GrabFixture", "AVA_EXTENSIBLE_WAVE PASS")),
     "host": Smoke("player", "rig", ("-avaPhysicsBakeSmoke", "-avaProjectTransportSmoke", "-avaExtensionSmoke"),
                   "PASS standalone", ("host.avaproject", "blobs.avaproject"), ("AVA_PHYSICS_BAKING PASS PhysBone", "AVA_PROJECT_TRANSPORT PASS")),
+    "pose-ik": Smoke("player", "pose-ik", ("-avaPoseIkSmoke",), "PASS pose IK editing"),
     "vrm-constraints": Smoke("player", "vrm", ("-avaVrmConstraintSmoke",), "PASS VRM node and spring constraints", ("vrm-constraints.avaproject",)),
     "movie": Smoke("player", "rig", ("-avaProductionSmoke", "-avaMovieEdgeSmoke"), "project/IK/physics/shadows/MP4",
                    ("dance.avaproject", "dance.mp4", "segment.mp4"), ("AVA_PRODUCTION_OK",)),
@@ -174,6 +175,10 @@ def integration(name, exe, out, log, shader_cases=None, *, ime_hid_driver=None):
         run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=320x240:r=24",
              "-frames:v", "3", "-c:v", "libx264", fixture / "blank.mp4"], log)
         flags += ["-avaVideoPoseSmoke", model, fixture]
+    elif case.fixture == "pose-ik":
+        model = fixture / "humanoid.vrm"
+        run([sys.executable, TESTS / "make_spring_bone_fixture.py", model, "--motion"], log)
+        flags.append(model)
     elif case.fixture == "vrm":
         for filename, options in [("spring.vrm", []), ("unconstrained.vrm", ["--unconstrained"])]:
             model = fixture / filename

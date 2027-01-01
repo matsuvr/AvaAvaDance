@@ -21,14 +21,13 @@ namespace AvaAvaDance
                 var bone = PickBone(point);
                 if (bone != null) { pickedOwner = actor; hitPosition = bone.Joint.position; return bone.Track; }
             }
-            if (includeRig && modelMode && ribbonProfile && showHandles && !playing)
+            if (includeRig && modelMode && showHandles && boneTool == BoneTool.Move && !playing)
                 foreach (var tip in PosePoints())
-                    if (ProjectJoint(tip.Joint, out var projected) && (projected - point).sqrMagnitude <= 13 * 13)
+                    if (!hiddenBoneMarkers.Contains(tip.Track) && ProjectJoint(tip.Joint, out var projected) && (projected - point).sqrMagnitude <= 13 * 13)
                     {
                         pickedOwner = actor;
                         hitPosition = tip.Joint.position;
-                        var ik = actor.ikChains.Find(c => c.Tip == tip.Joint && actor.modelSwitch.Current.Enabled(c.Handle.Track.Name));
-                        return (ik?.Handle ?? tip).Track;
+                        return tip.Track;
                     }
 
             var ray = SceneRay(point);

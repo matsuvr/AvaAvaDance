@@ -28,6 +28,11 @@ Edit(axis) ==
     /\ draft' = [draft EXCEPT ![axis] = ~@]
     /\ UNCHANGED <<frame, destination, auto, writable, gesture, saved, history>>
 
+EditLimb ==
+    /\ gesture # NoGesture /\ ~gesture.stale /\ writable
+    /\ draft' = [axis \in Channels |-> ~draft[axis]]
+    /\ UNCHANGED <<frame, destination, auto, writable, gesture, saved, history>>
+
 ChangeContext(at, target) ==
     /\ <<at, target>> # <<frame, destination>>
     /\ frame' = at /\ destination' = target /\ draft' = saved[at][target]
@@ -80,7 +85,7 @@ ReplaceDocument ==
     /\ frame' = 0 /\ destination' = "base" /\ writable' = TRUE /\ UNCHANGED auto
 
 Next ==
-    \/ Begin \/ \E a \in Channels : Edit(a)
+    \/ Begin \/ EditLimb \/ \E a \in Channels : Edit(a)
     \/ \E at \in Frames, target \in Destinations : ChangeContext(at, target)
     \/ Toggle \/ SetWritable \/ RevisionChanged \/ \E ok \in BOOLEAN : Finish(ok)
     \/ \E axes \in (SUBSET Channels) \ {{}} : RegisterChannels(axes)
@@ -112,6 +117,8 @@ Editing ==
                  /\ saved'[frame][destination][a] = (IF a \in axes THEN draft[a] ELSE CurrentKey[a])
                  /\ draft'[a] = draft[a]
     /\ (gesture.stale /\ gesture' = NoGesture /\ ~ReplaceDocument => UNCHANGED <<saved, history>>)
+    /\ (EditLimb => /\ UNCHANGED <<saved, history>>
+                       /\ \A a \in Channels : draft'[a] # draft[a])
     /\ (Begin \/ (\E at \in Frames, target \in Destinations : ChangeContext(at, target)) \/
         (\E a \in Channels : Edit(a))) => saved' = saved
 

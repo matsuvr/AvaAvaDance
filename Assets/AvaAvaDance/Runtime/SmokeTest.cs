@@ -162,6 +162,21 @@ namespace AvaAvaDance
                     Application.Quit(verdict.StartsWith("PASS")?0:1);yield break;
                 }
             }
+            int poseIkArg = Array.IndexOf(args, "-avaPoseIkSmoke");
+            if (poseIkArg >= 0 && poseIkArg + 1 < args.Length && output >= 0 && output + 1 < args.Length)
+            {
+                Application.runInBackground = true;
+                yield return null;
+                string dir = args[output + 1];
+                var workflow = CheckPoseIkEditing(args[poseIkArg + 1]);
+                while (!workflow.IsCompleted) yield return null;
+                string verdict;
+                try { workflow.GetAwaiter().GetResult(); verdict = "PASS pose IK editing"; }
+                catch (Exception ex) { verdict = "FAIL " + ex; Debug.LogException(ex); }
+                SaveSmokeVerdict(dir, "-avaPoseIkSmoke", args[poseIkArg + 1], verdict);
+                Application.Quit(verdict.StartsWith("PASS") ? 0 : 1);
+                yield break;
+            }
             int constraintArg = Array.IndexOf(args, "-avaVrmConstraintSmoke");
             if (constraintArg >= 0 && constraintArg + 2 < args.Length && output >= 0 && output + 1 < args.Length)
             {
