@@ -52,7 +52,7 @@ MODEL_SOURCES = {
     "MotionAccentSpan": {"MotionCleanup", "MotionCleanupFilter"},
     "FootPlant": {"FootContact"},
     "WorkspaceLanguage": {"WorkspaceLanguages"},
-    "WorkspaceEditing": {"RigHandles", "BoneMotion", "DraftEditing", "PoseIk"},
+    "WorkspaceEditing": {"RigHandles", "BoneMotion", "DraftEditing", "PoseIk", "MenuEditing", "SceneContextMenu", "AnimationContext"},
     "DesktopInputQueue": {"EngineBridge"},
     "McpDiscovery": {"DesktopPaths", "McpBridge", "McpEndpoint", "ava_mcp"},
     "WindowPlacement": {"DesktopPaths", "WindowState", "PanelPlacement"},

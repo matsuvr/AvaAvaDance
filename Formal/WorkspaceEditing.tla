@@ -2,6 +2,8 @@
 EXTENDS Naturals, FiniteSets
 
 Channels == 1..2
+Joint == 1
+IkDisabled == 2
 Pose == [Channels -> BOOLEAN]
 Destinations == {"base", "clip"}
 Frames == 0..1
@@ -30,7 +32,7 @@ Edit(axis) ==
 
 EditLimb ==
     /\ gesture # NoGesture /\ ~gesture.stale /\ writable
-    /\ draft' = [axis \in Channels |-> ~draft[axis]]
+    /\ draft' = [draft EXCEPT ![Joint] = ~@, ![IkDisabled] = TRUE]
     /\ UNCHANGED <<frame, destination, auto, writable, gesture, saved, history>>
 
 ChangeContext(at, target) ==
@@ -66,10 +68,12 @@ Finish(solvable) ==
             THEN Commit([saved EXCEPT ![frame][destination] = draft], gesture.before, draft)
             ELSE Commit(saved, gesture.before, draft)
 
-RegisterChannels(axes) ==
+RegisterChannels(axes, solvable) ==
     /\ gesture = NoGesture /\ writable
-    /\ LET key == [axis \in Channels |-> IF axis \in axes THEN draft[axis] ELSE CurrentKey[axis]]
-       IN Commit([saved EXCEPT ![frame][destination] = key], draft, draft)
+    /\ IF solvable
+       THEN LET key == [axis \in Channels |-> IF axis \in axes THEN draft[axis] ELSE CurrentKey[axis]]
+            IN Commit([saved EXCEPT ![frame][destination] = key], draft, draft)
+       ELSE UNCHANGED <<saved, draft, history>>
     /\ UNCHANGED <<frame, destination, auto, writable, gesture>>
 
 Replay(forward) ==
@@ -88,7 +92,7 @@ Next ==
     \/ Begin \/ EditLimb \/ \E a \in Channels : Edit(a)
     \/ \E at \in Frames, target \in Destinations : ChangeContext(at, target)
     \/ Toggle \/ SetWritable \/ RevisionChanged \/ \E ok \in BOOLEAN : Finish(ok)
-    \/ \E axes \in (SUBSET Channels) \ {{}} : RegisterChannels(axes)
+    \/ \E axes \in (SUBSET Channels) \ {{}}, ok \in BOOLEAN : RegisterChannels(axes, ok)
     \/ \E forward \in BOOLEAN : Replay(forward) \/ ReplaceDocument
 
 Spec == Init /\ [][Next]_vars
@@ -110,15 +114,17 @@ Editing ==
           /\ OnlyCurrentKey
           /\ ((gesture.before # draft /\ ~gesture.stale /\ gesture.auto /\ writable /\ ok) => saved'[frame][destination] = draft)
           /\ ((~gesture.auto \/ ~writable \/ ~ok) => saved' = saved)
-    /\ \A axes \in (SUBSET Channels) \ {{}} : RegisterChannels(axes) =>
-          /\ OnlyCurrentKey
-          /\ history'.oldDraft = draft /\ history'.newDraft = draft
-          /\ \A a \in Channels :
-                 /\ saved'[frame][destination][a] = (IF a \in axes THEN draft[a] ELSE CurrentKey[a])
-                 /\ draft'[a] = draft[a]
+    /\ \A axes \in (SUBSET Channels) \ {{}} :
+          /\ RegisterChannels(axes, FALSE) => UNCHANGED <<saved, draft, history>>
+          /\ RegisterChannels(axes, TRUE) =>
+                /\ OnlyCurrentKey
+                /\ history'.oldDraft = draft /\ history'.newDraft = draft
+                /\ \A a \in Channels :
+                       /\ saved'[frame][destination][a] = (IF a \in axes THEN draft[a] ELSE CurrentKey[a])
+                       /\ draft'[a] = draft[a]
     /\ (gesture.stale /\ gesture' = NoGesture /\ ~ReplaceDocument => UNCHANGED <<saved, history>>)
     /\ (EditLimb => /\ UNCHANGED <<saved, history>>
-                       /\ \A a \in Channels : draft'[a] # draft[a])
+                       /\ draft'[Joint] # draft[Joint] /\ draft'[IkDisabled])
     /\ (Begin \/ (\E at \in Frames, target \in Destinations : ChangeContext(at, target)) \/
         (\E a \in Channels : Edit(a))) => saved' = saved
 

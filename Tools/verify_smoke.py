@@ -33,7 +33,7 @@ CASES = {
                      ("AVA_FILE_IO PASS", "AVA_SHADER_RESTORE PASS", "AVA_SHADER_VALIDATED AvaAvaDance/GrabFixture", "AVA_EXTENSIBLE_WAVE PASS")),
     "host": Smoke("player", "rig", ("-avaPhysicsBakeSmoke", "-avaProjectTransportSmoke", "-avaExtensionSmoke"),
                   "PASS standalone", ("host.avaproject", "blobs.avaproject"), ("AVA_PHYSICS_BAKING PASS PhysBone", "AVA_PROJECT_TRANSPORT PASS")),
-    "pose-ik": Smoke("player", "pose-ik", ("-avaPoseIkSmoke",), "PASS pose IK editing"),
+    "pose-ik": Smoke("desktop", "pose-ik", ("-avaPoseIkSmoke",), "PASS pose IK editing"),
     "vrm-constraints": Smoke("player", "vrm", ("-avaVrmConstraintSmoke",), "PASS VRM node and spring constraints", ("vrm-constraints.avaproject",)),
     "movie": Smoke("player", "rig", ("-avaProductionSmoke", "-avaMovieEdgeSmoke"), "project/IK/physics/shadows/MP4",
                    ("dance.avaproject", "dance.mp4", "segment.mp4"), ("AVA_PRODUCTION_OK",)),

@@ -29,7 +29,7 @@ namespace AvaAvaDance
                     a == "-avaBackdropVideoSmoke" || a == "-avaHumanoidMotionSmoke" || a == "-avaSkeletonSamples" ||
                     a == "-avaMixedShaderSmoke" || a == "-avaOfficialShaderSmoke" || a == "-avaEffectSmoke" ||
                     a == "-avaMmeSmoke" || a == "-avaVrmConstraintSmoke" || a == "-avaVrmSmoke" ||
-                    a == "-avaInbetweenSmoke" || a == "-avaVideoPoseSmoke")
+                    a == "-avaInbetweenSmoke" || a == "-avaVideoPoseSmoke" || a == "-avaPoseIkSmoke")
                     return true;
             }
             return false;
@@ -166,7 +166,7 @@ namespace AvaAvaDance
             if (poseIkArg >= 0 && poseIkArg + 1 < args.Length && output >= 0 && output + 1 < args.Length)
             {
                 Application.runInBackground = true;
-                yield return null;
+                yield return WaitForWpfLayout();
                 string dir = args[output + 1];
                 var workflow = CheckPoseIkEditing(args[poseIkArg + 1]);
                 while (!workflow.IsCompleted) yield return null;

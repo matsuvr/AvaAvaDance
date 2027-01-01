@@ -38,8 +38,25 @@ namespace AvaAvaDance
         {
             if (channelOwner == selectedTrack && channelSelection.Count > 0 && selectedRows.Count == 1 && boneSelection.Count <= 1)
                 RegisterChannels(selectedTrack, channelSelection.ToArray());
-            else if (RegistersSelectedSet) CommitKeys(SelectedRegistrationTracks().SelectMany(RegistrationEdits));
+            else if (RegistersSelectedSet) RegisterTracks(SelectedRegistrationTracks());
             else RegisterKey(selectedTrack);
+        }
+
+        void RegisterTracks(IEnumerable<MotionTrack> tracks)
+        {
+            var edits = new List<KeyChange>();
+            foreach (var track in tracks)
+            {
+                int count = edits.Count;
+                edits.AddRange(RegistrationEdits(track));
+                if (edits.Count == count && track.HasDraft(frame))
+                {
+                    status.text = SceneLabel($"{track.Name} の下書きを登録できないため、キーを登録しませんでした。",
+                        $"No keys were set because the draft for {track.Name} cannot be registered.");
+                    return;
+                }
+            }
+            CommitKeys(edits);
         }
 
         MotionTrack OriginalTarget(MotionTrack source)

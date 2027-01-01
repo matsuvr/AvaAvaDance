@@ -145,7 +145,7 @@ namespace AvaAvaDance
             });
             ctx.Separator();
             ctx.Item(SceneLabel("現在フレームにキーを登録", "Set key at current frame"),
-                () => { Target(); CommitKeys(targets.SelectMany(RegistrationEdits)); }, targets.All(t => CanRegisterAt(t, frame)));
+                () => { Target(); RegisterTracks(targets); }, targets.All(t => CanRegisterAt(t, frame)));
             AddSceneKeyRemoval(ctx, targets);
             ctx.Item(SceneLabel("未登録の変更を戻す", "Revert to evaluated values"),
                 () => { Target(); SetDraftValues(targets.ToDictionary(t => t, t => t.SampleValue(frame))); },

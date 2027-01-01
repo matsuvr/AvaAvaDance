@@ -62,7 +62,11 @@ namespace AvaAvaDance
                 c.Tip == tip.Joint && actor.modelSwitch.Current.Enabled(c.Handle.Track.Name))?.Handle;
             if (activeGoal != null)
             {
-                if (!CanRegisterAt(activeGoal.Track, frame)) return true;
+                if (!CanRegisterAt(activeGoal.Track, frame))
+                {
+                    status.text = SceneLabel("現在の登録先ではこのIK目標を編集できません。", "This IK target cannot be edited at the current key destination.");
+                    return true;
+                }
                 handleTip = tip; handleActor = actor; handlePersistentGoal = activeGoal;
                 handleGoal = activeGoal.Joint.position;
                 SelectTrack(activeGoal.Track);
@@ -75,12 +79,15 @@ namespace AvaAvaDance
             if (actor.modelSwitch != null)
             {
                 var state = actor.modelSwitch.Current;
+                var saved = actor.modelSwitch.Sample(frame);
                 var disabled = new HashSet<string>(state.DisabledIK ?? Array.Empty<string>());
                 foreach (var chain in actor.ikChains)
                 {
-                    if (!state.Enabled(chain.Handle.Track.Name) ||
-                        !affected.Any(b => b.Joint == chain.Upper || b.Joint == chain.Lower || b.Joint == chain.Tip)) continue;
-                    disabled.Add(chain.Handle.Track.Name);
+                    var name = chain.Handle.Track.Name;
+                    if (!state.Enabled(name) && !saved.Enabled(name)) continue;
+                    if (!affected.Any(b => b.Joint == chain.Upper || b.Joint == chain.Lower || b.Joint == chain.Tip)) continue;
+                    disabled.Add(name);
+                    nextSwitch = state;
                     foreach (var binding in actor.bones)
                         if (binding.Joint == chain.Upper || binding.Joint == chain.Lower || binding.Joint == chain.Tip) affected.Add(binding);
                 }
@@ -107,12 +114,9 @@ namespace AvaAvaDance
             }).ToArray();
             var lead = middle ? lower : tip;
             handleGoal = lead.Joint.position;
-            SelectTrack(lead.Track);
+            SelectSceneTracks(lead.Track, tracks);
             BeginPosePlane(point);
-            boneSelection.AddRange(affected);
-            foreach (var track in tracks) selectedRows.Add(track);
             BeginDraftGesture(tracks, true);
-            RedrawOverlay();
             return true;
         }
 
@@ -283,7 +287,8 @@ namespace AvaAvaDance
                 pose.Rotation = Quaternion.Inverse(b.RestRotation) * b.Joint.localRotation;
                 b.Track.Preview(pose);
             }
-            InvalidateDynamics(); RefreshRigPreview(); SyncControls(); RedrawOverlay(); return true;
+            RefreshDraftPreview();
+            return true;
         }
 
         void EndRigHandle()
